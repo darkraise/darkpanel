@@ -391,7 +391,7 @@ function WithholdState() {
         </Frame>
         {plans.map(([frame, plan]) => (
           <Frame key={frame} label={frame}>
-            <DialogFrame title="Edit Offsite S3" description="backups.destination.update/v1 on the controller">
+            <DialogFrame title="Edit Offsite S3" description="On the controller">
               <Warning>To leave a host out, close this and withhold the credentials from it in the form.</Warning>
               <Planned lines={plan.map(({ op, text }) => [op, text])} />
               <Actions>
@@ -433,7 +433,7 @@ function DestinationsBoard() {
             <MenuFrame items={[{ label: "Edit" }, { label: "Test" }, { label: "Delete", reason: "Used by app-1, db-1, mail-1" }]} />
           </Frame>
           <Frame label="UX-2 every host is revoked, or has its repository without a setup">
-            <DialogFrame title="Delete Backblaze archive" description="backups.destination.delete/v1 on the controller">
+            <DialogFrame title="Delete Backblaze archive" description="On the controller">
               <Warning>Darkpanel holds no password for web-1. Afterwards only its recovery kit opens its backups.</Warning>
               <Planned
                 lines={[
@@ -959,7 +959,7 @@ function AgainState({ repo }: { repo: fx.M12Repo }) {
           </Frame>
         ))}
         <Frame label="UX-3 Forget, the controller holds no password">
-          <DialogFrame title="Forget Offsite S3" description="backups.repo.forget/v1 on the host">
+          <DialogFrame title="Forget Offsite S3" description="On host web-1">
             <Warning>Save the recovery kit first: Darkpanel does not hold the password, and forgetting deletes the host's copy. The data at the destination stays.</Warning>
             <Phrase id="again-forget-phrase" phrase="web-1" value="" />
             <Actions>
@@ -1321,7 +1321,7 @@ function Refused({ children }: { children: string }) {
 
 function Review({ title, lines, id }: { title: string; lines: DiffLine[]; id: string }) {
   return (
-    <DialogFrame title={title} description="backups.restore.inplace/v1">
+    <DialogFrame title={title} description="On host web-1">
       <Planned lines={lines.map((l) => [l.op, l.text])} />
       <Phrase id={id} phrase="databases" value="" />
       <Actions>

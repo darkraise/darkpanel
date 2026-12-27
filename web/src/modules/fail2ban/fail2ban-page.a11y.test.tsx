@@ -34,7 +34,7 @@ const STATES: [string, StubHandler, StubHandler, () => Promise<void>][] = [
   }],
   ["unban dialog", ok(fail2banInstalled), ok({ bans: bansDefault }), async () => {
     await userEvent.setup().click(await screen.findByRole("button", { name: "Unban 192.0.2.44 from sshd" }))
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Unban" })
   }],
 ]
 

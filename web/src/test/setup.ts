@@ -19,6 +19,9 @@ Object.defineProperty(window, "matchMedia", {
   }),
 })
 
+// jsdom draws nothing, so it cannot scroll either.
+Element.prototype.scrollIntoView = () => undefined
+
 // jsdom has no EventSource, and the signed-in shell opens one. It is not a
 // stubbed global: afterEach unstubs those.
 Object.defineProperty(globalThis, "EventSource", { writable: true, configurable: true, value: EvtSource })

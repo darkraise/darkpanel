@@ -91,7 +91,7 @@ async function choose(page: Page, menu: Locator, item: string) {
 // what goes is gone from the page behind it.
 async function apply(page: Page, title: string, goes?: string) {
   const dialog = page.getByRole("dialog", { name: title })
-  const button = dialog.getByRole("button", { name: "Apply" })
+  const button = dialog.getByRole("button", { name: /^(Apply|Delete)$/ })
   await expect(button).toBeEnabled()
   await press(page, button)
   await expect(dialog.getByTestId("change-done")).toBeVisible()
@@ -179,7 +179,7 @@ test("a monitor is paused, resumed and deleted from its page", async ({ page }) 
   const dialog = page.getByRole("dialog", { name: "Delete shop" })
   await tabTo(page, dialog.getByLabel("Type shop to confirm"))
   await page.keyboard.type("shop")
-  await press(page, dialog.getByRole("button", { name: "Apply" }))
+  await press(page, dialog.getByRole("button", { name: "Delete" }))
   await expect(toast(page, "Monitor shop deleted")).toBeVisible()
   await expect(page).toHaveURL(url("/monitors"))
   await expect(page.getByText("No monitors yet")).toBeVisible()

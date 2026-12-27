@@ -32,12 +32,12 @@ type User = ReturnType<typeof userEvent.setup>
 const names = () => [...screen.getByRole<HTMLTableElement>("table", { name: "DNS records", hidden: true }).rows].slice(1).map((r) => r.querySelector("td span")!.textContent)
 const count = () => screen.getByText(/^Showing /).textContent
 const find = () => screen.getByLabelText<HTMLInputElement>("Find records")
-const press = (user: User, name: string) => user.click(screen.getByRole("button", { name }))
+const press = (user: User, name: string | RegExp) => user.click(screen.getByRole("button", { name }))
 async function menu(user: User, record: string) {
   await press(user, `Actions for the ${record}`)
   return (await screen.findAllByRole("menuitem")).map((i) => i.textContent)
 }
-const canApply = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(false))
+const canApply = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: /^(Apply|Delete)$/ }).disabled).toBe(false))
 async function remove(user: User, record: string) {
   await menu(user, record)
   await user.click(screen.getByRole("menuitem", { name: "Delete" }))
@@ -47,8 +47,8 @@ async function remove(user: User, record: string) {
 async function apply(user: User) {
   await press(user, "Review change")
   await canApply()
-  await press(user, "Apply")
-  await screen.findByText("completed")
+  await press(user, /^(Apply|Delete)$/)
+  await screen.findByText("Completed")
   await user.click(screen.getAllByRole("button", { name: "Close" })[0]!)
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 }
@@ -121,8 +121,8 @@ test("a change made here reads the domain again once, although the event stream 
   const reads = () => ["cloudflare.record.list", "cloudflare.zone.get"].map((action) => inputsOf(calls, action, "read").length)
   const before = reads()
   const more = () => reads().map((n, i) => n - before[i]!)
-  await press(user, "Apply")
-  await screen.findByText("completed")
+  await press(user, /^(Apply|Delete)$/)
+  await screen.findByText("Completed")
   const [changeId] = screen.getByRole("link", { name: "View change" }).getAttribute("href")!.split("/").slice(-1)
   const tell = (state: string) => act(async () => source!.emit("change", { hostId: "", changeId, action: "cloudflare.record.delete", state, updatedAt: fx.dnsNow }))
   await waitFor(() => expect(names()).not.toContain("mail.example.com"))
@@ -180,7 +180,7 @@ test("the last record of a domain leaves the focus to the button that adds one",
     },
   })
   await remove(user, "A record mail.example.com")
-  await press(user, "Apply")
+  await press(user, /^(Apply|Delete)$/)
   await screen.findByText("No records yet")
   await user.click(screen.getAllByRole("button", { name: "Close" })[0]!)
   await waitFor(() => expect(document.activeElement?.hasAttribute(FALLBACK_FOCUS)).toBe(true))

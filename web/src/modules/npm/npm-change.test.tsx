@@ -107,7 +107,7 @@ test("a controller change plans on the controller without a host or an availabil
   const calls = stubFetch({ [`POST /api/v1/actions/${action}/v1/plan`]: { body: ncPlan(action, null) } })
   renderWithProviders(<NpmControllerChange action={action} title="Expose web" input={input} onClose={vi.fn()} />)
   const dialog = await screen.findByRole("dialog", { name: "Expose web" })
-  expect(within(dialog).getByText("npm.expose.container/v1 on the controller")).toBeTruthy()
+  expect(within(dialog).getByText("On the controller")).toBeTruthy()
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("+ npm.expose.container app.example.com")
   expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([["POST", "/api/v1/actions/npm.expose.container/v1/plan", { input }]])
 })

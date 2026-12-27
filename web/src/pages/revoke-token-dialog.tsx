@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
+import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -98,6 +99,9 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
             </Alert>
           )}
           <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onDone}>
+              Cancel
+            </Button>
             <BusyButton
               type="submit"
               variant="destructive"

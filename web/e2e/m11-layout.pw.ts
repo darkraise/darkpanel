@@ -4,6 +4,7 @@ import type { Host } from "../src/api/types"
 import * as m11 from "../src/modules/m11-fixtures"
 import { HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./page-checks"
+import { discardForm } from "./forms"
 
 // The M11 host administration screens (UI-1 to UI-8, UX-1 to UX-12, OP-1 to
 // OP-5) at every viewport and theme of the profile, on worst-case data, with
@@ -356,11 +357,13 @@ for (const theme of THEMES) {
       await snap(page, here, "services", "filtered-empty")
       await page.getByRole("button", { name: "Clear filter" }).click()
       await expect(trigger).toBeVisible()
-      await page.getByLabel("State").selectOption("failed")
+      await page.getByRole("combobox", { name: "State" }).click()
+      await page.getByRole("option", { name: "Failed" }).click()
       const shown = page.locator("main table").first().locator("tbody tr")
       await expect(shown).toHaveCount(2)
       await expect(shown.getByText("Failed", { exact: true })).toHaveCount(2)
-      await page.getByLabel("State").selectOption("all")
+      await page.getByRole("combobox", { name: "State" }).click()
+      await page.getByRole("option", { name: "All states" }).click()
 
       // The keyboard walk: the search field, the state filter, the table's scroller, then the first row's menu.
       await search.focus()
@@ -420,7 +423,6 @@ for (const theme of THEMES) {
       await expect(log.locator("li")).toHaveCount(120)
       await expect(page.getByText("Following paused")).toHaveCount(0)
       await expect(page.getByText("Following", { exact: true })).toBeVisible()
-      await expect(page.getByText("The last 2000 lines stay in view.", { exact: true })).toBeVisible()
       const message = await log.locator("li").first().locator("span").nth(3).boundingBox()
       expect(message?.width ?? 0, "a journal message keeps a readable width").toBeGreaterThan(200)
       await expect(log.getByText("info").first()).toBeVisible()
@@ -506,7 +508,7 @@ for (const theme of THEMES) {
       await form.getByLabel("Public key (optional)").fill(ed25519Line("carol@laptop"))
       await expect(form.getByText("Not a public key line")).toHaveCount(0)
       await snap(page, here, "users", "add-user")
-      await page.keyboard.press("Escape")
+      await discardForm(page)
       await expect(add).toBeFocused()
 
       await page.getByRole("button", { name: "deploy", exact: true }).click()
@@ -672,7 +674,7 @@ for (const theme of THEMES) {
       await snap(page, here, "fail2ban", "operator")
       await unban.click()
       const dialog = dialogOf(page, "Unban 198.51.100.201")
-      await expect(dialog.getByRole("button", { name: "Apply", exact: true })).toBeEnabled()
+      await expect(dialog.getByRole("button", { name: "Unban", exact: true })).toBeEnabled()
       await expect(dialog.getByLabel(/to confirm$/)).toHaveCount(0)
       await snap(page, here, "fail2ban", "unban-dialog")
       await page.keyboard.press("Escape")
@@ -778,7 +780,7 @@ for (const theme of THEMES) {
       await expect(form.getByRole("list", { name: "Next runs" }).getByRole("listitem")).toHaveCount(3)
       await expect(form.getByText("Catch up a run missed while the host was off")).toBeVisible()
       await snap(page, here, "jobs", "form")
-      await page.keyboard.press("Escape")
+      await discardForm(page)
       await expect(add).toBeFocused()
 
       await page.getByRole("button", { name: "Actions for db-backup", exact: true }).click()

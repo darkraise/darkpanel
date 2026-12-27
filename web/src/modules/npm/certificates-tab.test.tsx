@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { CertificatesTab } from "./certificates-tab"
 import { npCertificate } from "./fixtures"
 import { npmKey, type CertificateView } from "./types"
@@ -100,11 +100,10 @@ test("the request form needs a domain and plans npm.certificate.request with the
   const { calls } = ceRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Request certificate" }))
-  const form = await screen.findByRole("form", { name: "Certificate" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Request a certificate" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await expectMissing(user, form, "Enter a domain")
   await user.type(within(form).getByLabelText("Domains"), "A.example.com b.example.com")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.click(plan)
   const dialog = await screen.findByRole("dialog", { name: "Request a certificate for a.example.com, b.example.com" })
   await within(dialog).findByLabelText("Planned changes")

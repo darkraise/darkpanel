@@ -1,18 +1,17 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
+import { FormDialog, Picker } from "@/components/form-dialog"
 import { errorMessage, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { applied } from "@/lib/users"
-import { useReopenFocus } from "@/lib/return-focus"
 
 // SshdSettings mirrors users.sshd.get's effective and set values.
 export interface SshdSettings {
@@ -154,91 +153,79 @@ function HardeningForm({
   onReview: (s: SshdSettings) => void
 }) {
   const [draft, setDraft] = useState(() => draftOf(state.effective))
-  const reviewButton = useReopenFocus(hidden)
   const [error, setError] = useState<FieldProblem | null>(null)
   const listsElsewhere = state.listsSetBy !== undefined && state.listsSetBy !== ""
 
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  function submit() {
     const out = settingsOf(draft, state)
     setError(out.error)
     if (out.error === null) onReview(out.settings)
   }
 
   return (
-    <Dialog open={!hidden} onOpenChange={(open) => (open ? undefined : onCancel())}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{`Edit SSH hardening on ${hostName}`}</DialogTitle>
-          <DialogDescription>Starts from the values sshd runs with now.</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-          {SWITCHES.map(([f, label]) => (
-            <div key={f} className="flex items-center gap-2">
-              <Switch id={`sshd-${f}`} checked={draft.bools[f] === true} onCheckedChange={(on) => setDraft((d) => ({ ...d, bools: { ...d.bools, [f]: on }, edited: { ...d.edited, [f]: true } }))} />
-              <Label htmlFor={`sshd-${f}`}>{label}</Label>
-            </div>
-          ))}
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="sshd-permitRootLogin">Root login</Label>
-            <select
-              id="sshd-permitRootLogin"
-              value={draft.permitRootLogin}
-              onChange={(e) => setDraft((d) => ({ ...d, permitRootLogin: e.target.value, edited: { ...d.edited, permitRootLogin: true } }))}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="prohibit-password">Keys only</option>
-              <option value="no">Refused</option>
-              <option value="yes">Allowed</option>
-              {state.effective.permitRootLogin === "forced-commands-only" && <option value="forced-commands-only">Forced commands only</option>}
-            </select>
-          </div>
-          {NUMBERS.map(([f, label, min, max, help]) => (
-            <div key={f} className="flex flex-col gap-2">
-              <Label htmlFor={`sshd-${f}`}>{label}</Label>
-              <Input
-                id={`sshd-${f}`}
-                inputMode="numeric"
-                min={min}
-                max={max}
-                value={draft.numbers[f] ?? ""}
-                aria-invalid={error?.field === f}
-                aria-describedby={[error?.field === f ? `sshd-${f}-error` : "", help === "" ? "" : `sshd-${f}-help`].filter((id) => id !== "").join(" ") || undefined}
-                onChange={(e) => setDraft((d) => ({ ...d, numbers: { ...d.numbers, [f]: e.target.value }, edited: { ...d.edited, [f]: true } }))}
-              />
-              {error?.field === f && <FieldError id={`sshd-${f}-error`}>{error.message}</FieldError>}
-              {help !== "" && (
-                <span id={`sshd-${f}-help`} className="text-xs text-muted-foreground">
-                  {help}
-                </span>
-              )}
-            </div>
-          ))}
-          {(["allowUsers", "allowGroups"] as const).map((f) => (
-            <div key={f} className="flex flex-col gap-2">
-              <Label htmlFor={`sshd-${f}`}>{f === "allowUsers" ? "Allowed users" : "Allowed groups"}</Label>
-              <Input
-                id={`sshd-${f}`}
-                value={draft[f]}
-                readOnly={listsElsewhere}
-                placeholder={f === "allowUsers" ? "Everyone" : "Every group"}
-                aria-describedby={`sshd-${f}-help`}
-                onChange={(e) => setDraft((d) => ({ ...d, [f]: e.target.value, edited: { ...d.edited, [f]: true } }))}
-              />
-              <span id={`sshd-${f}-help`} className="text-xs text-muted-foreground">
-                {listsElsewhere ? `Set in ${state.listsSetBy}; edit that file to change it` : "Names separated by spaces; empty allows everyone"}
-              </span>
-            </div>
-          ))}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button ref={reviewButton} type="submit">Review change</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      title={`Edit SSH hardening on ${hostName}`}
+      description="Starts from the values sshd runs with now."
+      hidden={hidden}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      {SWITCHES.map(([f, label]) => (
+        <div key={f} className="flex items-center gap-2">
+          <Switch id={`sshd-${f}`} checked={draft.bools[f] === true} onCheckedChange={(on) => setDraft((d) => ({ ...d, bools: { ...d.bools, [f]: on }, edited: { ...d.edited, [f]: true } }))} />
+          <Label htmlFor={`sshd-${f}`}>{label}</Label>
+        </div>
+      ))}
+      <Picker
+        id="sshd-permitRootLogin"
+        label="Root login"
+        value={draft.permitRootLogin}
+        options={[
+          ["prohibit-password", "Keys only"],
+          ["no", "Refused"],
+          ["yes", "Allowed"],
+          ...(state.effective.permitRootLogin === "forced-commands-only" ? [["forced-commands-only", "Forced commands only"] as [string, string]] : []),
+        ]}
+        onChange={(v) => setDraft((d) => ({ ...d, permitRootLogin: v, edited: { ...d.edited, permitRootLogin: true } }))}
+      />
+      {NUMBERS.map(([f, label, min, max, help]) => (
+        <div key={f} className="flex flex-col gap-2">
+          <Label htmlFor={`sshd-${f}`}>{label}</Label>
+          <Input
+            id={`sshd-${f}`}
+            inputMode="numeric"
+            min={min}
+            max={max}
+            value={draft.numbers[f] ?? ""}
+            aria-invalid={error?.field === f}
+            aria-describedby={[error?.field === f ? `sshd-${f}-error` : "", help === "" ? "" : `sshd-${f}-help`].filter((id) => id !== "").join(" ") || undefined}
+            onChange={(e) => setDraft((d) => ({ ...d, numbers: { ...d.numbers, [f]: e.target.value }, edited: { ...d.edited, [f]: true } }))}
+          />
+          {error?.field === f && <FieldError id={`sshd-${f}-error`}>{error.message}</FieldError>}
+          {help !== "" && (
+            <span id={`sshd-${f}-help`} className="text-xs text-muted-foreground">
+              {help}
+            </span>
+          )}
+        </div>
+      ))}
+      {(["allowUsers", "allowGroups"] as const).map((f) => (
+        <div key={f} className="flex flex-col gap-2">
+          <Label htmlFor={`sshd-${f}`}>{f === "allowUsers" ? "Allowed users" : "Allowed groups"}</Label>
+          <Input
+            id={`sshd-${f}`}
+            value={draft[f]}
+            readOnly={listsElsewhere}
+            placeholder={f === "allowUsers" ? "Everyone" : "Every group"}
+            aria-describedby={`sshd-${f}-help`}
+            onChange={(e) => setDraft((d) => ({ ...d, [f]: e.target.value, edited: { ...d.edited, [f]: true } }))}
+          />
+          <span id={`sshd-${f}-help`} className="text-xs text-muted-foreground">
+            {listsElsewhere ? `Set in ${state.listsSetBy}; edit that file to change it` : "Names separated by spaces; empty allows everyone"}
+          </span>
+        </div>
+      ))}
+    </FormDialog>
   )
 }
 

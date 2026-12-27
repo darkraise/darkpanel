@@ -88,7 +88,7 @@ test("a state change applied from the page keeps its countdown, and Confirm and 
   expect(within(dialog).getByRole("timer")).toBeTruthy()
   await fpaTabTo(user, "Confirm")
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("confirmed")
+  await within(dialog).findByText("Confirmed")
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")
   close.focus()
@@ -126,7 +126,7 @@ test("a state change can be reverted by keyboard from the dialog that applied it
   await screen.findByText("UFW is inactive.")
   await fpaTabTo(user, "Revert")
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("reverted")
+  await within(dialog).findByText("Reverted")
   expect(within(dialog).queryByRole("timer")).toBeNull()
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")
@@ -153,10 +153,10 @@ test("closing the change dialog of a deleted rule leaves focus on the rules, not
   await fpaTabTo(user, "Delete rule 1")
   await user.keyboard("{Enter}")
   const dialog = await screen.findByRole("dialog", { name: /^Delete rule:/ })
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
-  await fpaTabTo(user, "Apply")
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Delete" }).hasAttribute("disabled")).toBe(false))
+  await fpaTabTo(user, "Delete")
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await waitFor(() => expect(within(screen.getByRole("table", { name: "Firewall rules" })).getAllByRole("row")).toHaveLength(2))
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")
@@ -185,7 +185,7 @@ test("closing the change dialog of a repair leaves focus on the status, not on t
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
   await fpaTabTo(user, "Apply")
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await waitFor(() => expect(screen.queryByText("Out of sync")).toBeNull())
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")

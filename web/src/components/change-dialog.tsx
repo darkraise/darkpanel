@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Link } from "react-router"
-import { Minus, Pencil, Plus, RotateCw, type LucideIcon } from "lucide-react"
+import { LoaderCircle, Minus, Pencil, Plus, TriangleAlert, type LucideIcon } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
-import { Badge, type BadgeVariant } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -31,7 +30,9 @@ import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { isBlank } from "@/lib/blank"
 import { failureOf, useChangeFailure, type Failure } from "@/lib/change-failure"
-import { awaitsWord, lastStepDeadline } from "@/lib/change-state"
+import { awaitsWord, lastStepDeadline, stateLabel, stateStatus } from "@/lib/change-state"
+import { verbOf } from "@/lib/change-verb"
+import { useFormBehind } from "@/lib/form-behind"
 import { useSlow } from "@/lib/use-slow"
 
 export interface ChangeTarget {
@@ -42,6 +43,8 @@ export interface ChangeTarget {
   revertible?: boolean // asks for the revert timeout, sent as confirmTimeoutSeconds
   revertSeconds?: number // the revert timeout offered first; CONFIRM_TIMEOUT_DEFAULT otherwise
   confirmLabel?: string // the label of the button that keeps a change awaiting confirmation; "Confirm" otherwise
+  applyLabel?: string // the verb on the button that applies the plan, such as "Install"; what verbOf says of name otherwise
+  destructive?: boolean // draws that button in the destructive colour; what verbOf says of name otherwise
 }
 
 // The revert timeout an apply request accepts, in seconds.
@@ -76,22 +79,12 @@ export interface ChangeDialogProps {
   // takes the place of the alert, so it has to bring one.
   refusal?: (failure: Failure) => ReactNode
   onApplied?: (change: Change) => void
-  onBack?: () => void // offers the way back, until the change is applied, to the form that asked for it, with what was typed there
+  // The way back, until the change is applied, to the form that asked for it, with what was
+  // typed there. It serves Escape and the X as well while that is a FormDialog that stays
+  // mounted, hidden, behind the review. Where closing the review brings the form back anyway,
+  // none is needed.
+  onBack?: () => void
   after?: ReactNode // shown once the applied change is done, such as what it left out
-}
-
-function stateVariant(state: string): BadgeVariant {
-  switch (state) {
-    case "completed":
-    case "confirmed":
-      return "default"
-    case "failed":
-    case "needs_repair":
-    case "interrupted":
-      return "destructive"
-    default:
-      return "secondary"
-  }
 }
 
 // secondsLeft is the whole seconds until deadline, never below zero.
@@ -144,9 +137,7 @@ function GuardList({ guards, overrides, canOverride, onToggle }: {
       {guards.map((g) => (
         <li key={g.id} className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
-            <Badge variant={g.ok ? (g.overridden ? "secondary" : "default") : "destructive"} size="sm">
-              {g.overridden ? "overridden" : g.ok ? "passed" : "failed"}
-            </Badge>
+            <StatusPill status={g.overridden ? "warn" : g.ok ? "ok" : "error"} label={g.overridden ? "Overridden" : g.ok ? "Passed" : "Failed"} />
             <span className="font-mono text-sm">{g.id}</span>
           </div>
           <p className="text-sm wrap-anywhere text-muted-foreground">{g.message}</p>
@@ -192,7 +183,7 @@ function Steps({ changeId }: { changeId: string }) {
       {[...steps.data].sort((a, b) => a.ordinal - b.ordinal).map((s) => (
         <li key={s.id} className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{`${s.id} (${s.action})`}</span>
-          <Badge variant="outline" size="sm">{s.state}</Badge>
+          <StatusPill status={stateStatus(s.state)} label={stateLabel(s.state)} />
           {s.error !== null && <span className="wrap-anywhere text-destructive-text">{s.error.message}</span>}
         </li>
       ))}
@@ -244,7 +235,7 @@ function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, on
   const progress =
     counting && spoken !== null
       ? `Reverts automatically in ${spoken} ${spoken === 1 ? "second" : "seconds"} unless confirmed.`
-      : `Change ${current.state}.`
+      : `Change ${current.state.replace(/_/g, " ")}.`
   useEffect(() => {
     onProgress(progress)
   }, [progress, onProgress])
@@ -296,14 +287,14 @@ function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, on
       className="flex flex-col gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid={outcome === "done" ? "change-done" : undefined}
     >
-      <div className="flex items-center gap-2">
-        <span className="text-sm">State</span>
-        <Badge variant={stateVariant(current.state)}>{current.state}</Badge>
+      <div>
+        <StatusPill status={stateStatus(current.state)} label={stateLabel(current.state)} />
       </div>
-      {doing !== undefined && outcome === "running" && (
-        <div>
-          <StatusPill status="info" label={doing} icon={RotateCw} />
-        </div>
+      {outcome === "running" && (doing !== undefined || !waits) && (
+        <p className="flex items-center gap-2 text-sm">
+          <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-info-text" />
+          {doing ?? "Working. You can close this."}
+        </p>
       )}
       {failure !== null && failure !== undefined && (
         <>
@@ -332,7 +323,11 @@ function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, on
   )
 }
 
+// WARNING is the op of a line that says what the plan risks.
+const WARNING = "!"
+
 const DIFF_ICON: Partial<Record<string, { icon: LucideIcon; label: string; className: string }>> = {
+  [WARNING]: { icon: TriangleAlert, label: "Warning", className: "font-semibold text-warning-text" },
   "+": { icon: Plus, label: "Add", className: "text-success-text" },
   "-": { icon: Minus, label: "Remove", className: "text-destructive-text" },
   "~": { icon: Pencil, label: "Change", className: "text-warning-text" },
@@ -377,7 +372,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-export function ChangeDialogBody({ target, choices, input, plan: given, applying, doing, refusal, onApplied, onBack, after, busy, setBusy, close }: BodyProps) {
+export function ChangeDialogBody({ target, note, choices, input, plan: given, applying, doing, refusal, onApplied, onBack, after, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
@@ -386,6 +381,8 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
   const [progress, setProgress] = useState("")
   const [outcome, setOutcome] = useState<Outcome>("running")
   const closeButton = useRef<HTMLButtonElement>(null)
+  const failed = useRef<HTMLDivElement>(null)
+  const formBehind = useFormBehind()
   // The overrides are part of the plan's query key, so a toggle starts a
   // query with no data. Showing the last plan that was on the screen meanwhile
   // keeps the override checkbox mounted and focused, and lets it be unticked
@@ -459,6 +456,11 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
 
   const slow = useSlow(busy && applied === null && !isBlank(applying))
   const shownError = error ?? planError
+  // It stands under the plan, which may fill all that is in sight.
+  useEffect(() => {
+    if (shownError !== null) failed.current?.scrollIntoView({ block: "nearest" })
+  }, [shownError])
+  const verb = verbOf(target.name)
   let step = "plan"
   let stepFailed = false
   if (applied !== null) {
@@ -475,60 +477,75 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
   return (
     <>
       <Stepper steps={STEPS} current={step} failed={stepFailed} done={applied !== null && outcome === "done"} />
-      {unavailable !== null && (
-        <Alert variant="warning" role="status">
-          <AlertTitle as="h3">Unavailable</AlertTitle>
-          <AlertDescription>{unavailable}</AlertDescription>
-        </Alert>
-      )}
-      {checksAvailability && availability.isError && (
-        <Alert variant="warning" role="status">
-          <AlertTitle as="h3">Availability unknown</AlertTitle>
-          <AlertDescription>{`Whether the action is available could not be checked: ${errorMessage(availability.error)}`}</AlertDescription>
-        </Alert>
-      )}
-      {applied !== null && outcome === "done" && after}
-      {applied === null && !isBlank(choices) && <fieldset disabled={busy}>{choices}</fieldset>}
-      {applied !== null ? (
-        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
-      ) : plan === null ? (
-        shownError === null && <Spinner aria-label="Planning the change" />
-      ) : (
+      <div className="-mx-6 min-h-0 overflow-y-auto px-6 py-1">
         <div className="flex min-w-0 flex-col gap-4">
-          <pre aria-label="Planned changes" tabIndex={0} className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
-            {plan.diff.map((d, i) => (
-              <DiffLineView key={i} line={d} />
-            ))}
-          </pre>
-          <GuardList guards={plan.guards} overrides={overrides} canOverride={given === undefined || input !== undefined} onToggle={toggleOverride} />
-          {plan.confirmation !== null && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="change-confirmation" className="wrap-anywhere">{`Type ${plan.confirmation} to confirm`}</Label>
-              <Input id="change-confirmation" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          {!isBlank(note) && (
+            <Alert variant="warning">
+              <AlertDescription>{note}</AlertDescription>
+            </Alert>
+          )}
+          {unavailable !== null && (
+            <Alert variant="warning" role="status">
+              <AlertTitle as="h3">Unavailable</AlertTitle>
+              <AlertDescription>{unavailable}</AlertDescription>
+            </Alert>
+          )}
+          {checksAvailability && availability.isError && (
+            <Alert variant="warning" role="status">
+              <AlertTitle as="h3">Availability unknown</AlertTitle>
+              <AlertDescription>{`Whether the action is available could not be checked: ${errorMessage(availability.error)}`}</AlertDescription>
+            </Alert>
+          )}
+          {applied !== null && outcome === "done" && after}
+          {applied === null && !isBlank(choices) && <fieldset disabled={busy}>{choices}</fieldset>}
+          {applied !== null ? (
+            <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
+          ) : plan === null ? (
+            shownError === null && <Spinner aria-label="Planning the change" />
+          ) : (
+            <div className="flex min-w-0 flex-col gap-4">
+              <pre aria-label="Planned changes" tabIndex={0} className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+                {[...plan.diff.filter((d) => d.op === WARNING), ...plan.diff.filter((d) => d.op !== WARNING)].map((d, i) => (
+                  <DiffLineView key={i} line={d} />
+                ))}
+              </pre>
+              <GuardList guards={plan.guards} overrides={overrides} canOverride={given === undefined || input !== undefined} onToggle={toggleOverride} />
+              {revertible && (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="change-confirm-timeout">Revert after (seconds)</Label>
+                  <Input
+                    id="change-confirm-timeout"
+                    type="number"
+                    inputMode="numeric"
+                    min={CONFIRM_TIMEOUT_MIN}
+                    max={CONFIRM_TIMEOUT_MAX}
+                    step={1}
+                    value={timeoutText}
+                    aria-describedby="change-confirm-timeout-help"
+                    aria-invalid={timeoutSeconds === null}
+                    onChange={(e) => setTimeoutText(e.target.value)}
+                  />
+                  <span id="change-confirm-timeout-help" className={timeoutSeconds === null ? "text-xs text-destructive-text" : "text-xs text-muted-foreground"}>
+                    {timeoutSeconds === null
+                      ? `Enter a whole number of seconds from ${CONFIRM_TIMEOUT_MIN} to ${CONFIRM_TIMEOUT_MAX}.`
+                      : "Unless you confirm the change within this time, it is reverted on the host."}
+                  </span>
+                </div>
+              )}
             </div>
           )}
-          {revertible && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="change-confirm-timeout">Revert after (seconds)</Label>
-              <Input
-                id="change-confirm-timeout"
-                type="number"
-                inputMode="numeric"
-                min={CONFIRM_TIMEOUT_MIN}
-                max={CONFIRM_TIMEOUT_MAX}
-                step={1}
-                value={timeoutText}
-                aria-describedby="change-confirm-timeout-help"
-                aria-invalid={timeoutSeconds === null}
-                onChange={(e) => setTimeoutText(e.target.value)}
-              />
-              <span id="change-confirm-timeout-help" className={timeoutSeconds === null ? "text-xs text-destructive-text" : "text-xs text-muted-foreground"}>
-                {timeoutSeconds === null
-                  ? `Enter a whole number of seconds from ${CONFIRM_TIMEOUT_MIN} to ${CONFIRM_TIMEOUT_MAX}.`
-                  : "Unless you confirm the change within this time, it is reverted on the host."}
-              </span>
+          {shownError !== null && (
+            <div ref={failed}>
+              <FailureAlert failure={shownError} refusal={refusal} />
             </div>
           )}
+        </div>
+      </div>
+      {/* Beside the button that waits for it, however long the plan is. */}
+      {applied === null && plan !== null && plan.confirmation !== null && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="change-confirmation" className="wrap-anywhere">{`Type ${plan.confirmation} to confirm`}</Label>
+          <Input id="change-confirmation" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
         </div>
       )}
       {/* Mounted before the first announcement: a live region inserted
@@ -536,22 +553,21 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
       <p role="status" aria-label="Change progress" aria-live="polite" className="sr-only">
         {replanning ? "Planning the change" : progress}
       </p>
-      {shownError !== null && <FailureAlert failure={shownError} refusal={refusal} />}
       {applying !== undefined && applied === null && (
         <p role="status" aria-live="polite" className="text-sm empty:absolute">
           {slow && applying}
         </p>
       )}
       <DialogFooter>
-        {onBack !== undefined && applied === null && (
-          <Button type="button" variant="outline" disabled={busy} onClick={onBack}>
-            Back
+        {applied === null && (
+          <Button type="button" variant="outline" disabled={busy} onClick={onBack ?? close}>
+            {onBack !== undefined || formBehind ? "Back" : "Cancel"}
           </Button>
         )}
         {/* One button, so the focus stays in the dialog when Apply turns into Close. */}
         <BusyButton
           ref={closeButton}
-          variant={applied === null ? "default" : "outline"}
+          variant={applied !== null ? "outline" : (target.destructive ?? verb.destructive) ? "destructive" : "default"}
           busy={busy || replanning}
           disabled={applied === null && !busy && !canApply}
           onClick={(event) => {
@@ -560,7 +576,7 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
             else if (event.detail < 2) close()
           }}
         >
-          {applied === null ? "Apply" : "Close"}
+          {applied === null ? (target.applyLabel ?? verb.label) : "Close"}
         </BusyButton>
       </DialogFooter>
     </>
@@ -570,34 +586,45 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
 // ChangeDialog plans one action, shows what it will do and the guards it
 // ran, and applies it. A failed guard the action marks overridable can be
 // overridden, which plans again with the guard listed in "overrides".
-export function ChangeDialog({ open, onOpenChange, title, note, ...body }: ChangeDialogProps) {
+export function ChangeDialog({ open, onOpenChange, title, ...body }: ChangeDialogProps) {
   const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  if (!open && sent) setSent(false)
+  const formBehind = useFormBehind()
 
   // While an apply is in flight the dialog stays open, so its outcome
   // cannot be lost. One that has closed still reports a press outside it until
   // its exit animation ends, such as in the form that Back leads to.
   function changeOpen(next: boolean) {
     if (!next && (busy || !open)) return
-    onOpenChange(next)
+    // What was typed is not lost to an Escape.
+    if (!next && !sent && formBehind && body.onBack !== undefined) body.onBack()
+    else onOpenChange(next)
   }
 
   const { hostId } = body.target
   // Only what the page has read already: the name is not worth a request.
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts, enabled: false })
-  const where = hostId === undefined ? "on the controller" : `on host ${hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId}`
+  const where = hostId === undefined ? "On the controller" : `On host ${hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId}`
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent>
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden">
         <DialogHeader className="pe-7">
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{`${body.target.name}/v${body.target.version} ${where}`}</DialogDescription>
+          <DialogDescription>{where}</DialogDescription>
         </DialogHeader>
-        {!isBlank(note) && (
-          <Alert variant="warning">
-            <AlertDescription>{note}</AlertDescription>
-          </Alert>
+        {open && (
+          <ChangeDialogBody
+            {...body}
+            onApplied={(change) => {
+              setSent(true)
+              body.onApplied?.(change)
+            }}
+            busy={busy}
+            setBusy={setBusy}
+            close={() => changeOpen(false)}
+          />
         )}
-        {open && <ChangeDialogBody {...body} busy={busy} setBusy={setBusy} close={() => changeOpen(false)} />}
       </DialogContent>
     </Dialog>
   )

@@ -335,11 +335,11 @@ test("edit a stack, then delete it with its volumes, by keyboard", async ({ page
   await press(page, remove.getByRole("button", { name: "Review change" }))
   const phrase = remove.getByLabel("Type shop to confirm")
   await expect(phrase).toBeVisible()
-  await expect(remove.getByRole("button", { name: "Apply" })).toBeDisabled()
+  await expect(remove.getByRole("button", { name: "Delete" })).toBeDisabled()
   await tabTo(page, phrase)
   await page.keyboard.type("shop")
   seen.stack = null
-  await press(page, remove.getByRole("button", { name: "Apply" }))
+  await press(page, remove.getByRole("button", { name: "Delete" }))
   await expect(remove.getByTestId("change-done")).toBeVisible()
   await expect(page.getByText("No stacks yet")).toBeAttached()
   await page.keyboard.press("Escape")

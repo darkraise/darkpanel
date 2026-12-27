@@ -43,7 +43,7 @@ test("closing the change dialog of an integration just enabled leaves focus on t
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
   within(dialog).getByRole("button", { name: "Apply" }).focus()
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await screen.findByRole("button", { name: "Disable integration" })
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")
@@ -97,7 +97,7 @@ async function dpaApplyAndClose(user: ReturnType<typeof userEvent.setup>, title:
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
   within(dialog).getByRole("button", { name: "Apply" }).focus()
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await waitFor(settled)
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")

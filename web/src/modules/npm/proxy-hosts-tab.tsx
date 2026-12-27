@@ -1,8 +1,7 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
@@ -11,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Pencil, Trash2 } from "lucide-react"
 import { Field, MarkBadges, ReadFailure } from "./list-parts"
 import { readProxyHostList } from "./list-replies"
+import { FormDialog } from "@/components/form-frame"
 import { backTo } from "@/lib/back-to"
 import { NpmChange } from "./npm-change"
 import { parseDomains, parseOptionalId, parsePort } from "./parse"
@@ -27,6 +27,7 @@ interface Pending {
 interface OpenForm {
   editing: ProxyHostView | null
   draft: Draft
+  filled?: boolean // it comes back from the review of its change
 }
 
 type Scheme = "http" | "https"
@@ -86,7 +87,7 @@ function Flag({ id, label, checked, onChange }: { id: string; label: string; che
 
 // ProxyHostForm holds one opening's draft; it mounts when the dialog opens,
 // so the next opening starts from its own initial values.
-function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draft, domains: string[], input: Record<string, unknown>) => void }) {
+function ProxyHostForm({ initial, editing, filled, onCancel, onPlan }: { initial: Draft; editing: boolean; filled: boolean; onCancel: () => void; onPlan: (draft: Draft, domains: string[], input: Record<string, unknown>) => void }) {
   const [draft, setDraft] = useState<Draft>(initial)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
 
@@ -95,11 +96,20 @@ function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Dr
   const port = parsePort(draft.port)
   const certificateId = parseOptionalId(draft.certificateId)
   const accessListId = parseOptionalId(draft.accessListId)
-  const ready = domains.length > 0 && host !== "" && port !== null && certificateId !== null && accessListId !== null
+  const missing =
+    domains.length === 0
+      ? "Enter a domain"
+      : host === ""
+        ? "Enter a forward host"
+        : port === null
+          ? "Enter a forward port from 1 to 65535"
+          : certificateId === null
+            ? "A certificate ID is a number"
+            : accessListId === null
+              ? "An access list ID is a number"
+              : undefined
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!ready) return
+  function submit() {
     onPlan(draft, domains, {
       domains,
       forwardScheme: draft.scheme,
@@ -114,7 +124,15 @@ function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Dr
   }
 
   return (
-    <form aria-label="Proxy host" className="flex flex-col gap-4" onSubmit={submit}>
+    <FormDialog
+      title={editing ? "Edit a proxy host" : "Add a proxy host"}
+      description="The next step shows what the proxy host changes before anything is applied."
+      hidden={false}
+      filled={filled}
+      missing={missing}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
       <Field id="proxyhost-domains" label="Domains" value={draft.domains} onChange={(v) => set("domains", v)} help="Separate several names with commas or spaces." />
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-medium">Scheme</legend>
@@ -134,10 +152,7 @@ function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Dr
       <Flag id="proxyhost-ssl" label="Force SSL" checked={draft.sslForced} onChange={(v) => set("sslForced", v)} />
       <Flag id="proxyhost-hsts" label="HSTS" checked={draft.hsts} onChange={(v) => set("hsts", v)} />
       <Flag id="proxyhost-ws" label="Websockets" checked={draft.websockets} onChange={(v) => set("websockets", v)} />
-      <DialogFooter>
-        <Button type="submit" disabled={!ready}>Plan</Button>
-      </DialogFooter>
-    </form>
+    </FormDialog>
   )
 }
 
@@ -203,7 +218,7 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
   function plan(draft: Draft, domains: string[], input: Record<string, unknown>) {
     const editing = dialog?.editing ?? null
     const names = domains.join(", ")
-    const form = { editing, draft }
+    const form = { editing, draft, filled: true }
     setDialog(null)
     if (editing === null) {
       setPending({ action: "npm.proxyhost.add", title: `Add proxy host ${names}`, input, form })
@@ -235,15 +250,13 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
       </div>
       {content}
       {dialog !== null && (
-        <Dialog open onOpenChange={(open) => (open ? undefined : setDialog(null))}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{dialog.editing === null ? "Add a proxy host" : "Edit a proxy host"}</DialogTitle>
-              <DialogDescription>The next step shows what the proxy host changes before anything is applied.</DialogDescription>
-            </DialogHeader>
-            <ProxyHostForm initial={dialog.draft} onPlan={plan} />
-          </DialogContent>
-        </Dialog>
+        <ProxyHostForm
+          initial={dialog.draft}
+          editing={dialog.editing !== null}
+          filled={dialog.filled === true}
+          onCancel={() => setDialog(null)}
+          onPlan={plan}
+        />
       )}
       <NpmChange
         hostId={hostId}

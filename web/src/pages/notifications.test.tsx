@@ -68,7 +68,7 @@ test("UX-4 add an email channel: inline checks, then plan and apply", async () =
   await user.clear(within(form).getByLabelText("Port"))
   await user.type(within(form).getByLabelText("Port"), "70000")
   await user.type(within(form).getByLabelText("Recipients"), Array.from({ length: 11 }, (_, i) => `u${i}@example.com`).join(", "))
-  await user.click(within(form).getByRole("button", { name: "Review channel" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(within(form).getByText("Port must be 1 to 65535.")).toBeTruthy()
   expect(within(form).getByText("Enter 1 to 10 addresses.")).toBeTruthy()
   // Focus moves to the first invalid field, whose note describes it.
@@ -92,7 +92,7 @@ test("UX-4 add an email channel: inline checks, then plan and apply", async () =
   await user.click(within(form).getByRole("checkbox", { name: "Alerts" }))
   await user.click(within(form).getByRole("checkbox", { name: "Refused registry sign-ins" }))
   await user.click(await within(form).findByRole("checkbox", { name: "db" }))
-  await user.click(within(form).getByRole("button", { name: "Review channel" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
 
   const change = await screen.findByRole("dialog", { name: "Add the channel oncall" })
   await user.click(await within(change).findByRole("button", { name: "Apply" }))
@@ -113,7 +113,7 @@ test("UX-4 the ntfy form checks the server URL and needs a topic", async () => {
   const form = await screen.findByRole("dialog", { name: "Add a ntfy channel" })
   await user.type(within(form).getByLabelText("Name"), "phone")
   await user.type(within(form).getByLabelText("Server URL"), "ntfy.example.com")
-  await user.click(within(form).getByRole("button", { name: "Review channel" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(within(form).getByText("Enter a URL that starts with http:// or https://.")).toBeTruthy()
   expect(within(form).getByText("Enter the topic.")).toBeTruthy()
   await user.click(within(form).getByRole("button", { name: "Back" }))

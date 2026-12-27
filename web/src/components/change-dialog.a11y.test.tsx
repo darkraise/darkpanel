@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import type { Change, Guard, Plan, Step } from "@/api/types"
+import { stateLabel } from "@/lib/change-state"
 import { expectNoAxeViolations, focusedName, tabSequence } from "@/test/a11y"
 import { renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { ChangeDialog, type ChangeDialogProps } from "./change-dialog"
@@ -117,7 +118,7 @@ test("a guard that was overridden has no violations", async () => {
     },
   })
   await user.click(await within(dialog).findByRole("checkbox", { name: "Override ssh-session" }))
-  await within(dialog).findByText("overridden")
+  await within(dialog).findByText("Overridden")
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
   await expectNoAxeViolations(dialog)
 })
@@ -191,7 +192,7 @@ test("the dialog keeps focus after Apply and Close returns it to the opener", as
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
   apply.focus()
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   expect(dialog.contains(document.activeElement)).toBe(true)
   // The footer's Close comes before the corner button the dialog adds.
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
@@ -240,7 +241,7 @@ test.each([
   expect(focusedName()).toBe("Applied change")
   expect(await tabSequence(user, 1)).toEqual(["Confirm"])
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("confirmed")
+  await within(dialog).findByText("Confirmed")
   expect(focusedName()).toBe("Close")
   await user.keyboard("{Enter}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
@@ -261,7 +262,7 @@ test("Close has the focus after Revert too", async () => {
   const { user, dialog } = await cdaEnter(() => cdaWaiting)
   ;(await within(dialog).findByRole("button", { name: "Revert" })).focus()
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("reverted")
+  await within(dialog).findByText("Reverted")
   expect(focusedName()).toBe("Close")
 })
 
@@ -287,7 +288,7 @@ test("a change that ends by itself leaves the focus where it is, or gives Close 
   const turn = async (next: string) => {
     state = next
     await act(() => client.invalidateQueries({ queryKey: ["change", "c1"] }))
-    await within(dialog).findByText(next)
+    await within(dialog).findByText(stateLabel(next))
   }
   await turn("completed")
   expect(focusedName()).toBe("Applied change")

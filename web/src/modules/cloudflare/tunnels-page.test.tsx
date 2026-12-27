@@ -93,7 +93,7 @@ test("a created tunnel appears in the list once the dialog closes", async () => 
   const dialog = await screen.findByRole("dialog", { name: "Create a tunnel" })
   await within(dialog).findByLabelText("Planned changes")
   await user.click(within(dialog).getByRole("button", { name: "Apply" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   // The dialog's corner button has the same name; the footer's is the last.
   await user.click(within(dialog).getAllByRole("button", { name: "Close" }).slice(-1)[0] as HTMLElement)
   await waitFor(() => expect(within(screen.getByRole("table", { name: "Tunnels" })).getAllByRole("row")).toHaveLength(5))
@@ -108,7 +108,7 @@ test("deleting a tunnel plans it by name and asks for the name to be typed", asy
   const dialog = await screen.findByRole("dialog", { name: "Delete tunnel darkpanel-c1" })
   await within(dialog).findByLabelText("Type darkpanel-c1 to confirm")
   expect(tpPlanCall(calls, "cloudflare.tunnel.delete")?.body).toEqual({ input: { tunnel: "darkpanel-c1" } })
-  expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(true)
+  expect(within(dialog).getByRole("button", { name: "Delete" }).hasAttribute("disabled")).toBe(true)
 })
 
 test("accepting the current configuration plans the adoption by tunnel id", async () => {

@@ -88,7 +88,7 @@ describe("A35 UX-1 invite flow", () => {
     await user.click(screen.getByRole("button", { name: "Invite user" }))
     const form = await screen.findByRole("dialog", { name: "Invite user" })
     await user.type(within(form).getByLabelText("Username"), "noor")
-    await user.click(within(form).getByRole("button", { name: "Review invite" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     const change = await screen.findByRole("dialog", { name: "Invite noor" })
     await user.type(await within(change).findByLabelText("Type noor to confirm"), "noor")
     await user.click(within(change).getByRole("button", { name: "Apply" }))

@@ -3,7 +3,6 @@ import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Container, RotateCw, Square, Trash2 } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { DialogFooter } from "darkraise-ui/components/dialog"
@@ -140,7 +139,7 @@ function Answers({ refusals }: { refusals: fx.M12SignInRefusal[] }) {
 function Review({ title, plan, busy = false }: { title: string; plan: Plan; busy?: boolean }) {
   const { action: name, version } = plan
   return (
-    <DialogFrame title={title} description={`${name}/v${version} on host web-1`}>
+    <DialogFrame title={title} description="On host web-1">
       <ChangeDialogBody target={{ name, version }} plan={plan} busy={busy} setBusy={nothing} close={nothing} />
     </DialogFrame>
   )
@@ -308,12 +307,11 @@ function FailedDeploy({ change, help = false }: { change: Change; help?: boolean
   return (
     <>
       <Tag>the change dialog</Tag>
-      <DialogFrame title={deployOf(fx.stacksBehind[0]!).title} description={`${action}/v1 on host web-1`}>
+      <DialogFrame title={deployOf(fx.stacksBehind[0]!).title} description="On host web-1">
         <Stepper steps={STEPS} current="apply" failed />
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm">State</span>
-            <Badge variant="destructive">failed</Badge>
+          <div>
+            <StatusPill status="error" label="Failed" />
           </div>
           <Alert variant="destructive">
             <AlertDescription className="wrap-anywhere">{message}</AlertDescription>

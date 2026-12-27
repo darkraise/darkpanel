@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { formatDay } from "@/lib/format"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
+import { expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkImage } from "./fixtures"
 import { ImagesTab } from "./images-tab"
 import type { DockerImage } from "./types"
@@ -68,10 +68,10 @@ test("Pull image asks for a reference and plans the pull", async () => {
   const { calls } = imRender([imRedis])
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Pull image" }))
-  const form = await screen.findByRole("form", { name: "Pull an image" })
-  expect(within(form).getByRole("button", { name: "Plan pull" }).hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Pull an image" })
+  await expectMissing(user, form, "Enter an image")
   await user.type(within(form).getByLabelText("Image"), " redis:7.5 ")
-  await user.click(within(form).getByRole("button", { name: "Plan pull" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Pull redis:7.5" })).findByLabelText("Planned changes")
   expect(imPlanCall(calls)).toEqual({ path: "/api/v1/hosts/h1/actions/docker.image.pull/v1/plan", body: { input: { image: "redis:7.5" } } })
 })

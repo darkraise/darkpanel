@@ -52,7 +52,7 @@ test("the dialog plans the action on the controller, without a host or an availa
   const { calls } = tcRender({ [TC_PLAN]: { body: tcPlan() } })
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
   const dialog = await screen.findByRole("dialog", { name: "Create an auth key" })
-  expect(within(dialog).getByText("tailnet.authkey.create/v1 on the controller")).toBeTruthy()
+  expect(within(dialog).getByText("On the controller")).toBeTruthy()
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("+ create an auth key with tag:server")
   const plans = calls.filter((c) => c.method === "POST")
   expect(plans.map((c) => [c.path, c.body])).toEqual([["/api/v1/actions/tailnet.authkey.create/v1/plan", { input: TC_INPUT }]])

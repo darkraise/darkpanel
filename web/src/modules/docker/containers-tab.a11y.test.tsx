@@ -50,10 +50,10 @@ function caRender(read: () => DockerContainer[], routes: Record<string, StubHand
 }
 
 async function caApply(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
-  const apply = await within(dialog).findByRole("button", { name: "Apply" })
+  const apply = await within(dialog).findByRole("button", { name: /^(Apply|Remove)$/ })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
   await user.click(apply)
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
 }
 
 const caViews: { state: string; containers: DockerContainer[]; routes: Record<string, StubHandler>; ready: () => Promise<unknown> }[] = [

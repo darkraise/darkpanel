@@ -37,7 +37,7 @@ const daStates: { state: string; routes: Record<string, StubHandler>; ready: (di
     ready: (d) => within(d).findByText("the project is busy"),
   },
   { state: "the typed confirmation", routes: { [DA_PLAN_PATH]: daPlan("blog") }, ready: (d) => within(d).findByLabelText("Type blog to confirm") },
-  { state: "the applied change", routes: {}, ready: (d) => within(d).findByText("completed"), apply: "go" },
+  { state: "the applied change", routes: {}, ready: (d) => within(d).findByText("Completed"), apply: "go" },
 ]
 
 test.each(daStates)("$state has no axe violations, keeps Tab inside the dialog and gives focus back to its trigger", async ({ routes, ready, apply }) => {

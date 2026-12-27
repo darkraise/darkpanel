@@ -96,11 +96,11 @@ test("restore in place by keyboard, with the code and the plan's name", async ({
   const change = page.getByRole("dialog", { name: "Restore in place" })
   const phrase = change.getByLabel("Type nightly-files to confirm")
   await expect(phrase).toBeVisible()
-  await expect(change.getByRole("button", { name: "Apply" })).toBeDisabled()
+  await expect(change.getByRole("button", { name: "Restore" })).toBeDisabled()
   await tabTo(page, phrase)
   await page.keyboard.type("nightly-files")
   seen.over = { state: "completed", output: m12.restoreInplaceResult }
-  await press(page, change.getByRole("button", { name: "Apply" }))
+  await press(page, change.getByRole("button", { name: "Restore" }))
   const result = page.getByRole("dialog", { name: "Restored in place" })
   await expect(result.getByText("Pre-restore snapshot 9e7b1c04 holds the replaced files.")).toBeVisible()
   await press(page, result.getByRole("button", { name: "Done" }))
@@ -146,7 +146,7 @@ test("restore a database that needs superuser rights by keyboard", async ({ page
   await tabTo(page, change.getByLabel("Type nightly-files to confirm"))
   await page.keyboard.type("nightly-files")
   seen.over = { state: "completed", output: m12.restoreEmptyViewsResult }
-  await press(page, change.getByRole("button", { name: "Apply" }))
+  await press(page, change.getByRole("button", { name: "Restore" }))
   const result = page.getByRole("dialog", { name: "Restored in place" })
   await expect(result.getByText("These materialized views are empty, because their query failed: public.monthly_sales, reports.stock.")).toBeVisible()
   await press(page, result.getByRole("button", { name: "Done" }))

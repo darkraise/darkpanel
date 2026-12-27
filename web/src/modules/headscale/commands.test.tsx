@@ -78,13 +78,14 @@ describe("a key that is made", () => {
     expect(made.queryByText(/tailscale login/)).toBeNull()
   })
 
-  test("stays when somebody presses beside it, and goes with Escape", async () => {
+  test("stays when somebody presses beside it or Escape, and goes with Done", async () => {
     const made = await make(newKey.key)
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     await user.click(document.querySelector<HTMLElement>(".dr-overlay-backdrop")!)
     expect(screen.getByRole("dialog", { name: "Key created" })).toBeTruthy()
-    expect(field(made)).toBe(newKey.key)
     await user.keyboard("{Escape}")
+    expect(field(made)).toBe(newKey.key)
+    await user.click(screen.getByRole("button", { name: "Done" }))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Key created" })).toBeNull())
   })
 })

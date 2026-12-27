@@ -196,10 +196,10 @@ test("UX-5 New rule checks its fields inline, then plans the rule", async () => 
   await user.type(within(form).getByLabelText("Above (%)"), "120")
   await user.clear(within(form).getByLabelText("For (minutes)"))
   await user.type(within(form).getByLabelText("For (minutes)"), "1441")
-  await user.click(within(form).getByRole("button", { name: "Review rule" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(within(form).getByText("Enter 0 to 100.")).toBeTruthy()
   expect(within(form).getByText("Enter whole minutes from 1 to 1440.")).toBeTruthy()
-  expect(within(form).getByText(/^A name is 1 to 64/)).toBeTruthy()
+  expect(within(form).getByText("Enter a name")).toBeTruthy()
   expect(within(form).getByLabelText("For (minutes)").getAttribute("aria-invalid")).toBe("true")
   expect(calls.some((c) => c.path.includes("metrics.alert.create"))).toBe(false)
 
@@ -212,7 +212,7 @@ test("UX-5 New rule checks its fields inline, then plans the rule", async () => 
   await user.click(within(form).getByRole("radio", { name: "Critical" }))
   await user.click(within(form).getByLabelText("Hosts"))
   await user.click(await screen.findByRole("option", { name: "Group web" }))
-  await user.click(within(form).getByRole("button", { name: "Review rule" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(await screen.findByRole("dialog", { name: "Create the rule Busy CPU" })).toBeTruthy()
   await waitFor(() =>
     expect(calls.find((c) => c.path.endsWith("metrics.alert.create/v1/plan"))?.body).toEqual({
@@ -230,12 +230,12 @@ test("an offline rule sends no threshold, and load allows up to 1000", async () 
   await user.click(within(form).getByRole("radio", { name: "Load" }))
   await user.clear(within(form).getByLabelText("Above (per CPU)"))
   await user.type(within(form).getByLabelText("Above (per CPU)"), "1001")
-  await user.click(within(form).getByRole("button", { name: "Review rule" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(within(form).getByText("Enter 0 to 1000.")).toBeTruthy()
   await user.type(within(form).getByLabelText("Name"), "Down")
   await user.click(within(form).getByRole("radio", { name: "Offline" }))
   expect(within(form).queryByLabelText(/^Above/)).toBeNull()
-  await user.click(within(form).getByRole("button", { name: "Review rule" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await waitFor(() =>
     expect(calls.find((c) => c.path.endsWith("metrics.alert.create/v1/plan"))?.body).toEqual({
       input: { name: "Down", metric: "offline", durationMin: 10, severity: "warning", target: "*" },

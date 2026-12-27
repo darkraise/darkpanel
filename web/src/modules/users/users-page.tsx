@@ -1,11 +1,10 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { MoreHorizontal, UserPlus } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -13,10 +12,11 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
-import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus, useReopenFocus } from "@/lib/return-focus"
+import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
 import { useCanOnHost } from "@/session/can"
 import { keyError, nameError, passwordError, type Account } from "./keys"
@@ -94,7 +94,6 @@ interface FormProps {
 }
 
 function AddUserDialog({ taken, hostName, hidden, onCancel, onReview }: FormProps & { taken: string[] }) {
-  const reviewButton = useReopenFocus(hidden)
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
@@ -105,8 +104,7 @@ function AddUserDialog({ taken, hostName, hidden, onCancel, onReview }: FormProp
   const pw = passwordError(password, confirm)
   const keyProblem = key.trim() === "" ? null : keyError(key)
 
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  function submit() {
     setSubmitted(true)
     if (name === "" || nameProblem !== null || pw.password !== null || pw.confirm !== null || keyProblem !== null) return
     const input: Record<string, unknown> = { name }
@@ -117,91 +115,73 @@ function AddUserDialog({ taken, hostName, hidden, onCancel, onReview }: FormProp
   }
 
   return (
-    <Dialog open={!hidden} onOpenChange={(open) => (open ? undefined : onCancel())}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{`Add a user on ${hostName}`}</DialogTitle>
-          <DialogDescription>A login account with its home and group.</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="user-name">Name</Label>
-            <Input
-              id="user-name"
-              autoComplete="off"
-              spellCheck={false}
-              value={name}
-              aria-invalid={nameProblem !== null}
-              aria-describedby={nameProblem !== null ? "user-name-error" : undefined}
-              onChange={(e) => setName(e.target.value)}
-            />
-            {nameProblem !== null && <FieldError id="user-name-error">{nameProblem}</FieldError>}
-          </div>
-          <PasswordFields password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} submitted={submitted} />
-          <div className="flex items-center gap-2">
-            <Checkbox id="user-sudo" checked={sudo} onCheckedChange={(v) => setSudo(v === true)} />
-            <Label htmlFor="user-sudo">Can use sudo</Label>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="user-new-key">Public key (optional)</Label>
-            <Textarea
-              id="user-new-key"
-              rows={3}
-              spellCheck={false}
-              value={key}
-              placeholder="ssh-ed25519 AAAA… comment"
-              aria-invalid={keyProblem !== null}
-              aria-describedby={keyProblem !== null ? "user-new-key-error" : undefined}
-              onChange={(e) => setKey(e.target.value)}
-              className="font-mono text-xs"
-            />
-            {keyProblem !== null && <FieldError id="user-new-key-error">{keyProblem}</FieldError>}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button ref={reviewButton} type="submit">Review change</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      title={`Add a user on ${hostName}`}
+      description="A login account with its home and group."
+      hidden={hidden}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="user-name">Name</Label>
+        <Input
+          id="user-name"
+          autoComplete="off"
+          spellCheck={false}
+          value={name}
+          aria-invalid={nameProblem !== null}
+          aria-describedby={nameProblem !== null ? "user-name-error" : undefined}
+          onChange={(e) => setName(e.target.value)}
+        />
+        {nameProblem !== null && <FieldError id="user-name-error">{nameProblem}</FieldError>}
+      </div>
+      <PasswordFields password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} submitted={submitted} />
+      <div className="flex items-center gap-2">
+        <Checkbox id="user-sudo" checked={sudo} onCheckedChange={(v) => setSudo(v === true)} />
+        <Label htmlFor="user-sudo">Can use sudo</Label>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="user-new-key">Public key (optional)</Label>
+        <Textarea
+          id="user-new-key"
+          rows={3}
+          spellCheck={false}
+          value={key}
+          placeholder="ssh-ed25519 AAAA… comment"
+          aria-invalid={keyProblem !== null}
+          aria-describedby={keyProblem !== null ? "user-new-key-error" : undefined}
+          onChange={(e) => setKey(e.target.value)}
+          className="font-mono text-xs"
+        />
+        {keyProblem !== null && <FieldError id="user-new-key-error">{keyProblem}</FieldError>}
+      </div>
+    </FormDialog>
   )
 }
 
 function SetPasswordDialog({ name, hidden, onCancel, onReview }: Omit<FormProps, "hostName"> & { name: string }) {
-  const reviewButton = useReopenFocus(hidden)
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
   const [submitted, setSubmitted] = useState(false)
   const errors = passwordError(password, confirm)
 
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  function submit() {
     setSubmitted(true)
     if (password === "" || errors.password !== null || errors.confirm !== null) return
     onReview({ action: "users.password.set", title: `Set the password of ${name}`, input: { name, password }, done: `Password set for ${name}` })
   }
 
   return (
-    <Dialog open={!hidden} onOpenChange={(open) => (open ? undefined : onCancel())}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{`Set the password of ${name}`}</DialogTitle>
-          <DialogDescription>It is never logged or shown again.</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-          <PasswordFields password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} submitted={submitted} />
-          {submitted && password === "" && <FieldError id="user-password-empty">Enter a password</FieldError>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button ref={reviewButton} type="submit">Review change</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      title={`Set the password of ${name}`}
+      description="It is never logged or shown again."
+      hidden={hidden}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      <PasswordFields password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} submitted={submitted} />
+      {submitted && password === "" && <FieldError id="user-password-empty">Enter a password</FieldError>}
+    </FormDialog>
   )
 }
 
@@ -340,7 +320,7 @@ export function UsersPage({ hostId }: { hostId: string }) {
               <TableCell>{a.passwordSet ? "Set" : "None"}</TableCell>
               <TableCell>{a.keys}</TableCell>
               {admin && (
-                <TableCell>
+                <TableCell className="text-right">
                   <AccountMenu account={a} onPick={pick} />
                 </TableCell>
               )}

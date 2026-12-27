@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { discardForm, expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { dkNetwork } from "./fixtures"
 import { NetworksTab } from "./networks-tab"
 import type { DockerNetwork } from "./types"
@@ -90,11 +90,10 @@ test("the create form needs a name and plans docker.network.create with only the
   const { calls } = ntRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Create network" }))
-  const form = await screen.findByRole("form", { name: "Network" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Create a network" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await expectMissing(user, form, "Enter a name")
   await user.type(within(form).getByLabelText("Name"), " frontend ")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.type(within(form).getByLabelText("Subnet"), "10.20.0.0/24")
   await user.click(within(form).getByRole("checkbox", { name: "Internal" }))
   await user.click(plan)
@@ -108,7 +107,7 @@ test("every create field reaches the input", async () => {
   const { calls } = ntRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Create network" }))
-  const form = await screen.findByRole("form", { name: "Network" })
+  const form = await screen.findByRole("dialog", { name: "Create a network" })
   await user.type(within(form).getByLabelText("Name"), "mesh")
   await user.type(within(form).getByLabelText("Driver"), "macvlan")
   await user.type(within(form).getByLabelText("Subnet"), "192.168.50.0/24")
@@ -116,7 +115,7 @@ test("every create field reaches the input", async () => {
   await user.click(within(form).getByRole("checkbox", { name: "Internal" }))
   await user.click(within(form).getByRole("checkbox", { name: "Attachable" }))
   await user.click(within(form).getByRole("checkbox", { name: "IPv6" }))
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Create network mesh" })
   await waitFor(() => expect(ntPlanBodies(calls)).toHaveLength(1))
   expect(ntPlanBodies(calls)).toEqual([
@@ -128,14 +127,15 @@ test("the create form starts empty each time it opens", async () => {
   ntRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Create network" }))
-  await user.type(within(await screen.findByRole("form", { name: "Network" })).getByLabelText("Name"), "frontend")
-  await user.click(screen.getByRole("button", { name: "Plan" }))
+  await user.type(within(await screen.findByRole("dialog", { name: "Create a network" })).getByLabelText("Name"), "frontend")
+  await user.click(screen.getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Create network frontend" })
   await within(dialog).findByLabelText("Planned changes")
   await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await screen.findByLabelText("Name")
+  await discardForm(user)
   await user.click(screen.getByRole("button", { name: "Create network" }))
-  expect((within(await screen.findByRole("form", { name: "Network" })).getByLabelText("Name") as HTMLInputElement).value).toBe("")
+  expect((within(await screen.findByRole("dialog", { name: "Create a network" })).getByLabelText("Name") as HTMLInputElement).value).toBe("")
 })
 
 test("the table has no accessibility violations", async () => {

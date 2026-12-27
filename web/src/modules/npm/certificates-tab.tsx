@@ -1,13 +1,13 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Trash2 } from "lucide-react"
 import { Field, MarkBadges, ReadFailure } from "./list-parts"
 import { readCertificateList } from "./list-replies"
+import { FormDialog } from "@/components/form-frame"
 import { backTo } from "@/lib/back-to"
 import { NpmChange } from "./npm-change"
 import { parseDomains } from "./parse"
@@ -25,22 +25,26 @@ function certLabel(c: CertificateView): string {
   return c.name !== "" ? c.name : c.domains.join(", ")
 }
 
-function RequestForm({ initial, onPlan }: { initial: string; onPlan: (draft: string, domains: string[]) => void }) {
+function RequestForm({ initial, onCancel, onPlan }: { initial: string; onCancel: () => void; onPlan: (draft: string, domains: string[]) => void }) {
   const [text, setText] = useState(initial)
   const domains = parseDomains(text)
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (domains.length > 0) onPlan(text, domains)
+  function submit() {
+    onPlan(text, domains)
   }
 
   return (
-    <form aria-label="Certificate" className="flex flex-col gap-4" onSubmit={submit}>
+    <FormDialog
+      title="Request a certificate"
+      description="The next step shows what the request changes before anything is applied."
+      hidden={false}
+      filled={initial !== ""}
+      missing={domains.length === 0 ? "Enter a domain" : undefined}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
       <Field id="certificate-domains" label="Domains" value={text} onChange={setText} help="Separate several names with commas or spaces." />
-      <DialogFooter>
-        <Button type="submit" disabled={domains.length === 0}>Plan</Button>
-      </DialogFooter>
-    </form>
+    </FormDialog>
   )
 }
 
@@ -115,21 +119,14 @@ export function CertificatesTab({ hostId }: { hostId: string }) {
       </div>
       {content}
       {open !== null && (
-        <Dialog open onOpenChange={(next) => (next ? undefined : setOpen(null))}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Request a certificate</DialogTitle>
-              <DialogDescription>The next step shows what the request changes before anything is applied.</DialogDescription>
-            </DialogHeader>
-            <RequestForm
-              initial={open}
-              onPlan={(draft, domains) => {
-                setOpen(null)
-                setPending({ action: "npm.certificate.request", title: `Request a certificate for ${domains.join(", ")}`, input: { domains }, draft })
-              }}
-            />
-          </DialogContent>
-        </Dialog>
+        <RequestForm
+          initial={open}
+          onCancel={() => setOpen(null)}
+          onPlan={(draft, domains) => {
+            setOpen(null)
+            setPending({ action: "npm.certificate.request", title: `Request a certificate for ${domains.join(", ")}`, input: { domains }, draft })
+          }}
+        />
       )}
       <NpmChange
         hostId={hostId}

@@ -220,7 +220,7 @@ describe("forgetting a device", () => {
     await user.click(button)
     const change = await screen.findByRole("dialog", { name: title })
     await user.type(await within(change).findByLabelText(`Type ${stableId} to confirm`), stableId)
-    await user.click(within(change).getByRole("button", { name: "Apply" }))
+    await user.click(within(change).getByRole("button", { name: "Forget" }))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull())
   }
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import { formatTime } from "@/lib/format"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { discardForm, expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { AccountPanel } from "./account-panel"
 import { tnAccount } from "./fixtures"
 import type { TailnetAccountStatus } from "./types"
@@ -101,26 +101,24 @@ test("the connect form needs every field and well-formed tags, and hides the sec
   apRender(apDisconnected)
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Connect" }))
-  const form = await screen.findByRole("form", { name: "Tailnet connection" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
+  const form = await screen.findByRole("dialog", { name: "Connect a tailnet" })
   expect(within(form).getByLabelText("OAuth client secret").getAttribute("type")).toBe("password")
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "Enter the tailnet")
   await apFill(user, form, { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "server" })
   expect(within(form).getByText("Each tag must look like tag:name.").textContent).toBe("Each tag must look like tag:name.")
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "Each tag must look like tag:name")
   await user.clear(within(form).getByLabelText("Allowed tags"))
   await user.type(within(form).getByLabelText("Allowed tags"), "tag:server")
   expect(within(form).queryByText("Each tag must look like tag:name.")).toBeNull()
-  expect(plan.hasAttribute("disabled")).toBe(false)
 })
 
 test("planning the connection sends the trimmed fields and every tag", async () => {
   const { calls } = apRender(apDisconnected)
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Connect" }))
-  const form = await screen.findByRole("form", { name: "Tailnet connection" })
+  const form = await screen.findByRole("dialog", { name: "Connect a tailnet" })
   await apFill(user, form, { tailnet: " example.com ", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server, tag:darkpanel  tag:ci" })
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Connect tailnet example.com" })
   await within(dialog).findByLabelText("Planned changes")
   expect(apPlanned(calls)).toEqual([
@@ -131,17 +129,18 @@ test("planning the connection sends the trimmed fields and every tag", async () 
   ])
 })
 
-test("the connect form forgets what was typed, the secret included, once the change closes", async () => {
+test("the connect form forgets what was typed, the secret included, once it is discarded", async () => {
   apRender(apDisconnected)
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Connect" }))
-  await apFill(user, await screen.findByRole("form", { name: "Tailnet connection" }), { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server" })
-  await user.click(screen.getByRole("button", { name: "Plan" }))
+  await apFill(user, await screen.findByRole("dialog", { name: "Connect a tailnet" }), { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server" })
+  await user.click(screen.getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Connect tailnet example.com" })).findByLabelText("Planned changes")
-  await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await user.click(screen.getByRole("button", { name: "Back" }))
+  expect(within(await screen.findByRole("dialog", { name: "Connect a tailnet" })).getByLabelText<HTMLInputElement>("Tailnet").value).toBe("example.com")
+  await discardForm(user)
   await user.click(await screen.findByRole("button", { name: "Connect" }))
-  const form = await screen.findByRole("form", { name: "Tailnet connection" })
+  const form = await screen.findByRole("dialog", { name: "Connect a tailnet" })
   for (const label of ["Tailnet", "OAuth client ID", "OAuth client secret", "Allowed tags"]) {
     expect((within(form).getByLabelText(label) as HTMLInputElement).value).toBe("")
   }
@@ -151,11 +150,10 @@ test("dismissing the connect dialog without planning forgets what was typed", as
   apRender(apDisconnected)
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Connect" }))
-  await apFill(user, await screen.findByRole("form", { name: "Tailnet connection" }), { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server" })
-  await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await apFill(user, await screen.findByRole("dialog", { name: "Connect a tailnet" }), { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server" })
+  await discardForm(user)
   await user.click(screen.getByRole("button", { name: "Connect" }))
-  const form = await screen.findByRole("form", { name: "Tailnet connection" })
+  const form = await screen.findByRole("dialog", { name: "Connect a tailnet" })
   for (const label of ["Tailnet", "OAuth client ID", "OAuth client secret", "Allowed tags"]) {
     expect((within(form).getByLabelText(label) as HTMLInputElement).value).toBe("")
   }
@@ -171,13 +169,13 @@ test("an applied connection shows the account once the dialog closes", async () 
   })
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Connect" }))
-  await apFill(user, await screen.findByRole("form", { name: "Tailnet connection" }), { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server" })
-  await user.click(screen.getByRole("button", { name: "Plan" }))
+  await apFill(user, await screen.findByRole("dialog", { name: "Connect a tailnet" }), { tailnet: "example.com", clientId: "k123CNTRL", secret: "tskey-client-s3cret", tags: "tag:server" })
+  await user.click(screen.getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Connect tailnet example.com" })
   const apply = await within(dialog).findByRole("button", { name: "Apply" })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
   await user.click(apply)
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await user.keyboard("{Escape}")
   expect(await screen.findByLabelText("Tailnet account")).toBeTruthy()
   expect(apValue("Tailnet")).toBe("example.com")

@@ -1,12 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { Globe, RotateCw } from "lucide-react"
+import { Globe, LoaderCircle } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { DialogFooter } from "darkraise-ui/components/dialog"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { verbOf } from "@/lib/change-verb"
+import { stateLabel, stateStatus } from "@/lib/change-state"
 import { ApiError } from "@/api/client"
 import type { ChangeError, Plan } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
@@ -210,14 +211,9 @@ function Review({ title, plan, note, overridden }: ReviewProps) {
     if (box.ariaChecked !== "true") box.click()
   }, [client, name, version, overridden])
   return (
-    <DialogFrame title={title} description={`${name}/v${version} on the controller`}>
-      {note !== undefined && (
-        <Alert variant="warning">
-          <AlertDescription>{note}</AlertDescription>
-        </Alert>
-      )}
+    <DialogFrame title={title} description="On the controller">
       <div ref={frame} className="contents">
-        <ChangeDialogBody target={{ name, version }} input={{}} plan={plan} busy={false} setBusy={nothing} close={nothing} />
+        <ChangeDialogBody target={{ name, version }} note={note} input={{}} plan={plan} busy={false} setBusy={nothing} close={nothing} />
       </div>
     </DialogFrame>
   )
@@ -234,21 +230,22 @@ const STEPS = [
 function Answered({ title, action, state, error }: { title: string; action: string; state?: string; error?: ChangeError }) {
   const failure = error && { ...error, fields: [] }
   const done = state === "completed"
+  const verb = verbOf(action)
   return (
-    <DialogFrame title={title} description={`${action}/v1 on the controller`}>
+    <DialogFrame title={title} description="On the controller">
       <Stepper steps={STEPS} current={state === undefined ? "plan" : "apply"} failed={failure !== undefined} done={done} />
       {state === undefined ? (
         failure === undefined && <Spinner aria-label="Planning the change" />
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm">State</span>
-            <Badge variant={done ? "default" : failure === undefined ? "secondary" : "destructive"}>{state}</Badge>
+          <div>
+            <StatusPill status={stateStatus(state)} label={stateLabel(state)} />
           </div>
           {!done && failure === undefined && (
-            <div>
-              <StatusPill status="info" label={WRITING} icon={RotateCw} />
-            </div>
+            <p className="flex items-center gap-2 text-sm">
+              <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-info-text" />
+              {WRITING}
+            </p>
           )}
           {failure !== undefined && <ReviewFailure failure={failure} />}
           <Link to="/changes" className="text-sm underline-offset-4 hover:underline">
@@ -258,7 +255,16 @@ function Answered({ title, action, state, error }: { title: string; action: stri
       )}
       {state === undefined && failure !== undefined && <ReviewFailure failure={failure} />}
       <DialogFooter>
-        {state === undefined ? <Button disabled>Apply</Button> : <Button variant="outline">Close</Button>}
+        {state === undefined ? (
+          <>
+            <Button variant="outline">Cancel</Button>
+            <Button variant={verb.destructive ? "destructive" : "default"} disabled>
+              {verb.label}
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline">Close</Button>
+        )}
       </DialogFooter>
     </DialogFrame>
   )

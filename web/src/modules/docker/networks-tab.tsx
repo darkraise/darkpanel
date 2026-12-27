@@ -1,15 +1,14 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
+import { FormDialog } from "@/components/form-frame"
 import { ReadState } from "@/components/section"
-import { backTo } from "@/lib/back-to"
 import { DockerChange } from "./docker-change"
 import { dockerList, type DockerNetwork } from "./types"
 import { Can } from "@/session/can"
@@ -18,7 +17,6 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
-  draft?: Draft // what the form held that asked for it
 }
 
 interface Draft {
@@ -78,18 +76,20 @@ function Flag({ id, label, checked, onChange }: { id: string; label: string; che
 }
 
 // NetworkForm holds one opening's draft; it mounts when the dialog opens, so
-// each opening starts from its own initial values.
-function NetworkForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draft) => void }) {
-  const [draft, setDraft] = useState<Draft>(initial)
+// the next opening starts empty.
+function NetworkForm({ hidden, onCancel, onPlan }: { hidden: boolean; onCancel: () => void; onPlan: (draft: Draft) => void }) {
+  const [draft, setDraft] = useState<Draft>(EMPTY)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onPlan(draft)
-  }
-
   return (
-    <form aria-label="Network" className="flex flex-col gap-4" onSubmit={submit}>
+    <FormDialog
+      title="Create a network"
+      description="The next step shows what the network changes before anything is applied."
+      hidden={hidden}
+      missing={draft.name.trim() === "" ? "Enter a name" : undefined}
+      onCancel={onCancel}
+      onSubmit={() => onPlan(draft)}
+    >
       <Text id="network-name" label="Name" value={draft.name} onChange={(v) => set("name", v)} />
       <Text id="network-driver" label="Driver" value={draft.driver} placeholder="bridge" onChange={(v) => set("driver", v)} />
       <Text id="network-subnet" label="Subnet" value={draft.subnet} placeholder="10.20.0.0/24" onChange={(v) => set("subnet", v)} />
@@ -97,33 +97,7 @@ function NetworkForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draf
       <Flag id="network-internal" label="Internal" checked={draft.internal} onChange={(v) => set("internal", v)} />
       <Flag id="network-attachable" label="Attachable" checked={draft.attachable} onChange={(v) => set("attachable", v)} />
       <Flag id="network-ipv6" label="IPv6" checked={draft.ipv6} onChange={(v) => set("ipv6", v)} />
-      <DialogFooter>
-        <Button type="submit" disabled={draft.name.trim() === ""}>Plan</Button>
-      </DialogFooter>
-    </form>
-  )
-}
-
-function CreateNetwork({ draft, onDraft, onPlan }: { draft: Draft | null; onDraft: (draft: Draft | null) => void; onPlan: (draft: Draft) => void }) {
-  return (
-    <Dialog open={draft !== null} onOpenChange={(open) => onDraft(open ? EMPTY : null)}>
-      <DialogTrigger asChild>
-        <Button>Create network</Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Create a network</DialogTitle>
-          <DialogDescription>The next step shows what the network changes before anything is applied.</DialogDescription>
-        </DialogHeader>
-        <NetworkForm
-          initial={draft ?? EMPTY}
-          onPlan={(planned) => {
-            onPlan(planned)
-            onDraft(null)
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   )
 }
 
@@ -185,7 +159,7 @@ function NetworkTable({ networks, onRemove }: { networks: DockerNetwork[]; onRem
 // through the change dialog.
 export function NetworksTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
-  const [creating, setCreating] = useState<Draft | null>(null)
+  const [creating, setCreating] = useState(false)
   const query = useQuery(dockerList<{ networks: DockerNetwork[] }>(hostId, "networks"))
 
   let content
@@ -201,12 +175,15 @@ export function NetworksTab({ hostId }: { hostId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Can need="operate"><CreateNetwork
-          draft={creating}
-          onDraft={setCreating}
-          onPlan={(draft) => setPending({ action: "docker.network.create", title: `Create network ${draft.name.trim()}`, input: createInput(draft), draft })}
-        /></Can>
+        <Can need="operate"><Button onClick={() => setCreating(true)}>Create network</Button></Can>
       </div>
+      {creating && (
+        <NetworkForm
+          hidden={pending !== null}
+          onCancel={() => setCreating(false)}
+          onPlan={(draft) => setPending({ action: "docker.network.create", title: `Create network ${draft.name.trim()}`, input: createInput(draft) })}
+        />
+      )}
       <ReadState what="the networks" read={query} />
       {content}
       <DockerChange
@@ -214,11 +191,11 @@ export function NetworksTab({ hostId }: { hostId: string }) {
         action={pending?.action ?? "docker.network.create"}
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
-        onClose={() => setPending(null)}
-        onBack={backTo(pending?.draft, (draft) => {
+        onClose={() => {
           setPending(null)
-          setCreating(draft)
-        })}
+          setCreating(false)
+        }}
+        onBack={creating ? () => setPending(null) : undefined}
       />
     </div>
   )

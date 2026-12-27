@@ -75,7 +75,7 @@ describe.each(ncVariants)("$name", (variant) => {
       ready: (d) => within(d).findByText("NPM is busy"),
     },
     { state: "the typed confirmation", routes: { [`POST ${variant.base}/plan`]: ncPlan(variant, "app.example.com") }, ready: (d) => within(d).findByLabelText("Type app.example.com to confirm") },
-    { state: "the applied change", routes: {}, ready: (d) => within(d).findByText("completed"), apply: true },
+    { state: "the applied change", routes: {}, ready: (d) => within(d).findByText("Completed"), apply: true },
   ]
 
   test.each(states)("$state has no axe violations, keeps Tab inside the dialog and gives focus back to its trigger", async ({ routes, ready, apply }) => {
@@ -93,7 +93,7 @@ describe.each(ncVariants)("$name", (variant) => {
     await user.click(screen.getByRole("button", { name: "Open change" }))
     const dialog = await screen.findByRole("dialog", { name: variant.title })
     if (apply !== undefined) {
-      const button = await within(dialog).findByRole("button", { name: "Apply" })
+      const button = await within(dialog).findByRole("button", { name: /^(Apply|Remove)$/ })
       await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
       await user.click(button)
     }

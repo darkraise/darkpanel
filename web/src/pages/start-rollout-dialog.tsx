@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react"
+import { useEffect, useId, useRef, useState, type Ref } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Label } from "darkraise-ui/components/label"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, ROLLOUTS_QUERY_KEY, changeError, changeInProgress, errorMessage, listHosts } from "@/api/client"
 import { ChangeDialog } from "@/components/change-dialog"
 import { useReturnFocus } from "@/lib/return-focus"
@@ -70,8 +70,7 @@ export function StartRolloutFlow({ onClose }: { onClose: () => void }) {
     })
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     const next = { hosts: selected.length === 0 ? "Choose at least one host." : undefined, version: releaseError(release) }
     setErrors(next)
     if (next.hosts !== undefined) {
@@ -88,45 +87,40 @@ export function StartRolloutFlow({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <Dialog open={phase === "form"} onOpenChange={(next) => (next ? undefined : onClose())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Start a rollout</DialogTitle>
-            <DialogDescription>Hosts update one at a time.</DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
-            <fieldset className="flex flex-col gap-2" aria-describedby={errors.hosts !== undefined ? `${id}-hosts-error` : undefined}>
-              <legend className="text-sm font-medium">Hosts</legend>
-              <div className="relative flex max-h-60 flex-col gap-2 overflow-y-auto">
-                {enrolled.map((h, i) => (
-                  <div key={h.id} className="flex items-center gap-2">
-                    <Checkbox
-                      id={`${id}-host-${h.id}`}
-                      ref={i === 0 ? setFirstHost : undefined}
-                      checked={chosen.has(h.id)}
-                      onCheckedChange={(c) => toggle(h.id, c === true)}
-                      aria-invalid={errors.hosts !== undefined}
-                    />
-                    <Label htmlFor={`${id}-host-${h.id}`} className="break-all">
-                      {h.isLocal ? `${h.name} (updates first)` : h.name}
-                    </Label>
-                    {h.agentVersion !== null && <span className="text-muted-foreground font-mono text-xs">{h.agentVersion}</span>}
-                  </div>
-                ))}
+      <FormDialog
+        title="Start a rollout"
+        description="Hosts update one at a time."
+        hidden={phase !== "form"}
+        onCancel={onClose}
+        onSubmit={submit}
+      >
+        <fieldset className="flex flex-col gap-2" aria-describedby={errors.hosts !== undefined ? `${id}-hosts-error` : undefined}>
+          <legend className="text-sm font-medium">Hosts</legend>
+          <div className="relative flex max-h-60 flex-col gap-2 overflow-y-auto">
+            {enrolled.map((h, i) => (
+              <div key={h.id} className="flex items-center gap-2">
+                <Checkbox
+                  id={`${id}-host-${h.id}`}
+                  ref={i === 0 ? setFirstHost : undefined}
+                  checked={chosen.has(h.id)}
+                  onCheckedChange={(c) => toggle(h.id, c === true)}
+                  aria-invalid={errors.hosts !== undefined}
+                />
+                <Label htmlFor={`${id}-host-${h.id}`} className="break-all">
+                  {h.isLocal ? `${h.name} (updates first)` : h.name}
+                </Label>
+                {h.agentVersion !== null && <span className="text-muted-foreground font-mono text-xs">{h.agentVersion}</span>}
               </div>
-              {errors.hosts !== undefined && (
-                <p id={`${id}-hosts-error`} tabIndex={-1} className="text-sm text-destructive-text">
-                  {enrolled.length === 0 ? "No host is enrolled yet, so no rollout can start." : errors.hosts}
-                </p>
-              )}
-            </fieldset>
-            <ReleaseFields value={release} onChange={setRelease} errors={errors} />
-            <DialogFooter>
-              <Button type="submit">Continue</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+            ))}
+          </div>
+          {errors.hosts !== undefined && (
+            <p id={`${id}-hosts-error`} tabIndex={-1} className="text-sm text-destructive-text">
+              {enrolled.length === 0 ? "No host is enrolled yet, so no rollout can start." : errors.hosts}
+            </p>
+          )}
+        </fieldset>
+        <ReleaseFields value={release} onChange={setRelease} errors={errors} />
+      </FormDialog>
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : onClose())}

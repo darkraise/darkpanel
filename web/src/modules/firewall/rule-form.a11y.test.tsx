@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { expectNoAxeViolations, focusedName, tabSequence } from "@/test/a11y"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { discardForm, renderWithProviders, stubFetch } from "@/test/utils"
 import { AddRule } from "./rule-form"
 
 const RFA_PLAN = "POST /api/v1/hosts/h1/actions/firewall.rule.add/v1/plan"
@@ -36,11 +36,9 @@ async function rfaPlanned() {
   const [first] = await tabSequence(user, 1)
   expect(first).toBe("Add rule")
   await user.keyboard("{Enter}")
-  const form = await screen.findByRole("form", { name: "Rule" })
+  const form = await screen.findByRole("dialog", { name: "Add a rule" })
   await user.type(within(form).getByLabelText("To port"), "443{Enter}")
-  const dialog = await screen.findByRole("dialog", { name: "Add a rule" })
-  await within(dialog).findByLabelText("Planned changes")
-  expect(screen.queryByRole("form", { name: "Rule" })).toBeNull()
+  const dialog = (await screen.findByLabelText("Planned changes")).closest<HTMLElement>("[role=dialog]")!
   return { user, dialog }
 }
 
@@ -63,7 +61,7 @@ test("Escape in the rule form returns focus to Add rule", async () => {
   rfaRender()
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Add rule" }))
-  await screen.findByRole("form", { name: "Rule" })
+  await screen.findByRole("dialog", { name: "Add a rule" })
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(focusedName()).toBe("Add rule")
@@ -75,11 +73,12 @@ test("the change dialog that replaces the form has no violations", async () => {
   await expectNoAxeViolations(dialog)
 })
 
-test("closing the change dialog of an added rule with Escape returns focus to Add rule", async () => {
+test("leaving the change dialog of an added rule and its form returns focus to Add rule", async () => {
   rfaRender()
   const { user } = await rfaPlanned()
   await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await screen.findByLabelText("To port")
+  await discardForm(user)
   expect(focusedName()).toBe("Add rule")
 })
 
@@ -93,7 +92,7 @@ test("closing the change dialog after Apply and Confirm returns focus to Add rul
   const confirm = await within(dialog).findByRole("button", { name: "Confirm" })
   confirm.focus()
   await user.keyboard("{Enter}")
-  await within(dialog).findByText("confirmed")
+  await within(dialog).findByText("Confirmed")
   const close = within(dialog).getAllByRole("button", { name: "Close" })[0]
   if (close === undefined) throw new Error("no Close button")
   close.focus()

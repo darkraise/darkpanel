@@ -6,7 +6,7 @@ import { expect, test } from "vitest"
 import type { Change, Host, Plan } from "@/api/types"
 import type { ModuleEntry } from "@/modules/types"
 import { expectNoAxeViolations, focusedName, tabSequence } from "@/test/a11y"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { discardForm, renderWithProviders, stubFetch } from "@/test/utils"
 import { CreateHostDialog } from "./create-host-dialog"
 
 const HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
@@ -65,7 +65,7 @@ async function openForm(modules: Host["modules"] = [], answer: unknown = grant, 
 async function toGrant(answer: unknown) {
   const opened = await openForm([], answer)
   await opened.user.type(within(opened.dialog).getByLabelText("Name"), "web-2")
-  await opened.user.click(within(opened.dialog).getByRole("button", { name: "Continue" }))
+  await opened.user.click(within(opened.dialog).getByRole("button", { name: "Review change" }))
   const review = await screen.findByRole("dialog", { name: "Add a host" })
   await opened.user.click(await within(review).findByRole("button", { name: "Apply" }))
   return { ...opened, done: await screen.findByRole("dialog", { name: "Host added" }) }
@@ -83,7 +83,7 @@ test("the Add host form passes axe, also with the tailnet input and its tag hint
 test("the plan, the enrollment token and the missing-token notice pass axe", async () => {
   const opened = await openForm()
   await opened.user.type(within(opened.dialog).getByLabelText("Name"), "web-2")
-  await opened.user.click(within(opened.dialog).getByRole("button", { name: "Continue" }))
+  await opened.user.click(within(opened.dialog).getByRole("button", { name: "Review change" }))
   const review = await screen.findByRole("dialog", { name: "Add a host" })
   await within(review).findByLabelText("Planned changes")
   await expectNoAxeViolations(review)
@@ -107,8 +107,8 @@ test("the keyboard moves through the form in reading order and the dialog holds 
   const { user, dialog } = await openForm([extra], grant, entries)
   await within(dialog).findByLabelText("Extra input")
   expect(focusedName()).toBe("Name")
-  expect(await tabSequence(user, 5)).toEqual(["Controller address (optional)", "Extra input", "Continue", "Close", "Name"])
-  expect(await tabSequence(user, 2, { backwards: true })).toEqual(["Close", "Continue"])
+  expect(await tabSequence(user, 6)).toEqual(["Controller address (optional)", "Extra input", "Cancel", "Review change", "Close", "Name"])
+  expect(await tabSequence(user, 2, { backwards: true })).toEqual(["Close", "Review change"])
   expect(dialog.contains(document.activeElement)).toBe(true)
 })
 
@@ -119,14 +119,17 @@ test("Escape closes the form and the focus returns to the Add host button", asyn
   expect(focusedName()).toBe("Add host")
 })
 
-test("Escape closes the plan dialog and the focus returns to the Add host button", async () => {
+test("Escape leads from the plan back to the filled form, which asks before it is thrown away", async () => {
   const { user, dialog } = await openForm()
   await user.type(within(dialog).getByLabelText("Name"), "web-2")
-  await user.click(within(dialog).getByRole("button", { name: "Continue" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   const review = await screen.findByRole("dialog", { name: "Add a host" })
   await within(review).findByLabelText("Planned changes")
   await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  const form = await screen.findByRole("dialog", { name: "Add a host" })
+  expect(within(form).getByLabelText<HTMLInputElement>("Name").value).toBe("web-2")
+  await waitFor(() => expect(focusedName()).toBe("Review change"))
+  await discardForm(user)
   expect(focusedName()).toBe("Add host")
 })
 
@@ -138,9 +141,8 @@ test("Done closes the enrollment token dialog and the focus returns to the Add h
   expect(focusedName()).toBe("Add host")
 })
 
-test("Escape closes the enrollment token dialog and the focus returns to the Add host button", async () => {
-  const { user } = await toGrant(grant)
+test("Escape does not take the enrollment token away", async () => {
+  const { user, done } = await toGrant(grant)
   await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  expect(focusedName()).toBe("Add host")
+  expect(within(done).getByDisplayValue("dpe_example_enrollment")).toBeTruthy()
 })

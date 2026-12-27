@@ -70,7 +70,7 @@ describe.each(ccVariants)("$name", (variant) => {
       ready: (d) => within(d).findByText("the tunnel changed"),
     },
     { state: "the typed confirmation", routes: { [`POST ${variant.base}/plan`]: ccPlan(variant, "darkpanel-a") }, ready: (d) => within(d).findByLabelText("Type darkpanel-a to confirm") },
-    { state: "the applied change", routes: {}, ready: (d) => within(d).findByText("completed"), apply: true },
+    { state: "the applied change", routes: {}, ready: (d) => within(d).findByText("Completed"), apply: true },
   ]
 
   test.each(states)("$state has no axe violations, keeps Tab inside the dialog and gives focus back to its trigger", async ({ routes, ready, apply }) => {

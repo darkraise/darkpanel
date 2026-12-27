@@ -338,8 +338,8 @@ describe("the stack sheet", () => {
     await press(user, "Review change")
     const change = await screen.findByRole("dialog", { name: "Delete stack shop" })
     await user.type(await within(change).findByLabelText("Type shop to confirm"), "shop")
-    await user.click(within(change).getByRole("button", { name: "Apply" }))
-    await within(change).findByText("applying")
+    await user.click(within(change).getByRole("button", { name: "Delete" }))
+    await within(change).findByText("Applying")
     const read = () => calls.filter((c) => c.path.includes("stacks.stack.get")).length
     const before = read()
     state.deleted = true
@@ -813,10 +813,10 @@ describe("a delete", () => {
     await form(user)
     await press(user, "Review change")
     const phrase = await screen.findByLabelText("Type shop to confirm")
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(true)
     await user.type(phrase, "shop")
     stacks = []
-    await press(user, "Apply")
+    await press(user, "Delete")
     await toasted("shop deleted")
     expect(planned).toEqual([{ action: "stacks.stack.delete", input: { name: "shop" } }])
     await user.keyboard("{Escape}")

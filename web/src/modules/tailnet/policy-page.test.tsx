@@ -99,7 +99,7 @@ test("applying reads the policy again and shows the stored text", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Apply the policy file" })
   await within(dialog).findByLabelText("Planned changes")
   await user.click(within(dialog).getByRole("button", { name: "Apply" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   // The dialog's corner button has the same name; the footer's is the last.
   await user.click(within(dialog).getAllByRole("button", { name: "Close" }).slice(-1)[0] as HTMLElement)
   await waitFor(() => expect(screen.getByText("Version etag-2").textContent).toBe("Version etag-2"))

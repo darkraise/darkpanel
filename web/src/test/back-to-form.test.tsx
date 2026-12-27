@@ -42,22 +42,22 @@ const READS: Record<string, StubHandler> = {
 }
 
 const FORMS: Record<string, Form> = {
-  "a firewall rule": { ui: <AddRule hostId="h1" />, open: ["Add rule"], fill: [["To port", "22"], ["Comment", "ssh"]], submit: "Plan", action: "firewall.rule.add" },
-  "an image pull": { ui: <ImagesTab hostId="h1" />, open: ["Pull image"], fill: [["Image", "nginx:1.27"]], submit: "Plan pull", action: "docker.image.pull" },
-  "a network": { ui: <NetworksTab hostId="h1" />, open: ["Create network"], fill: [["Name", "shop"]], submit: "Plan", action: "docker.network.create" },
-  "an access list": { ui: <AccessListsTab hostId="h1" />, open: ["Add access list"], fill: [["Rules", "allow 10.0.0.0/8"]], submit: "Plan", action: "npm.accesslist.add" },
-  "a certificate": { ui: <CertificatesTab hostId="h1" />, open: ["Request certificate"], fill: [["Domains", "a.example.com"]], submit: "Plan", action: "npm.certificate.request" },
+  "a firewall rule": { ui: <AddRule hostId="h1" />, open: ["Add rule"], fill: [["To port", "22"], ["Comment", "ssh"]], submit: "Review change", action: "firewall.rule.add" },
+  "an image pull": { ui: <ImagesTab hostId="h1" />, open: ["Pull image"], fill: [["Image", "nginx:1.27"]], submit: "Review change", action: "docker.image.pull" },
+  "a network": { ui: <NetworksTab hostId="h1" />, open: ["Create network"], fill: [["Name", "shop"]], submit: "Review change", action: "docker.network.create" },
+  "an access list": { ui: <AccessListsTab hostId="h1" />, open: ["Add access list"], fill: [["Rules", "allow 10.0.0.0/8"]], submit: "Review change", action: "npm.accesslist.add" },
+  "a certificate": { ui: <CertificatesTab hostId="h1" />, open: ["Request certificate"], fill: [["Domains", "a.example.com"]], submit: "Review change", action: "npm.certificate.request" },
   "a proxy host": {
     ui: <ProxyHostsTab hostId="h1" />,
     open: ["Add proxy host"],
     fill: [["Domains", "a.example.com"], ["Forward host", "web"], ["Forward port", "80"]],
-    submit: "Plan",
+    submit: "Review change",
     action: "npm.proxyhost.add",
   },
-  "a DERP server": { ui: <DeployDialog onClose={() => undefined} />, open: [], fill: [["DNS name", "derp.example.com"]], pick: "web-1", submit: "Review", action: "derp.server.deploy" },
-  "a host": { ui: <CreateHostDialog entries={[]} />, open: ["Add host"], fill: [["Name", "web-2"]], submit: "Continue", action: "core.host.create" },
-  "a host group": { ui: <GroupsPage />, open: ["Create group"], fill: [["Name", "staging"]], submit: "Review group", action: "core.group.create" },
-  "an invitation": { ui: <InviteUser onDone={() => undefined} />, open: ["Invite user"], fill: [["Username", "mia"]], submit: "Review invite", action: "core.user.invite" },
+  "a DERP server": { ui: <DeployDialog onClose={() => undefined} />, open: [], fill: [["DNS name", "derp.example.com"]], pick: "web-1", submit: "Review change", action: "derp.server.deploy" },
+  "a host": { ui: <CreateHostDialog entries={[]} />, open: ["Add host"], fill: [["Name", "web-2"]], submit: "Review change", action: "core.host.create" },
+  "a host group": { ui: <GroupsPage />, open: ["Create group"], fill: [["Name", "staging"]], submit: "Review change", action: "core.group.create" },
+  "an invitation": { ui: <InviteUser onDone={() => undefined} />, open: ["Invite user"], fill: [["Username", "mia"]], submit: "Review change", action: "core.user.invite" },
   "a user's sign-in links": {
     ui: <UsersPage />,
     open: ["Actions for noor", "Edit sign-in links"],
@@ -69,11 +69,11 @@ const FORMS: Record<string, Form> = {
     ui: <NotificationsPage />,
     open: ["Add channel", "Webhook"],
     fill: [["Name", "ops"], ["URL", "https://hooks.example.com/x"]],
-    submit: "Review channel",
+    submit: "Review change",
     action: "notify.channel.create",
   },
-  "an alert rule": { ui: <AlertsPage />, open: ["New rule"], fill: [["Name", "disk"]], submit: "Review rule", action: "metrics.alert.create" },
-  "an update": { ui: <UpdateNowButton host={makeHost()} />, open: ["Update now"], fill: [["Version", "1.2.3"]], submit: "Continue", action: "core.update.rollout" },
+  "an alert rule": { ui: <AlertsPage />, open: ["New rule"], fill: [["Name", "disk"]], submit: "Review change", action: "metrics.alert.create" },
+  "an update": { ui: <UpdateNowButton host={makeHost()} />, open: ["Update now"], fill: [["Version", "1.2.3"]], submit: "Review change", action: "core.update.rollout" },
 }
 
 test.each(Object.keys(FORMS))("Back leads from the refused plan of %s to the form as it was filled in", async (name) => {

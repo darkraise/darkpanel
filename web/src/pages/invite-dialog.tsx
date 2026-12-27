@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
+import { FormDialog } from "@/components/form-frame"
 import { GROUPS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups } from "@/api/client"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { GrantRole, HostGroup, Invitation, Role } from "@/api/types"
@@ -79,7 +80,7 @@ export function AccessFields({ prefix, value, onChange }: { prefix: string; valu
 export function LinkDialog({ username, invitation, onClose }: { username: string; invitation: Invitation | null; onClose: () => void }) {
   return (
     // A press beside the dialog would take the link away for good.
-    <Dialog open={invitation !== null} closeOnOutsidePointerDown={false} onOpenChange={(next) => (next ? undefined : onClose())}>
+    <Dialog open={invitation !== null} closeOnOutsidePointerDown={false} closeOnEscape={false} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{`Enrollment link for ${username}`}</DialogTitle>
@@ -153,14 +154,13 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
     setMissing(false)
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit(form: HTMLFormElement) {
     const named = USERNAME.test(username.trim())
     const reachable = email.trim() === "" || EMAIL.test(email.trim())
-    setProblem(named ? null : "A username is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.")
+    setProblem(named ? null : username.trim() === "" ? "Enter a username" : "A username is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.")
     setEmailProblem(reachable ? undefined : WRONG_EMAIL)
     if (!named || !reachable) {
-      focusFirstInvalid(event.currentTarget)
+      focusFirstInvalid(form)
       return
     }
     setPhase("plan")
@@ -183,78 +183,72 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
   return (
     <>
       <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setPhase("form")}>Invite user</Button>
-      <Dialog open={phase === "form"} onOpenChange={(next) => (next ? undefined : reset())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Invite user</DialogTitle>
-            <DialogDescription>The user sets a password and a code from a link you send them.</DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="invite-username">Username</Label>
-              <Input
-                id="invite-username"
-                value={username}
-                autoComplete="off"
-                maxLength={64}
-                aria-invalid={problem !== null}
-                aria-describedby={problem !== null ? "invite-username-error" : undefined}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-              {problem !== null && (
-                <p id="invite-username-error" className="text-sm text-destructive-text">
-                  {problem}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span id="invite-role" className="text-sm font-medium">
-                Role
-              </span>
-              <SegmentGroup value={role} onValueChange={(v) => setRole(v as Role)} aria-labelledby="invite-role" variant="outline">
-                <SegmentGroupIndicator />
-                <SegmentGroupItem value="member">Member</SegmentGroupItem>
-                <SegmentGroupItem value="admin">Admin</SegmentGroupItem>
-              </SegmentGroup>
-            </div>
-            {role === "member" ? (
-              <AccessFields prefix="invite-access" value={access} onChange={setAccess} />
-            ) : (
-              <p className="text-sm text-muted-foreground">An admin can do everything on every host.</p>
+      {(phase === "form" || phase === "plan") && (
+        <FormDialog
+          title="Invite user"
+          description="The user sets a password and a code from a link you send them."
+          hidden={phase !== "form"}
+          onCancel={reset}
+          onSubmit={submit}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="invite-username">Username</Label>
+            <Input
+              id="invite-username"
+              value={username}
+              autoComplete="off"
+              maxLength={64}
+              aria-invalid={problem !== null}
+              aria-describedby={problem !== null ? "invite-username-error" : undefined}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+            {problem !== null && (
+              <p id="invite-username-error" className="text-sm text-destructive-text">
+                {problem}
+              </p>
             )}
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="invite-email">Email (optional)</Label>
-              <Input
-                id="invite-email"
-                type="email"
-                value={email}
-                autoComplete="off"
-                placeholder="noor@example.com"
-                aria-invalid={emailProblem !== undefined}
-                aria-describedby={emailProblem === undefined ? "invite-email-hint" : "invite-email-error invite-email-hint"}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <FieldProblem id="invite-email-error" text={emailProblem} />
-              <p id="invite-email-hint" className="text-xs text-muted-foreground">
-                Links an OIDC account with this address.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="invite-tailnet">Tailnet login (optional)</Label>
-              <Input id="invite-tailnet" value={tailnet} autoComplete="off" placeholder="noor@github" aria-describedby="invite-tailnet-hint" onChange={(e) => setTailnet(e.target.value)} />
-              <p id="invite-tailnet-hint" className="text-xs text-muted-foreground">
-                Links a Tailscale identity.
-              </p>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={reset}>
-                Cancel
-              </Button>
-              <Button type="submit">Review invite</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span id="invite-role" className="text-sm font-medium">
+              Role
+            </span>
+            <SegmentGroup value={role} onValueChange={(v) => setRole(v as Role)} aria-labelledby="invite-role" variant="outline">
+              <SegmentGroupIndicator />
+              <SegmentGroupItem value="member">Member</SegmentGroupItem>
+              <SegmentGroupItem value="admin">Admin</SegmentGroupItem>
+            </SegmentGroup>
+          </div>
+          {role === "member" ? (
+            <AccessFields prefix="invite-access" value={access} onChange={setAccess} />
+          ) : (
+            <p className="text-sm text-muted-foreground">An admin can do everything on every host.</p>
+          )}
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="invite-email">Email (optional)</Label>
+            <Input
+              id="invite-email"
+              type="email"
+              value={email}
+              autoComplete="off"
+              placeholder="noor@example.com"
+              aria-invalid={emailProblem !== undefined}
+              aria-describedby={emailProblem === undefined ? "invite-email-hint" : "invite-email-error invite-email-hint"}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <FieldProblem id="invite-email-error" text={emailProblem} />
+            <p id="invite-email-hint" className="text-xs text-muted-foreground">
+              Links an OIDC account with this address.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="invite-tailnet">Tailnet login (optional)</Label>
+            <Input id="invite-tailnet" value={tailnet} autoComplete="off" placeholder="noor@github" aria-describedby="invite-tailnet-hint" onChange={(e) => setTailnet(e.target.value)} />
+            <p id="invite-tailnet-hint" className="text-xs text-muted-foreground">
+              Links a Tailscale identity.
+            </p>
+          </div>
+        </FormDialog>
+      )}
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : invitation !== null || missing ? setPhase("link") : reset())}

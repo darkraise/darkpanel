@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, changeError, changeInProgress } from "@/api/client"
 import type { Change, EnrollmentGrant, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -62,8 +62,7 @@ export function HostRemoval({ host }: { host: Host }) {
     setGrantMissing(false)
   }
 
-  function submitToken(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submitToken() {
     const typed = address.trim()
     if (typed !== "" && !CONTROLLER_ADDRESS.test(typed)) {
       setAddressError(WRONG_ADDRESS)
@@ -111,42 +110,40 @@ export function HostRemoval({ host }: { host: Host }) {
           void navigate("/")
         }}
       />
-      <Dialog open={phase === "token-form"} onOpenChange={(next) => (next ? undefined : reset())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New enrollment token</DialogTitle>
-            <DialogDescription>{`${host.name} gets a one-hour enrollment token for its agent.`}</DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submitToken}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="token-controller-address">Controller address (optional)</Label>
-              <Input
-                ref={addressRef}
-                id="token-controller-address"
-                name="controllerAddress"
-                placeholder="controller.example:7443"
-                autoComplete="off"
-                autoFocus
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                aria-invalid={addressError !== null}
-                aria-describedby={addressError !== null ? "token-controller-address-error" : undefined}
-              />
-              {addressError !== null && (
-                <p id="token-controller-address-error" className="text-sm text-destructive-text">
-                  {addressError}
-                </p>
-              )}
-            </div>
-            <DialogFooter>
-              <Button type="submit">Continue</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {(phase === "token-form" || phase === "token-plan") && (
+        <FormDialog
+          title="New enrollment token"
+          description={`${host.name} gets a one-hour enrollment token for its agent.`}
+          hidden={phase !== "token-form"}
+          onCancel={reset}
+          onSubmit={submitToken}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="token-controller-address">Controller address (optional)</Label>
+            <Input
+              ref={addressRef}
+              id="token-controller-address"
+              name="controllerAddress"
+              placeholder="controller.example:7443"
+              autoComplete="off"
+              autoFocus
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              aria-invalid={addressError !== null}
+              aria-describedby={addressError !== null ? "token-controller-address-error" : undefined}
+            />
+            {addressError !== null && (
+              <p id="token-controller-address-error" className="text-sm text-destructive-text">
+                {addressError}
+              </p>
+            )}
+          </div>
+        </FormDialog>
+      )}
       <ChangeDialog
         open={phase === "token-plan"}
         onOpenChange={(next) => (next ? undefined : reset())}
+        onBack={() => setPhase("token-form")}
         title="New enrollment token"
         target={{ name: "core.host.token", version: 1 }}
         input={tokenInput}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query"
 import { RotateCw } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
@@ -9,9 +9,9 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { toast } from "darkraise-ui/components/sonner"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { FormDialog } from "@/components/form-frame"
 import { ApiError, changeError, errorMessage, planAction } from "@/api/client"
 import type { Change, Plan } from "@/api/types"
-import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { useStepUp } from "@/components/step-up-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -19,7 +19,6 @@ import { useChangeEnd } from "@/lib/change-output"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { lines } from "@/lib/form"
 import { formatBytes, formatTime } from "@/lib/format"
-import { useReopenFocus } from "@/lib/return-focus"
 import { useSlow } from "@/lib/use-slow"
 import { backupsKey, KIND_TEXT, restoreKind, shortId, sourceName, type RestoredCopy, type RestoredInplace, type RestoreKind, type Snapshot, type SnapshotPage } from "./backups"
 import { SuperuserChoice, type Needs } from "./superuser-choice"
@@ -191,8 +190,12 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   // What the dump holds that needs superuser rights, and whether the restore is
   // to have them. What else is refused later leaves both as they are.
   const [needs, setNeeds] = useState<Needs | null>(null)
+  // It comes with a refusal, at the end of the fields, which may be out of sight.
+  const choice = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (needs !== null) choice.current?.scrollIntoView({ block: "nearest" })
+  }, [needs])
   const [superuser, setSuperuser] = useState(false)
-  const review = useReopenFocus(hidden)
   const { asking } = useStepUp()
 
   const named = picked !== "copy" && kind === "database"
@@ -233,10 +236,8 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
     setSuperuser(false)
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit(form: HTMLFormElement) {
     if (plan.isPending) return
-    const form = event.currentTarget
     setSubmitted(true)
     setRefused({})
     if (pathsProblem !== undefined || nameProblem !== undefined) {
@@ -267,123 +268,113 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   return (
     // While the plan is made the code dialog may stand on top, and one Escape
     // would close both.
-    <Dialog open={!hidden} onOpenChange={(open) => (open || plan.isPending ? undefined : onCancel())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <form onSubmit={submit} className="flex min-w-0 flex-col gap-4" noValidate>
-          <DialogHeader>
-            <DialogTitle>Restore a snapshot</DialogTitle>
-            <DialogDescription className="sr-only">Pick how the snapshot is restored.</DialogDescription>
-          </DialogHeader>
-          <SnapshotSummary snapshot={snapshot} />
-          {snapshot.incomplete === true && (
-            <Alert variant="warning">
-              <AlertTitle as="h3">Incomplete snapshot</AlertTitle>
-              <AlertDescription>It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.</AlertDescription>
-            </Alert>
-          )}
-          {unconfirmed && (
-            <Alert variant="warning">
-              <AlertTitle as="h3">Not confirmed complete</AlertTitle>
-              <AlertDescription>
-                {kind === "globals" ? (
-                  "This host has no record that the dump finished, so it is restored only as a copy."
-                ) : (
-                  <>
-                    <span className="block">This host has no record that the dump finished, so it never replaces an existing database.</span>
-                    <span className="block">If it was cut short, the new database lacks data.</span>
-                    <span className="block">PostgreSQL's restore then says so, MySQL's may not.</span>
-                  </>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-          {partOfVolume && <p className="text-sm">A folder of a volume is restored as a copy. Only the whole volume can be restored in place.</p>}
-          {other !== null && (
-            <ModeChoice
-              modes={["copy", other]}
-              mode={picked}
-              onMode={(m) => {
-                setPicked(m)
-                startOver()
-              }}
-            />
-          )}
-          {takesPaths && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="restore-paths">Paths to restore</Label>
-              <Textarea
-                id="restore-paths"
-                rows={2}
-                value={pathsText}
-                onChange={(e) => {
-                  setPathsText(e.target.value)
-                  changed()
-                }}
-                className="font-mono text-xs"
-                spellCheck={false}
-                aria-invalid={pathsError !== undefined}
-                aria-describedby="restore-paths-note"
-              />
-              <p id="restore-paths-note" className={pathsError !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs text-muted-foreground"}>
-                {pathsError ?? "One path on each line. Leave empty for the whole snapshot."}
-              </p>
-            </div>
-          )}
-          {named && full !== null && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="restore-name">{picked === "new" ? "New database name" : "New database name (optional)"}</Label>
-              <Input
-                id="restore-name"
-                value={newName}
-                onChange={(e) => {
-                  setNewName(e.target.value)
-                  startOver()
-                }}
-                className="font-mono text-xs"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={nameError !== undefined}
-                aria-describedby="restore-name-note"
-              />
-              <p id="restore-name-note" className={nameError !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs wrap-anywhere text-muted-foreground"}>
-                {nameError ?? (picked === "new" ? "No database of the instance may have it." : `With a name, the dump goes into a new database and ${full.source.slice(full.source.indexOf("/") + 1)} stays as it is.`)}
-              </p>
-            </div>
-          )}
-          {mode === "copy" && <p className="text-sm wrap-anywhere">The copy goes to a new folder under /var/lib/darkpanel-data/restores.</p>}
-          {mode === "inplace" && full !== null && kind !== null && <Overwritten snapshot={full} kind={kind} paths={paths} folder={kind === "volume" ? distinct(pathsText)[0] : undefined} />}
-          {mode !== "copy" && <p className="text-xs text-muted-foreground">{`${WORDS[mode].doing} asks for your authenticator code first.`}</p>}
-          {offered && full !== null && (
-            <SuperuserChoice
-              instance={full.source.slice(0, full.source.indexOf("/"))}
-              needs={needs}
-              before={snapshot.superuserNeeded}
-              checked={superuser}
-              onChange={(on) => {
-                setSuperuser(on)
-                changed()
-              }}
-            />
-          )}
-          {refused[""] !== undefined && (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription className="wrap-anywhere">{refused[""]}</AlertDescription>
-            </Alert>
-          )}
-          <p role="status" aria-live="polite" className="text-sm empty:absolute">
-            {slow && READING}
+    <FormDialog
+      title="Restore a snapshot"
+      description="Pick how the snapshot is restored."
+      hidden={hidden}
+      busy={plan.isPending}
+      doing={slow ? READING : ""}
+      refused={refused[""]}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      <SnapshotSummary snapshot={snapshot} />
+      {snapshot.incomplete === true && (
+        <Alert variant="warning">
+          <AlertTitle as="h3">Incomplete snapshot</AlertTitle>
+          <AlertDescription>
+            <span className="block">It lacks files that restic could not read, or a container used the volume meanwhile.</span>
+            <span className="block">An older one may be whole.</span>
+          </AlertDescription>
+        </Alert>
+      )}
+      {unconfirmed && (
+        <Alert variant="warning">
+          <AlertTitle as="h3">Not confirmed complete</AlertTitle>
+          <AlertDescription>
+            {kind === "globals" ? (
+              "This host has no record that the dump finished, so it is restored only as a copy."
+            ) : (
+              <>
+                <span className="block">This host has no record that the dump finished, so it never replaces an existing database.</span>
+                <span className="block">If it was cut short, the new database lacks data.</span>
+                <span className="block">PostgreSQL's restore then says so, MySQL's may not.</span>
+              </>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {partOfVolume && <p className="text-sm">A folder of a volume is restored as a copy. Only a whole volume goes back in place.</p>}
+      {other !== null && (
+        <ModeChoice
+          modes={["copy", other]}
+          mode={picked}
+          onMode={(m) => {
+            setPicked(m)
+            startOver()
+          }}
+        />
+      )}
+      {takesPaths && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="restore-paths">Paths to restore</Label>
+          <Textarea
+            id="restore-paths"
+            rows={2}
+            value={pathsText}
+            onChange={(e) => {
+              setPathsText(e.target.value)
+              changed()
+            }}
+            className="font-mono text-xs"
+            spellCheck={false}
+            aria-invalid={pathsError !== undefined}
+            aria-describedby="restore-paths-note"
+          />
+          <p id="restore-paths-note" className={pathsError !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs text-muted-foreground"}>
+            {pathsError ?? "One path on each line. Leave empty for the whole snapshot."}
           </p>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <BusyButton ref={review} type="submit" busy={plan.isPending}>
-              Review change
-            </BusyButton>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </div>
+      )}
+      {named && full !== null && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="restore-name">{picked === "new" ? "New database name" : "New database name (optional)"}</Label>
+          <Input
+            id="restore-name"
+            value={newName}
+            onChange={(e) => {
+              setNewName(e.target.value)
+              startOver()
+            }}
+            className="font-mono text-xs"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={nameError !== undefined}
+            aria-describedby="restore-name-note"
+          />
+          <p id="restore-name-note" className={nameError !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs wrap-anywhere text-muted-foreground"}>
+            {nameError ?? (picked === "new" ? "No database of the instance may have it." : `With a name, the dump goes into a new database and ${full.source.slice(full.source.indexOf("/") + 1)} stays as it is.`)}
+          </p>
+        </div>
+      )}
+      {mode === "copy" && <p className="text-sm wrap-anywhere">The copy goes to a new folder under /var/lib/darkpanel-data/restores.</p>}
+      {mode === "inplace" && full !== null && kind !== null && <Overwritten snapshot={full} kind={kind} paths={paths} folder={kind === "volume" ? distinct(pathsText)[0] : undefined} />}
+      {mode !== "copy" && <p className="text-xs text-muted-foreground">{`${WORDS[mode].doing} asks for your authenticator code first.`}</p>}
+      {offered && full !== null && (
+        <div ref={choice}>
+          <SuperuserChoice
+            instance={full.source.slice(0, full.source.indexOf("/"))}
+            needs={needs}
+            before={snapshot.superuserNeeded}
+            checked={superuser}
+            onChange={(on) => {
+              setSuperuser(on)
+              changed()
+            }}
+          />
+        </div>
+      )}
+    </FormDialog>
   )
 }
 

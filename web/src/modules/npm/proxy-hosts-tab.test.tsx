@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { discardForm, expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { npProxyHost } from "./fixtures"
 import { ProxyHostsTab } from "./proxy-hosts-tab"
 import { npmKey, type ProxyHostView } from "./types"
@@ -109,14 +109,13 @@ test("the add form needs domains, a host and a valid port, and plans npm.proxyho
   const { calls } = phRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Add proxy host" }))
-  const form = await screen.findByRole("form", { name: "Proxy host" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Add a proxy host" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await expectMissing(user, form, "Enter a domain")
   await user.type(within(form).getByLabelText("Domains"), "App.Example.com, www.example.com")
   await user.type(within(form).getByLabelText("Forward host"), " web ")
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "Enter a forward port from 1 to 65535")
   await user.type(within(form).getByLabelText("Forward port"), "8080")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.click(within(form).getByRole("radio", { name: "https" }))
   await user.type(within(form).getByLabelText("Certificate ID (optional)"), "5")
   await user.click(within(form).getByRole("checkbox", { name: "Force SSL" }))
@@ -143,23 +142,22 @@ test("the add form needs domains, a host and a valid port, and plans npm.proxyho
 })
 
 test.each([
-  ["Forward port", "0"],
-  ["Forward port", "70000"],
-  ["Certificate ID (optional)", "x"],
-  ["Access list ID (optional)", "-2"],
-])("%s %j keeps Plan off", async (label, typed) => {
+  ["Forward port", "0", "Enter a forward port from 1 to 65535"],
+  ["Forward port", "70000", "Enter a forward port from 1 to 65535"],
+  ["Certificate ID (optional)", "x", "A certificate ID is a number"],
+  ["Access list ID (optional)", "-2", "An access list ID is a number"],
+])("%s %j is not planned", async (label, typed, missing) => {
   phRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Add proxy host" }))
-  const form = await screen.findByRole("form", { name: "Proxy host" })
+  const form = await screen.findByRole("dialog", { name: "Add a proxy host" })
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
   await user.type(within(form).getByLabelText("Forward host"), "web")
   await user.type(within(form).getByLabelText("Forward port"), "8080")
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(false)
   const field = within(form).getByLabelText(label)
   await user.clear(field)
   await user.type(field, typed)
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, missing)
 })
 
 test("editing prefills the form and plans npm.proxyhost.update with the id and every field", async () => {
@@ -167,7 +165,7 @@ test("editing prefills the form and plans npm.proxyhost.update with the id and e
   const user = userEvent.setup()
   await screen.findByRole("table", { name: "Proxy hosts" })
   await user.click(screen.getByRole("button", { name: `Edit ${PH_NAMES}` }))
-  const form = await screen.findByRole("form", { name: "Proxy host" })
+  const form = await screen.findByRole("dialog", { name: "Edit a proxy host" })
   const value = (label: string) => (within(form).getByLabelText(label) as HTMLInputElement).value
   expect(value("Domains")).toBe(PH_NAMES)
   expect(value("Forward host")).toBe("web")
@@ -181,7 +179,7 @@ test("editing prefills the form and plans npm.proxyhost.update with the id and e
   const port = within(form).getByLabelText("Forward port")
   await user.clear(port)
   await user.type(port, "9090")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: `Update proxy host ${PH_NAMES}` })
   await within(dialog).findByLabelText("Planned changes")
   expect(phPlanPath(calls)).toBe(`${PH_HOST}/actions/npm.proxyhost.update/v1/plan`)
@@ -207,11 +205,10 @@ test("the add form starts empty each time it opens", async () => {
   phRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Add proxy host" }))
-  await user.type(within(await screen.findByRole("form", { name: "Proxy host" })).getByLabelText("Domains"), "app.example.com")
-  await user.keyboard("{Escape}")
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await user.type(within(await screen.findByRole("dialog", { name: "Add a proxy host" })).getByLabelText("Domains"), "app.example.com")
+  await discardForm(user)
   await user.click(screen.getByRole("button", { name: "Add proxy host" }))
-  expect((within(await screen.findByRole("form", { name: "Proxy host" })).getByLabelText("Domains") as HTMLInputElement).value).toBe("")
+  expect((within(await screen.findByRole("dialog", { name: "Add a proxy host" })).getByLabelText("Domains") as HTMLInputElement).value).toBe("")
 })
 
 test("the table has no accessibility violations", async () => {

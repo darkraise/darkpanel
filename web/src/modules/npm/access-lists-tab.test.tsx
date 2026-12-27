@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { AccessListsTab } from "./access-lists-tab"
 import { npAccessList } from "./fixtures"
 import { npmKey, type AccessListView } from "./types"
@@ -100,11 +100,10 @@ test("the add form reads one rule per line and plans npm.accesslist.add", async 
   const { calls } = alRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Add access list" }))
-  const form = await screen.findByRole("form", { name: "Access list" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Add an access list" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await expectMissing(user, form, "Enter a rule")
   await user.type(within(form).getByLabelText("Rules"), "allow 10.0.0.0/8{Enter}{Enter}Deny 192.0.2.1")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.click(within(form).getByRole("checkbox", { name: "Satisfy any rule" }))
   await user.click(plan)
   const dialog = await screen.findByRole("dialog", { name: "Add an access list with 2 rules" })
@@ -115,14 +114,14 @@ test("the add form reads one rule per line and plans npm.accesslist.add", async 
   ])
 })
 
-test("a line that is not a rule is named and keeps Plan off", async () => {
+test("a line that is not a rule is named and is not planned", async () => {
   alRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Add access list" }))
-  const form = await screen.findByRole("form", { name: "Access list" })
+  const form = await screen.findByRole("dialog", { name: "Add an access list" })
   await user.type(within(form).getByLabelText("Rules"), "allow 10.0.0.1{Enter}permit 10.0.0.2")
   expect(within(form).getByText("Line 2: start with allow or deny, then an address.")).toBeTruthy()
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "Line 2: start with allow or deny, then an address.")
 })
 
 test("the table has no accessibility violations", async () => {

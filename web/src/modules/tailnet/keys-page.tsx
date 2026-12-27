@@ -54,7 +54,7 @@ function Option({ id, label, checked, mono, onChange }: {
 function CreatedDialog({ created, open, onDone }: { created: CreatedKey | null; open: boolean; onDone: () => void }) {
   return (
     // A press beside the dialog would take the key away for good.
-    <Dialog open={open} closeOnOutsidePointerDown={created === null} onOpenChange={(next) => !next && onDone()}>
+    <Dialog open={open} closeOnOutsidePointerDown={created === null} closeOnEscape={created === null} onOpenChange={(next) => !next && onDone()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Auth key created</DialogTitle>

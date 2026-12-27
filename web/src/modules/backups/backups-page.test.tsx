@@ -369,7 +369,7 @@ describe("plans", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: `Actions for ${slug}` }))
     await user.click(screen.getByRole("menuitem", { name: item }))
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: item === "Delete" ? "Delete" : "Apply" })
     expect(planned).toEqual([{ input: { slug } }])
   })
 })

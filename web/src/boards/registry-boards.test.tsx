@@ -199,7 +199,7 @@ describe("the boards of the registry sign-ins", () => {
       const { action: name, version, hostId } = fx.registryPlans[plan]
       const { client, unmount } = renderWithProviders(<ChangeDialog open onOpenChange={vi.fn()} title={title} target={{ name, version, hostId: hostId! }} plan={fx.registryPlans[plan]} />)
       act(() => client.setQueryData(["hosts"], { hosts: [makeHost({ id: hostId! })] }))
-      await screen.findByText(`${name}/v${version} on host web-1`)
+      await screen.findByText("On host web-1")
       const text = textOf(screen.getByRole("dialog"))
       unmount()
       return text

@@ -66,7 +66,7 @@ test("add a record by keyboard", async ({ page }) => {
   await expect(send, "Escape closes one dialog at a time").toBeFocused()
   await page.keyboard.press("Enter")
   await press(page, review.getByRole("button", { name: "Apply" }))
-  await expect(review.getByTestId("change-done")).toContainText("completed")
+  await expect(review.getByTestId("change-done")).toContainText("Completed")
   await expect(review.getByRole("link", { name: "View change" })).toBeVisible()
   await expect(toast(page, "Record added")).toBeVisible()
 
@@ -99,7 +99,7 @@ test("override a guard", async ({ page }) => {
   await expect(override).toBeChecked()
   await expect(override, "the tick keeps the focus while the change is planned again").toBeFocused()
   await apply.click()
-  await expect(review.getByTestId("change-done")).toContainText("completed")
+  await expect(review.getByTestId("change-done")).toContainText("Completed")
   await expect(toast(page, "Record changed")).toBeVisible()
 
   await closeOf(review).click()
@@ -114,7 +114,7 @@ test("delete and undo", async ({ page }) => {
   const review = page.getByRole("dialog", { name: `Delete ${mail}` })
   const undo = page.getByRole("button", { name: "Undo" })
   await choose(page, mail, "Delete")
-  await review.getByRole("button", { name: "Apply" }).click()
+  await review.getByRole("button", { name: "Delete" }).click()
   await expect(toast(page, "Record deleted")).toBeVisible()
   await review.getByRole("link", { name: "View change" }).click()
   await undo.click()
@@ -124,8 +124,8 @@ test("delete and undo", async ({ page }) => {
   await expect(menuOf(page, mail), "the row is there again without Refresh").toBeVisible()
 
   await choose(page, mail, "Delete")
-  await review.getByRole("button", { name: "Apply" }).click()
-  await expect(review.getByTestId("change-done")).toContainText("completed")
+  await review.getByRole("button", { name: "Delete" }).click()
+  await expect(review.getByTestId("change-done")).toContainText("Completed")
   await closeOf(review).click()
   await expect(page.getByLabel("Find records"), "the focus does not go with the row").toBeFocused()
   await expect(menuOf(page, mail)).toHaveCount(0)

@@ -1,18 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState } from "react"
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { FormDialog } from "@/components/form-frame"
 import { errorMessage, readAction } from "@/api/client"
-import { BusyButton } from "@/components/busy-button"
 import { useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
-import { useReopenFocus } from "@/lib/return-focus"
 import type { Account } from "@/modules/users/keys"
 import { jobList, sameDefinition, SLUG_PATTERN, type Job } from "./jobs"
 
@@ -62,7 +60,6 @@ const scheduleCheck = (hostId: string, schedule: string) =>
 // JobForm asks a job's fields (UI-7, UX-10); the schedule shows the agent's
 // next three runs, or its error, as it is typed.
 export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onReview, onReload }: JobFormProps) {
-  const reviewButton = useReopenFocus(hidden)
   const [slug, setSlug] = useState(job?.slug ?? "")
   const [description, setDescription] = useState(job?.description ?? "")
   const [schedule, setSchedule] = useState(job?.schedule ?? "")
@@ -107,8 +104,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   const show = (field: keyof typeof errors, value: string, initial: string) => (submitted || value !== initial ? errors[field] : null)
   const scheduleError = errors.schedule !== null && (submitted || check.isError) ? errors.schedule : null
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
+  async function submit() {
     setSubmitted(true)
     if (Object.values(errors).some((v) => v !== null) || busy) return
     const asked = edition.current
@@ -149,143 +145,134 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   const delayError = show("delay", delay, String(job?.randomDelaySeconds ?? 0))
 
   return (
-    <Dialog open={!hidden} onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4" noValidate>
-          <DialogHeader>
-            <DialogTitle className="break-all">{job === undefined ? `Add a job on ${hostName}` : `Edit ${job.slug}`}</DialogTitle>
-            <DialogDescription>Runs a command on a schedule as the user you pick.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="job-slug">Name</Label>
-            <Input
-              id="job-slug"
-              value={slug}
-              disabled={job !== undefined}
-              onChange={(e) => setSlug(e.target.value)}
-              className="font-mono"
-              spellCheck={false}
-              aria-invalid={slugError !== null}
-              aria-describedby={described("job-slug", slugError)}
-            />
-            {slugError !== null && <FieldError id="job-slug-error">{slugError}</FieldError>}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="job-description">Description</Label>
-            <Input id="job-description" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="job-schedule">Schedule</Label>
-            <Input
-              id="job-schedule"
-              value={schedule}
-              onChange={(e) => setSchedule(e.target.value)}
-              placeholder="*-*-* 03:00:00"
-              className="font-mono"
-              spellCheck={false}
-              aria-invalid={scheduleError !== null}
-              aria-describedby={described("job-schedule", scheduleError, "job-schedule-next")}
-            />
-            {scheduleError !== null && <FieldError id="job-schedule-error">{scheduleError}</FieldError>}
-            <div id="job-schedule-next" aria-live="polite" className="text-xs text-muted-foreground">
-              {check.data !== undefined && settled === schedule.trim() && !check.isError ? (
-                <>
-                  <span>Next runs</span>
-                  <ul aria-label="Next runs" className="list-disc ps-4">
-                    {check.data.next.map((t) => (
-                      <li key={t}>{formatTime(t)}</li>
-                    ))}
-                  </ul>
-                  {zone !== null && <span>{zone}</span>}
-                </>
-              ) : scheduleError === null ? (
-                <span>A valid schedule shows its next three runs here.</span>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="job-user">User</Label>
-            <Select value={user} onValueChange={setUser}>
-              <SelectTrigger id="job-user" className="w-full min-w-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {users.map((u) => (
-                  <SelectItem key={u} value={u}>
-                    {u}
-                  </SelectItem>
+    <FormDialog
+      title={job === undefined ? `Add a job on ${hostName}` : `Edit ${job.slug}`}
+      description="Runs a command on a schedule as the user you pick."
+      hidden={hidden}
+      busy={busy}
+      onCancel={onCancel}
+      onSubmit={() => void submit()}
+    >
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="job-slug">Name</Label>
+        <Input
+          id="job-slug"
+          value={slug}
+          disabled={job !== undefined}
+          onChange={(e) => setSlug(e.target.value)}
+          className="font-mono"
+          spellCheck={false}
+          aria-invalid={slugError !== null}
+          aria-describedby={described("job-slug", slugError)}
+        />
+        {slugError !== null && <FieldError id="job-slug-error">{slugError}</FieldError>}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="job-description">Description</Label>
+        <Input id="job-description" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="job-schedule">Schedule</Label>
+        <Input
+          id="job-schedule"
+          value={schedule}
+          onChange={(e) => setSchedule(e.target.value)}
+          placeholder="*-*-* 03:00:00"
+          className="font-mono"
+          spellCheck={false}
+          aria-invalid={scheduleError !== null}
+          aria-describedby={described("job-schedule", scheduleError, "job-schedule-next")}
+        />
+        {scheduleError !== null && <FieldError id="job-schedule-error">{scheduleError}</FieldError>}
+        <div id="job-schedule-next" aria-live="polite" className="text-xs text-muted-foreground">
+          {check.data !== undefined && settled === schedule.trim() && !check.isError ? (
+            <>
+              <span>Next runs</span>
+              <ul aria-label="Next runs" className="list-disc ps-4">
+                {check.data.next.map((t) => (
+                  <li key={t}>{formatTime(t)}</li>
                 ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="job-command">Command</Label>
-            <Textarea
-              id="job-command"
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              rows={3}
-              className="font-mono text-xs"
-              spellCheck={false}
-              aria-invalid={commandError !== null}
-              aria-describedby={described("job-command", commandError, "job-command-note")}
-            />
-            <p id="job-command-note" className="text-xs text-muted-foreground">
-              The last command decides the result. With set -e first, a failing one ends the job.
-            </p>
-            {commandError !== null && <FieldError id="job-command-error">{commandError}</FieldError>}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="job-timeout">Timeout (seconds)</Label>
-              <Input
-                id="job-timeout"
-                inputMode="numeric"
-                value={timeoutText}
-                onChange={(e) => setTimeoutText(e.target.value)}
-                aria-invalid={timeoutError !== null}
-                aria-describedby={described("job-timeout", timeoutError)}
-              />
-              {timeoutError !== null && <FieldError id="job-timeout-error">{timeoutError}</FieldError>}
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="job-delay">Random delay (seconds)</Label>
-              <Input
-                id="job-delay"
-                inputMode="numeric"
-                value={delay}
-                onChange={(e) => setDelay(e.target.value)}
-                aria-invalid={delayError !== null}
-                aria-describedby={described("job-delay", delayError)}
-              />
-              {delayError !== null && <FieldError id="job-delay-error">{delayError}</FieldError>}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="job-catch-up" checked={catchUp} onCheckedChange={(v) => setCatchUp(v === true)} />
-            <Label htmlFor="job-catch-up">Catch up a run missed while the host was off</Label>
-          </div>
-          {changed !== null && (
-            <Alert variant="warning" role="alert">
-              <AlertTitle as="h3">This job was changed since you opened it</AlertTitle>
-              <AlertDescription className="flex flex-col items-start gap-2">
-                Load it again to edit the new state. What you typed here is lost then.
-                <Button type="button" size="sm" variant="outline" onClick={() => onReload(changed)}>
-                  Load again
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
+              </ul>
+              {zone !== null && <span>{zone}</span>}
+            </>
+          ) : scheduleError === null ? (
+            <span>A valid schedule shows its next three runs here.</span>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="job-user">User</Label>
+        <Select value={user} onValueChange={setUser}>
+          <SelectTrigger id="job-user" className="w-full min-w-0">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {users.map((u) => (
+              <SelectItem key={u} value={u}>
+                {u}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="job-command">Command</Label>
+        <Textarea
+          id="job-command"
+          value={command}
+          onChange={(e) => setCommand(e.target.value)}
+          rows={3}
+          className="font-mono text-xs"
+          spellCheck={false}
+          aria-invalid={commandError !== null}
+          aria-describedby={described("job-command", commandError, "job-command-note")}
+        />
+        <p id="job-command-note" className="text-xs text-muted-foreground">
+          The last command decides the result. With set -e first, a failing one ends the job.
+        </p>
+        {commandError !== null && <FieldError id="job-command-error">{commandError}</FieldError>}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="job-timeout">Timeout (seconds)</Label>
+          <Input
+            id="job-timeout"
+            inputMode="numeric"
+            value={timeoutText}
+            onChange={(e) => setTimeoutText(e.target.value)}
+            aria-invalid={timeoutError !== null}
+            aria-describedby={described("job-timeout", timeoutError)}
+          />
+          {timeoutError !== null && <FieldError id="job-timeout-error">{timeoutError}</FieldError>}
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="job-delay">Random delay (seconds)</Label>
+          <Input
+            id="job-delay"
+            inputMode="numeric"
+            value={delay}
+            onChange={(e) => setDelay(e.target.value)}
+            aria-invalid={delayError !== null}
+            aria-describedby={described("job-delay", delayError)}
+          />
+          {delayError !== null && <FieldError id="job-delay-error">{delayError}</FieldError>}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Checkbox id="job-catch-up" checked={catchUp} onCheckedChange={(v) => setCatchUp(v === true)} />
+        <Label htmlFor="job-catch-up">Catch up a run missed while the host was off</Label>
+      </div>
+      {changed !== null && (
+        <Alert variant="warning" role="alert">
+          <AlertTitle as="h3">This job was changed since you opened it</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            Load it again to edit the new state. What you typed here is lost then.
+            <Button type="button" size="sm" variant="outline" onClick={() => onReload(changed)}>
+              Load again
             </Button>
-            <BusyButton ref={reviewButton} type="submit" busy={busy}>
-              Review change
-            </BusyButton>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </AlertDescription>
+        </Alert>
+      )}
+    </FormDialog>
   )
 }

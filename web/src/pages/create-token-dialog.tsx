@@ -63,7 +63,7 @@ export function CreateTokenDialog() {
     const name = String(form.get("name") ?? "").trim()
     const days = whole(String(form.get("expiresInDays") ?? "").trim(), 1, 365)
     const wrong = {
-      ...(name === "" && { name: "Enter a name for the token." }),
+      ...(name === "" && { name: "Enter a name" }),
       ...(days === null && { days: "Enter a whole number of days from 1 to 365." }),
     }
     setProblems(wrong)
@@ -96,8 +96,8 @@ export function CreateTokenDialog() {
   }
 
   return (
-    // A press beside the dialog would take the new token away for good.
-    <Dialog open={open} closeOnOutsidePointerDown={created === null} onOpenChange={onOpenChange}>
+    // A press beside the dialog or Escape would take the new token away for good.
+    <Dialog open={open} closeOnOutsidePointerDown={created === null} closeOnEscape={created === null} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button>Create token</Button>
       </DialogTrigger>
@@ -126,7 +126,7 @@ export function CreateTokenDialog() {
               <FieldProblem id="token-name-error" text={problems.name} />
             </div>
             <fieldset className="flex flex-col gap-2">
-              <legend className="text-sm font-medium">Scope</legend>
+              <legend className="mb-2 text-sm font-medium">Scope</legend>
               <RadioGroup value={scope} onValueChange={(value) => setScope(value as Scope)} aria-label="Scope">
                 {SCOPES.filter((s) => admin || s.value !== "admin").map((s) => (
                   <div key={s.value} className="flex items-start gap-2">
@@ -162,6 +162,9 @@ export function CreateTokenDialog() {
               </Alert>
             )}
             <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
               <BusyButton type="submit" busy={busy}>
                 Create
               </BusyButton>

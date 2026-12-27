@@ -144,7 +144,7 @@ test("asks for a name when the name is blank and sends nothing", async () => {
   const dialog = screen.getByRole("dialog")
   await user.type(within(dialog).getByLabelText("Name"), "   ")
   await user.click(within(dialog).getByRole("button", { name: "Create" }))
-  expect(within(dialog).getByText("Enter a name for the token.").id).toBe(within(dialog).getByLabelText("Name").getAttribute("aria-describedby"))
+  expect(within(dialog).getByText("Enter a name").id).toBe(within(dialog).getByLabelText("Name").getAttribute("aria-describedby"))
   expect(calls).toHaveLength(0)
 })
 

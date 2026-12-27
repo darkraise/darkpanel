@@ -65,7 +65,7 @@ test("the hosts page adds a host and shows its enrollment token once", async () 
   const user = userEvent.setup()
   await screen.findByRole("article", { name: "controller" })
   const form = await chdFill(user, "web-2")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
 
   const plan = await screen.findByRole("dialog", { name: "Add a host" })
   expect((await within(plan).findByLabelText("Planned changes")).textContent).toBe("+ host web-2: pending")
@@ -92,7 +92,7 @@ test("module inputs of modules enabled on the controller's host merge into the i
   const form = await chdFill(user, "web-2")
   await user.type(within(form).getByLabelText("Controller address (optional)"), "10.0.0.1:7443")
   await user.click(await within(form).findByRole("button", { name: "Join the tailnet" }))
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await waitFor(() =>
     expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({
       input: { tailnetJoin: true, name: "web-2", controllerAddress: "10.0.0.1:7443" },
@@ -107,7 +107,7 @@ test("a wrong name or address is told at its field, and nothing is planned", asy
   const form = await chdFill(user, "Büro-Süd")
   const address = within(form).getByLabelText("Controller address (optional)")
   await user.type(address, "192.0.2.10")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const name = within(form).getByLabelText("Name")
   expect(name.getAttribute("aria-invalid")).toBe("true")
   expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe("Use lowercase letters, digits, dots and hyphens, starting with a letter or digit.")
@@ -116,7 +116,7 @@ test("a wrong name or address is told at its field, and nothing is planned", asy
   await user.clear(name)
   await user.type(name, "buero-sued")
   await user.type(address, ":7443")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/plan")).map((c) => c.body)).toEqual([{ input: { name: "buero-sued", controllerAddress: "192.0.2.10:7443" } }]))
 })
 
@@ -138,7 +138,7 @@ test("a failed creation stays in the change dialog with its error and shows no t
   renderWithProviders(<CreateHostDialog />)
   const user = userEvent.setup()
   const form = await chdFill(user, "web-2")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const plan = await screen.findByRole("dialog", { name: "Add a host" })
   await user.click(await within(plan).findByRole("button", { name: "Apply" }))
   expect((await within(plan).findByRole("alert")).textContent).toBe("the authority is not loaded")
@@ -154,7 +154,7 @@ test("a created host whose answer carries no token says so", async () => {
   renderWithProviders(<CreateHostDialog />)
   const user = userEvent.setup()
   const form = await chdFill(user, "web-2")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const plan = await screen.findByRole("dialog", { name: "Add a host" })
   await user.click(await within(plan).findByRole("button", { name: "Apply" }))
   const done = await screen.findByRole("dialog", { name: "Host added" })
@@ -180,7 +180,7 @@ async function chdApply(output: unknown) {
   renderWithProviders(<CreateHostDialog />)
   const user = userEvent.setup()
   const form = await chdFill(user, "web-2")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const plan = await screen.findByRole("dialog", { name: "Add a host" })
   await user.click(await within(plan).findByRole("button", { name: "Apply" }))
   return screen.findByRole("dialog", { name: "Host added" })
@@ -214,7 +214,7 @@ test("the tailnet join input adds tailnetJoin and tags to the planned input", as
   const form = await chdFill(user, "web-2")
   await user.click(await within(form).findByRole("checkbox", { name: "Join the tailnet" }))
   await user.type(within(form).getByLabelText("Tags (comma-separated)"), "tag:server")
-  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await waitFor(() =>
     expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { name: "web-2", tailnetJoin: true, tags: ["tag:server"] } }),
   )

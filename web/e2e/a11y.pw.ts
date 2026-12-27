@@ -29,7 +29,7 @@ async function openFirewallPlan(page: Page): Promise<void> {
   await page.goto(`/hosts/${HOST_ID}/firewall`)
   await page.getByRole("button", { name: "Add rule" }).click()
   await page.getByLabel("To port").fill("443")
-  await page.getByRole("button", { name: "Plan", exact: true }).click()
+  await page.getByRole("button", { name: "Review change" }).click()
   await expect(page.getByRole("checkbox", { name: "Override firewall.lockout" })).toBeVisible()
 }
 

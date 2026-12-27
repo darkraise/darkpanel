@@ -202,7 +202,7 @@ test.each([
   await user.click(within(form).getByRole("checkbox", { name: "Also delete the data" }))
   await press("Review change")
   await user.type(await screen.findByLabelText("Type hs.example.com to confirm"), "hs.example.com")
-  await press("Apply")
+  await press("Remove")
   expect(await screen.findByRole("heading", { level: 1, name: "Headscale" })).toBeTruthy()
 
   const made = calls.filter((c) => /\/(plan|apply)$/.test(c.path)).map((c) => `${/actions\/([^/]+)/.exec(c.path)![1]} ${c.path.split("/").pop()}`)

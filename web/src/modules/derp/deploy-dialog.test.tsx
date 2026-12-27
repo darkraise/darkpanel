@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Plan } from "@/api/types"
-import { renderWithProviders, stubFetch, type FetchCall, type StubResponse } from "@/test/utils"
+import { expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { DeployDialog } from "./deploy-dialog"
 
 const DD_HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
@@ -50,19 +50,18 @@ async function ddOpen() {
   return { user, dialog }
 }
 
-test("offers the hosts, keeps Review off until a host and a name are given, and plans a Let's Encrypt deployment", async () => {
+test("offers the hosts, asks for a host and a name, and plans a Let's Encrypt deployment", async () => {
   const calls = stubFetch({ [DD_HOSTS]: ddHosts, [DD_PLAN]: ddPlan() })
   renderWithProviders(<DeployDialog onClose={() => {}} />)
   const { user, dialog } = await ddOpen()
-  const review = within(dialog).getByRole("button", { name: "Review" })
-  expect(review.hasAttribute("disabled")).toBe(true)
+  const review = within(dialog).getByRole("button", { name: "Review change" })
+  await expectMissing(user, dialog, "Choose a host")
   expect(within(dialog).getByRole("radio", { name: "controller" })).toBeTruthy()
   expect(within(dialog).getByRole("radio", { name: "Let's Encrypt", checked: true })).toBeTruthy()
 
   await user.click(within(dialog).getByRole("radio", { name: "web-1" }))
-  expect(review.hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, dialog, "Enter a DNS name")
   await user.type(within(dialog).getByLabelText("DNS name"), "  derp.example.com ")
-  await waitFor(() => expect(review.hasAttribute("disabled")).toBe(false))
   await user.click(review)
 
   const change = await screen.findByRole("dialog", { name: "Deploy a DERP server on web-1" })
@@ -79,7 +78,7 @@ test("an IP certificate asks for the public address", async () => {
   await user.click(within(dialog).getByRole("radio", { name: "IP certificate" }))
   expect(within(dialog).queryByLabelText("DNS name")).toBeNull()
   await user.type(within(dialog).getByLabelText("Public IP address"), "203.0.113.10")
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Deploy a DERP server on web-1" })
   expect(ddPlans(calls)).toEqual([{ input: { hostId: "h2", mode: "ip", hostName: "203.0.113.10" } }])
 })
@@ -99,23 +98,27 @@ test("client verification is on by default, and clearing it warns and sends veri
   await user.click(within(dialog).getByRole("checkbox", { name: "Verify clients" }))
   await user.click(within(dialog).getByRole("radio", { name: "web-1" }))
   await user.type(within(dialog).getByLabelText("DNS name"), "derp.example.com")
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Deploy a DERP server on web-1" })
   expect(ddPlans(calls)).toEqual([{ input: { hostId: "h2", mode: "letsencrypt", hostName: "derp.example.com", verifyClients: false } }])
 })
 
-test("closing the change dialog closes the whole flow", async () => {
+test("closing the change dialog leads back to the form, and discarding that closes the whole flow", async () => {
   const onClose = vi.fn()
   stubFetch({ [DD_HOSTS]: ddHosts, [DD_PLAN]: ddPlan() })
   renderWithProviders(<DeployDialog onClose={onClose} />)
   const { user, dialog } = await ddOpen()
   await user.click(within(dialog).getByRole("radio", { name: "web-1" }))
   await user.type(within(dialog).getByLabelText("DNS name"), "derp.example.com")
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   const change = await screen.findByRole("dialog", { name: "Deploy a DERP server on web-1" })
   await within(change).findByLabelText("Planned changes")
   expect(onClose).not.toHaveBeenCalled()
   await user.keyboard("{Escape}")
+  await screen.findByRole("button", { name: "Review change" })
+  await user.keyboard("{Escape}")
+  expect(onClose).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole("button", { name: "Discard changes" }))
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
 })
 
@@ -137,7 +140,7 @@ test("a failed host list is shown and nothing can be reviewed", async () => {
   renderWithProviders(<DeployDialog onClose={() => {}} />)
   const dialog = await screen.findByRole("dialog", { name: "Deploy a DERP server" })
   expect((await within(dialog).findByRole("alert")).textContent).toBe("the controller cannot list hosts")
-  expect(within(dialog).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(userEvent.setup(), dialog, "Choose a host")
 })
 
 test("the form has no accessibility violations", async () => {

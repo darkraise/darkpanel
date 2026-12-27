@@ -1,12 +1,12 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
+import { FormDialog } from "@/components/form-frame"
 import { ReadState } from "@/components/section"
 import { formatTime } from "@/lib/format"
 import { DockerChange } from "./docker-change"
@@ -36,48 +36,28 @@ function Text({ id, label, value, placeholder, onChange }: {
 
 // VolumeForm holds one opening's draft; it mounts when the dialog opens, so
 // the next opening starts empty.
-function VolumeForm({ onPlan }: { onPlan: (input: Record<string, unknown>) => void }) {
+function VolumeForm({ hidden, onCancel, onPlan }: { hidden: boolean; onCancel: () => void; onPlan: (input: Record<string, unknown>) => void }) {
   const [name, setName] = useState("")
   const [driver, setDriver] = useState("")
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     const input: Record<string, unknown> = { name: name.trim() }
     if (driver.trim() !== "") input.driver = driver.trim()
     onPlan(input)
   }
 
   return (
-    <form aria-label="Volume" className="flex flex-col gap-4" onSubmit={submit}>
+    <FormDialog
+      title="Create a volume"
+      description="The next step shows what the volume changes before anything is applied."
+      hidden={hidden}
+      missing={name.trim() === "" ? "Enter a name" : undefined}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
       <Text id="volume-name" label="Name" value={name} onChange={setName} />
       <Text id="volume-driver" label="Driver" value={driver} placeholder="local" onChange={setDriver} />
-      <DialogFooter>
-        <Button type="submit" disabled={name.trim() === ""}>Plan</Button>
-      </DialogFooter>
-    </form>
-  )
-}
-
-function CreateVolume({ onPlan }: { onPlan: (input: Record<string, unknown>) => void }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>Create volume</Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Create a volume</DialogTitle>
-          <DialogDescription>The next step shows what the volume changes before anything is applied.</DialogDescription>
-        </DialogHeader>
-        <VolumeForm
-          onPlan={(input) => {
-            onPlan(input)
-            setOpen(false)
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   )
 }
 
@@ -137,6 +117,7 @@ function VolumeTable({ volumes, onRemove }: { volumes: DockerVolume[]; onRemove:
 // through the change dialog.
 export function VolumesTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
+  const [creating, setCreating] = useState(false)
   const query = useQuery(dockerList<{ volumes: DockerVolume[] }>(hostId, "volumes"))
 
   let content
@@ -152,10 +133,15 @@ export function VolumesTab({ hostId }: { hostId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Can need="operate"><CreateVolume
-          onPlan={(input) => setPending({ action: "docker.volume.create", title: `Create volume ${String(input.name)}`, input })}
-        /></Can>
+        <Can need="operate"><Button onClick={() => setCreating(true)}>Create volume</Button></Can>
       </div>
+      {creating && (
+        <VolumeForm
+          hidden={pending !== null}
+          onCancel={() => setCreating(false)}
+          onPlan={(input) => setPending({ action: "docker.volume.create", title: `Create volume ${String(input.name)}`, input })}
+        />
+      )}
       <ReadState what="the volumes" read={query} />
       {content}
       <DockerChange
@@ -163,7 +149,11 @@ export function VolumesTab({ hostId }: { hostId: string }) {
         action={pending?.action ?? "docker.volume.create"}
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
-        onClose={() => setPending(null)}
+        onClose={() => {
+          setPending(null)
+          setCreating(false)
+        }}
+        onBack={creating ? () => setPending(null) : undefined}
       />
     </div>
   )

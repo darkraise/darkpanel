@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { dockerStates, fwDocker, fwStatus } from "@/modules/firewall/fixtures"
-import { makeHost, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { expectMissing, type FetchCall, makeHost, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { MISSING } from "@/test/missing-programs"
 import { npInstance } from "./fixtures"
 import { InstancePanel } from "./instance-panel"
@@ -236,11 +236,10 @@ test.each([
   const { calls } = ipRender(ipRunning())
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Expose admin interface" }))
-  const form = await screen.findByRole("form", { name: "Admin exposure" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Expose the admin interface" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await expectMissing(user, form, "Enter a hostname")
   await user.type(within(form).getByLabelText("Hostname"), " NPM.Example.com ")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   if (accessList !== "") await user.type(within(form).getByLabelText("Access list ID (optional)"), accessList)
   await user.click(plan)
   const dialog = await screen.findByRole("dialog", { name: "Expose the admin interface at npm.example.com" })
@@ -249,14 +248,14 @@ test.each([
   expect(ipPlanBodies(calls)).toEqual([{ input }])
 })
 
-test.each(["abc", "0", "-3"])("the access list ID %j keeps Plan off", async (typed) => {
+test.each(["abc", "0", "-3"])("the access list ID %j is not planned", async (typed) => {
   ipRender(ipRunning())
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Expose admin interface" }))
-  const form = await screen.findByRole("form", { name: "Admin exposure" })
+  const form = await screen.findByRole("dialog", { name: "Expose the admin interface" })
   await user.type(within(form).getByLabelText("Hostname"), "npm.example.com")
   await user.type(within(form).getByLabelText("Access list ID (optional)"), typed)
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "An access list ID is a number")
 })
 
 test("an exposed admin interface is shown and removed through npm.admin.unexpose, which reads the status again", async () => {

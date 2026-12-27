@@ -183,7 +183,7 @@ for (const theme of THEMES) {
           const dialog = page.getByRole("dialog")
           await expect(dialog).toHaveAttribute("data-state", "open")
           await page.waitForFunction(() => document.getAnimations().length === 0)
-          if (d.invalid === true) await dialog.getByRole("button", { name: "Continue" }).click()
+          if (d.invalid === true) await dialog.getByRole("button", { name: "Review change" }).click()
           await expectNoAxeViolations(page, `${d.button}${d.invalid === true ? " refused" : ""}`)
           if (d.id !== undefined) await page.screenshot({ path: `${EVIDENCE}/${d.id}-${tag}${d.invalid === true ? "-error" : ""}.png` })
         }

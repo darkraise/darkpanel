@@ -8,6 +8,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { CircleArrowUp, Globe, ShieldAlert } from "lucide-react"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, listHosts, readResource, request } from "@/api/client"
 import type { Host, ModuleState } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
@@ -207,9 +208,7 @@ function ExposeDialog({ hostId, onClose, onPlan }: { hostId: string; onClose: ()
   const [accessList, setAccessList] = useState("")
   const ready = hostname.trim() !== "" && (accessList === "" || ACCESS_LIST_ID.test(accessList))
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!ready) return
+  function submit() {
     const host = hostname.trim().toLowerCase()
     onPlan({
       scope: "controller",
@@ -220,34 +219,23 @@ function ExposeDialog({ hostId, onClose, onPlan }: { hostId: string; onClose: ()
   }
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Expose the admin interface</DialogTitle>
-          <DialogDescription>
-            Publishes the NPM admin interface over HTTPS on a hostname you choose. A warning stays on every page while it is exposed.
-          </DialogDescription>
-        </DialogHeader>
-        <form aria-label="Admin exposure" className="flex flex-col gap-4" onSubmit={submit}>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${base}-hostname`}>Hostname</Label>
-            <Input id={`${base}-hostname`} autoComplete="off" value={hostname} onChange={(e) => setHostname(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${base}-access-list`}>Access list ID (optional)</Label>
-            <Input id={`${base}-access-list`} inputMode="numeric" autoComplete="off" value={accessList} onChange={(e) => setAccessList(e.target.value)} />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!ready}>
-              Plan
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      title="Expose the admin interface"
+      description="Publishes it over HTTPS on a hostname of yours. A warning stays on every page meanwhile."
+      hidden={false}
+      missing={hostname.trim() === "" ? "Enter a hostname" : ready ? undefined : "An access list ID is a number"}
+      onCancel={onClose}
+      onSubmit={submit}
+    >
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${base}-hostname`}>Hostname</Label>
+        <Input id={`${base}-hostname`} autoComplete="off" value={hostname} onChange={(e) => setHostname(e.target.value)} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${base}-access-list`}>Access list ID (optional)</Label>
+        <Input id={`${base}-access-list`} inputMode="numeric" autoComplete="off" value={accessList} onChange={(e) => setAccessList(e.target.value)} />
+      </div>
+    </FormDialog>
   )
 }
 

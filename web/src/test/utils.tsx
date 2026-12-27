@@ -1,9 +1,9 @@
 import type { ReactElement } from "react"
-import { render, type RenderResult } from "@testing-library/react"
+import { render, screen, waitFor, within, type RenderResult } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
-import { vi } from "vitest"
+import { expect, vi } from "vitest"
 import type { Change, Host, Plan, Scope, Session } from "@/api/types"
 import { Providers } from "@/providers"
 import { HostScope } from "@/session/can"
@@ -171,4 +171,23 @@ export function makeChange(action: string, output: unknown, over: Partial<Change
 export async function pressBesideDialog(): Promise<void> {
   const backdrops = [...document.querySelectorAll<HTMLElement>(".dr-overlay-backdrop")]
   await userEvent.setup({ pointerEventsCheck: 0 }).click(backdrops[backdrops.length - 1]!)
+}
+
+// expectMissing sends form, a FormDialog, too early and expects it to say what is missing.
+export async function expectMissing(user: ReturnType<typeof userEvent.setup>, form: HTMLElement, missing: string) {
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  expect(within(form).getAllByRole("alert").map((a) => a.textContent)).toContain(missing)
+}
+
+// discardForm leaves a filled FormDialog by Escape and answers its question.
+export async function discardForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard("{Escape}")
+  await user.click(await screen.findByRole("button", { name: "Discard changes" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+}
+
+// choose picks option in the kit's Select called label.
+export async function choose(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
+  await user.click(screen.getByRole("combobox", { name: label }))
+  await user.click(await screen.findByRole("option", { name: option }))
 }

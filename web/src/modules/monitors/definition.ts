@@ -135,7 +135,7 @@ export function problemsOf(draft: Draft): Problems {
   const wrong = (f: TimingField) => (draft[f] !== "" || TIMING[f].standard !== "") && whole(draft[f], TIMING[f].min, TIMING[f].max) === null
   return {
     ...(draft.target.trim() === "" && { target: "Enter the address" }),
-    ...(!NAME.test(nameIn(draft).trim()) && { name: NAME_RULE }),
+    ...(!NAME.test(nameIn(draft).trim()) && { name: nameIn(draft).trim() === "" ? "Enter a name" : NAME_RULE }),
     ...(draft.placeId === "" && { placeId: "Choose a host" }),
     ...Object.fromEntries(timingOf(draft).filter(wrong).map((f) => [f, TIMING[f].rule])),
   }

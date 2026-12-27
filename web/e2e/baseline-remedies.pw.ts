@@ -143,13 +143,21 @@ function kernel(key: string): State {
 const containers: State = { answers: {}, controls: {}, shows: (page) => page.getByRole("table", { name: "Docker containers" }) }
 const packages = (name: string): Answers => ({ "system.packages": [installed("curl"), installed(name)] })
 
+const rootLogin = hardening({ permitRootLogin: "yes" }, {
+  "Root login": inForm((form) => form.getByText("Root login", { exact: true })),
+  "Keys only": (page) => page.getByRole("option", { name: "Keys only", exact: true }),
+})
+
 // STATES has the state of a host for each remedy with a page: by its check and
 // cause where a page has several for one cause, else by its page and cause.
 const STATES: Record<string, State> = {
-  "users settings": hardening({ permitRootLogin: "yes" }, {
-    "Root login": inForm((form) => form.getByText("Root login", { exact: true })),
-    "Keys only": inForm((form) => form.getByRole("combobox", { name: "Root login" }).filter({ has: form.page().locator("option", { hasText: /^Keys only$/ }) })),
-  }),
+  "users settings": {
+    ...rootLogin,
+    steps: async (page) => {
+      await rootLogin.steps?.(page)
+      await page.getByRole("combobox", { name: "Root login" }).click()
+    },
+  },
   "users password": hardening({ passwordAuthentication: true }, { "Password login": on("Password login") }),
   "users keyboard": hardening({ kbdInteractiveAuthentication: true }, { "Keyboard-interactive login": on("Keyboard-interactive login") }),
   "users both": hardening({ passwordAuthentication: true, kbdInteractiveAuthentication: true }, { "Password login": on("Password login"), "Keyboard-interactive login": on("Keyboard-interactive login") }),

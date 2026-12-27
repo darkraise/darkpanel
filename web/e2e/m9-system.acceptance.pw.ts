@@ -115,7 +115,7 @@ const flows: { name: string; state: SystemState; route: string; steps: (p: Page)
       await p.keyboard.press("Enter")
       await tabTo(p, "textbox", /confirm/i)
       await p.keyboard.type(HOST)
-      await tabTo(p, "button", "Apply")
+      await tabTo(p, "button", "Remove")
       await p.keyboard.press("Enter")
     },
     after: async (p) => {
@@ -169,7 +169,7 @@ const flows: { name: string; state: SystemState; route: string; steps: (p: Page)
       expect(((await plan).postDataJSON() as { input: { purge: boolean } }).input.purge).toBe(true)
       await tabTo(p, "textbox", /confirm/i)
       await p.keyboard.type(`purge docker on ${HOST}`)
-      await tabTo(p, "button", "Apply")
+      await tabTo(p, "button", "Uninstall")
       await p.keyboard.press("Enter")
     },
     after: async (p) => {

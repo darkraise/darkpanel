@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Plan } from "@/api/types"
-import { renderWithProviders, stubFetch, type FetchCall, type StubResponse } from "@/test/utils"
+import { expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { probeFixture } from "./fixtures"
 import { RegionDialog } from "./region-dialog"
 import type { DerpServerView, ServerProbe } from "./types"
@@ -59,16 +59,15 @@ async function rdFill(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElem
   await user.type(within(dialog).getByLabelText("Region name"), name)
 }
 
-test("starts at region 900, keeps Review off until the code and name are valid, and plans derp.region.set", async () => {
+test("starts at region 900, asks for the code and the name, and plans derp.region.set", async () => {
   const calls = stubFetch({ [RD_PLAN]: rdPlan() })
   const dialog = await rdOpen()
   const user = userEvent.setup()
-  const review = within(dialog).getByRole("button", { name: "Review" })
+  const review = within(dialog).getByRole("button", { name: "Review change" })
   expect((within(dialog).getByLabelText("Region id") as HTMLInputElement).value).toBe("900")
-  expect(review.hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, dialog, "Enter a region code")
 
   await rdFill(user, dialog, "fra-x", "Frankfurt X")
-  await waitFor(() => expect(review.hasAttribute("disabled")).toBe(false))
   await user.click(review)
 
   const change = await screen.findByRole("dialog", { name: "Publish region fra-x" })
@@ -94,31 +93,36 @@ const rdInvalid = [
   { what: "a name over 64 characters", field: "Region name", value: "n".repeat(65) },
 ]
 
-test.each(rdInvalid)("Review stays off for $what", async ({ field, value }) => {
-  stubFetch({ [RD_PLAN]: rdPlan() })
+test.each(rdInvalid)("nothing is planned for $what", async ({ field, value }) => {
+  const calls = stubFetch({ [RD_PLAN]: rdPlan() })
   const dialog = await rdOpen()
   const user = userEvent.setup()
   await rdFill(user, dialog, "fra-x", "Frankfurt X")
   const input = within(dialog).getByLabelText(field)
   await user.clear(input)
   if (value !== "") await user.type(input, value)
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(true))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
+  expect(within(dialog).getByRole("alert")).toBeTruthy()
+  expect(rdPlans(calls)).toEqual([])
 })
 
-test("marks an empty region code and a region name over 64 characters invalid", async () => {
+test("marks a wrong region code and a region name over 64 characters invalid", async () => {
   stubFetch({ [RD_PLAN]: rdPlan() })
   const dialog = await rdOpen()
   const user = userEvent.setup()
   const code = within(dialog).getByLabelText("Region code")
   const name = within(dialog).getByLabelText("Region name")
+  expect(code.getAttribute("aria-invalid")).toBe("false")
+  await user.type(code, "9")
   expect(code.getAttribute("aria-invalid")).toBe("true")
+  await user.clear(code)
   await user.type(code, "fra-x")
   expect(code.getAttribute("aria-invalid")).toBe("false")
 
   await user.type(name, "n".repeat(65))
   expect(name.getAttribute("aria-invalid")).toBe("true")
   expect(within(dialog).getByText("Use 1 to 64 characters.").className).toContain("text-destructive")
-  expect(within(dialog).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, dialog, "A region name is at most 64 characters")
 
   await user.clear(name)
   await user.type(name, "Frankfurt X")
@@ -137,7 +141,7 @@ test("omitting the default regions asks for the acknowledgement and sends what w
   const ack = within(dialog).getByLabelText("Acknowledgement")
   expect(within(dialog).getByText(/nodes will relay only through fra-x/)).toBeTruthy()
   await user.type(ack, "nodes will relay only through fra-x")
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Publish region fra-x" })
   expect(rdPlans(calls)).toEqual([
     { input: { hostId: "h2", regionId: 900, regionCode: "fra-x", regionName: "Frankfurt X", omitDefaultRegions: true, acknowledge: "nodes will relay only through fra-x" } },
@@ -150,7 +154,7 @@ test("omitting the default regions without an acknowledgement leaves the decisio
   const user = userEvent.setup()
   await rdFill(user, dialog, "fra-x", "Frankfurt X")
   await user.click(within(dialog).getByRole("checkbox", { name: "Omit default regions" }))
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Publish region fra-x" })
   expect(rdPlans(calls)).toEqual([{ input: { hostId: "h2", regionId: 900, regionCode: "fra-x", regionName: "Frankfurt X", omitDefaultRegions: true } }])
 })
@@ -164,7 +168,7 @@ test("unticking omit drops an acknowledgement that was typed", async () => {
   await user.type(within(dialog).getByLabelText("Acknowledgement"), "nodes will relay only through fra-x")
   await user.click(within(dialog).getByRole("checkbox", { name: "Omit default regions" }))
   expect(within(dialog).queryByLabelText("Acknowledgement")).toBeNull()
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Publish region fra-x" })
   expect(rdPlans(calls)).toEqual([{ input: { hostId: "h2", regionId: 900, regionCode: "fra-x", regionName: "Frankfurt X" } }])
 })
@@ -201,16 +205,20 @@ test("Cancel closes the dialog and plans nothing", async () => {
   expect(rdPlans(calls)).toEqual([])
 })
 
-test("closing the change dialog closes the flow", async () => {
+test("closing the change dialog leads back to the form, and discarding that closes the flow", async () => {
   const onClose = vi.fn()
   stubFetch({ [RD_PLAN]: rdPlan() })
   const dialog = await rdOpen({ onClose })
   const user = userEvent.setup()
   await rdFill(user, dialog, "fra-x", "Frankfurt X")
-  await user.click(within(dialog).getByRole("button", { name: "Review" }))
+  await user.click(within(dialog).getByRole("button", { name: "Review change" }))
   const change = await screen.findByRole("dialog", { name: "Publish region fra-x" })
   await within(change).findByLabelText("Planned changes")
   await user.keyboard("{Escape}")
+  await screen.findByRole("button", { name: "Review change" })
+  await user.keyboard("{Escape}")
+  expect(onClose).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole("button", { name: "Discard changes" }))
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
 })
 

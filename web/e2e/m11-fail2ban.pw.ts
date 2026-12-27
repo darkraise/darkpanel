@@ -21,7 +21,7 @@ test("unban by keyboard", async ({ page }) => {
   await tabTo(page, unban)
   await page.keyboard.press("Enter")
   const dialog = page.getByRole("dialog", { name: "Unban 198.51.100.201" })
-  const apply = dialog.getByRole("button", { name: "Apply", exact: true })
+  const apply = dialog.getByRole("button", { name: "Unban", exact: true })
   await expect(apply).toBeEnabled()
   await expect(dialog.getByLabel(/to confirm$/)).toHaveCount(0)
   await tabTo(page, apply)

@@ -280,7 +280,7 @@ async function carryOut(page: Page, title: string, line: string) {
   await expect(dialog.getByLabel("Planned changes")).toContainText(line)
   await press(page, dialog.getByRole("button", { name: "Apply" }))
   await press(page, dialog.getByRole("button", { name: "Confirm" }))
-  await expect(dialog.getByTestId("change-done")).toContainText("confirmed")
+  await expect(dialog.getByTestId("change-done")).toContainText("Confirmed")
   // The cross of a dialog is called Close as well.
   await press(page, dialog.locator(".dr-overlay-footer").getByRole("button", { name: "Close" }))
   await expect(page.getByRole("dialog")).toHaveCount(0)

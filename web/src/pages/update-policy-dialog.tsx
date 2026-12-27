@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, changeError, changeInProgress } from "@/api/client"
 import type { Channel, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -58,8 +58,7 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
     setInput({})
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     const next: { days?: string; time?: string } = {}
     if (scheduled && days.length === 0) next.days = "Choose at least one day."
     if (scheduled && !TIME.test(time)) next.time = "Enter a UTC time such as 03:00."
@@ -76,82 +75,79 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
       <Button variant="outline" size={size} onClick={() => setPhase("form")}>
         {label}
       </Button>
-      <Dialog open={phase === "form"} onOpenChange={(next) => (next ? undefined : reset())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Update policy for ${host.name}`}</DialogTitle>
-            <DialogDescription>The plan shows the stored policy beside the new one before anything changes.</DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
-            <fieldset className="flex flex-col gap-2">
-              <legend className="text-sm font-medium">Channel</legend>
-              <RadioGroup value={channel} onValueChange={(v) => setChannel(v as Channel)} aria-label="Channel" className="flex flex-wrap gap-4">
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem ref={setStable} id="policy-channel-stable" value="stable" />
-                  <Label htmlFor="policy-channel-stable">Stable</Label>
+      {(phase === "form" || phase === "plan") && (
+        <FormDialog
+          title={`Update policy for ${host.name}`}
+          description="The plan shows the stored policy beside the new one before anything changes."
+          hidden={phase !== "form"}
+          onCancel={reset}
+          onSubmit={submit}
+        >
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">Channel</legend>
+            <RadioGroup value={channel} onValueChange={(v) => setChannel(v as Channel)} aria-label="Channel" className="flex flex-wrap gap-4">
+              <div className="flex items-center gap-2">
+                <RadioGroupItem ref={setStable} id="policy-channel-stable" value="stable" />
+                <Label htmlFor="policy-channel-stable">Stable</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="policy-channel-beta" value="beta" />
+                <Label htmlFor="policy-channel-beta">Beta</Label>
+              </div>
+            </RadioGroup>
+          </fieldset>
+          <div className="flex items-center gap-2">
+            <Checkbox id="policy-scheduled" checked={scheduled} onCheckedChange={(c) => setScheduled(c === true)} />
+            <Label htmlFor="policy-scheduled">Update on a schedule</Label>
+          </div>
+          {scheduled && (
+            <>
+              <fieldset className="flex flex-col gap-2" aria-describedby={errors.days !== undefined ? "policy-days-error" : undefined}>
+                <legend className="text-sm font-medium">Days</legend>
+                <div className="flex flex-wrap gap-4">
+                  {DAYS.map(([id, label], i) => (
+                    <div key={id} className="flex items-center gap-2">
+                      <Checkbox
+                        ref={i === 0 ? firstDay : undefined}
+                        id={`policy-day-${id}`}
+                        checked={days.includes(id)}
+                        aria-invalid={errors.days !== undefined}
+                        onCheckedChange={(c) => setDays((cur) => (c === true ? [...cur, id] : cur.filter((d) => d !== id)))}
+                      />
+                      <Label htmlFor={`policy-day-${id}`}>{label}</Label>
+                    </div>
+                  ))}
                 </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem id="policy-channel-beta" value="beta" />
-                  <Label htmlFor="policy-channel-beta">Beta</Label>
-                </div>
-              </RadioGroup>
-            </fieldset>
-            <div className="flex items-center gap-2">
-              <Checkbox id="policy-scheduled" checked={scheduled} onCheckedChange={(c) => setScheduled(c === true)} />
-              <Label htmlFor="policy-scheduled">Update on a schedule</Label>
-            </div>
-            {scheduled && (
-              <>
-                <fieldset className="flex flex-col gap-2" aria-describedby={errors.days !== undefined ? "policy-days-error" : undefined}>
-                  <legend className="text-sm font-medium">Days</legend>
-                  <div className="flex flex-wrap gap-4">
-                    {DAYS.map(([id, label], i) => (
-                      <div key={id} className="flex items-center gap-2">
-                        <Checkbox
-                          ref={i === 0 ? firstDay : undefined}
-                          id={`policy-day-${id}`}
-                          checked={days.includes(id)}
-                          aria-invalid={errors.days !== undefined}
-                          onCheckedChange={(c) => setDays((cur) => (c === true ? [...cur, id] : cur.filter((d) => d !== id)))}
-                        />
-                        <Label htmlFor={`policy-day-${id}`}>{label}</Label>
-                      </div>
-                    ))}
-                  </div>
-                  {errors.days !== undefined && (
-                    <p id="policy-days-error" className="text-sm text-destructive-text">
-                      {errors.days}
-                    </p>
-                  )}
-                </fieldset>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="policy-time">Time (UTC)</Label>
-                  <Input
-                    ref={timeField}
-                    id="policy-time"
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="03:00"
-                    autoComplete="off"
-                    value={time}
-                    onChange={(e) => setTime(e.target.value)}
-                    aria-invalid={errors.time !== undefined}
-                    aria-describedby={errors.time !== undefined ? "policy-time-error" : undefined}
-                  />
-                  {errors.time !== undefined && (
-                    <p id="policy-time-error" className="text-sm text-destructive-text">
-                      {errors.time}
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-            <DialogFooter>
-              <Button type="submit">Continue</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+                {errors.days !== undefined && (
+                  <p id="policy-days-error" className="text-sm text-destructive-text">
+                    {errors.days}
+                  </p>
+                )}
+              </fieldset>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="policy-time">Time (UTC)</Label>
+                <Input
+                  ref={timeField}
+                  id="policy-time"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="03:00"
+                  autoComplete="off"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  aria-invalid={errors.time !== undefined}
+                  aria-describedby={errors.time !== undefined ? "policy-time-error" : undefined}
+                />
+                {errors.time !== undefined && (
+                  <p id="policy-time-error" className="text-sm text-destructive-text">
+                    {errors.time}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </FormDialog>
+      )}
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : reset())}

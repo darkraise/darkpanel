@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
-import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dialog"
+import { CheckField, FormDialog, Picker, Segments, TextField } from "@/components/form-dialog"
+import { statusIcon, statusText, type Status } from "@/components/visual/status"
 import { ReadState } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
@@ -114,6 +115,9 @@ function Settings({ monitor, definition, hosts, hidden, onCancel, onReview }: Mo
   else if (current && test.data !== undefined) said = testedText(test.data)
   else if (untested[""] !== undefined) said = `The test could not run: ${untested[""]}`
 
+  const ended: Status | null = said === "" || test.isPending ? null : test.data?.results[0]?.passed === true ? "ok" : "error"
+  const Ended = statusIcon[ended ?? "info"]
+
   const problems = problemsOf(draft)
   const errors: Partial<Record<keyof Definition, string>> = { ...untested, ...plan.refused, ...(submitted ? problems : mistakesOf(draft)) }
   // The focus goes to the first field with an error, so that one has to be there.
@@ -188,11 +192,11 @@ function Settings({ monitor, definition, hosts, hidden, onCancel, onReview }: Mo
           onChange={(v) => set({ placeId: v })}
         />
       </div>
-      <Picker
+      <Segments
         id="monitor-severity"
         label="Severity"
         value={draft.severity}
-        options={[["critical", "Critical"], ["warning", "Warning"]]}
+        options={[["warning", "Warning"], ["critical", "Critical"]]}
         error={errors.severity}
         onChange={(v) => set({ severity: v as Severity })}
       />
@@ -242,8 +246,9 @@ function Settings({ monitor, definition, hosts, hidden, onCancel, onReview }: Mo
         <BusyButton type="button" variant="outline" busy={current && test.isPending} onClick={(e) => runTest(e.currentTarget.form!)}>
           Test
         </BusyButton>
-        <p role="status" className="min-h-5 text-sm wrap-anywhere">
-          {said}
+        <p role="status" className="flex min-h-5 items-start gap-1.5 text-sm">
+          {ended !== null && <Ended aria-hidden className={`mt-0.5 size-4 shrink-0 ${statusText[ended]}`} />}
+          <span className="min-w-0 wrap-anywhere">{said}</span>
         </p>
       </div>
     </FormDialog>

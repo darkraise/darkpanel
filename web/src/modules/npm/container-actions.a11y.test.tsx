@@ -76,7 +76,7 @@ test("the plan and applied dialogs of the exposure have no axe violations", asyn
   const apply = within(dialog).getByRole("button", { name: "Apply" })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
   await user.click(apply)
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await expectNoAxeViolations(dialog)
 })
 

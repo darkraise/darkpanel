@@ -95,8 +95,8 @@ export function CreateForm({ hostId, hostName, list, hidden, onCancel, onReview 
         <TextField label="First database" {...field("database")} />
         <TextField label="Its owner" {...field("owner")} />
       </div>
-      <TextField label="Loopback port (optional)" {...field("loopbackPort")} numeric note="Opens the instance to this host at 127.0.0.1, never to the network." />
-      <TextField label="Memory limit in MiB (optional)" {...field("memoryMiB")} numeric />
+      <TextField label="Loopback port (optional)" {...field("loopbackPort")} numeric note={`${PORT_MIN} to ${PORT_MAX}. Opens the instance to this host alone.`} />
+      <TextField label="Memory limit in MiB (optional)" {...field("memoryMiB")} numeric note={`${MEMORY_MIN} to ${MEMORY_MAX}.`} />
     </FormDialog>
   )
 }

@@ -253,7 +253,7 @@ describe("the Projects tab", () => {
     await user.click(within(await project(user, name)).getByRole("button", { name: `Update ${name}` }))
     const dialog = await screen.findByRole("dialog", { name: `Update project ${name}` })
     await within(dialog).findByLabelText("Planned changes")
-    expect(within(dialog).getAllByRole("listitem")[0]?.textContent).toMatch(new RegExp(`^${image}`))
+    expect(within(within(dialog).getByRole("alert")).getAllByRole("listitem")[0]?.textContent).toMatch(new RegExp(`^${image}`))
     expect(sent("/plan")).toEqual([{ path: `${HOST}/actions/${action}/v1/plan`, body: { input } }])
   })
 

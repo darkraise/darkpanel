@@ -1,13 +1,13 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Trash2 } from "lucide-react"
+import { FormDialog } from "@/components/form-frame"
 import { ReadState } from "@/components/section"
 import { formatBytes, formatDay } from "@/lib/format"
 import { DockerChange } from "./docker-change"
@@ -80,10 +80,7 @@ export function ImagesTab({ hostId }: { hostId: string }) {
   const prunable = images.some((i) => i.dangling && i.containers.length === 0)
   const reference = image.trim()
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (reference === "") return
-    setPulling(false)
+  function submit() {
     setPending({ action: "docker.image.pull", title: `Pull ${reference}`, input: { image: reference } })
   }
 
@@ -109,25 +106,24 @@ export function ImagesTab({ hostId }: { hostId: string }) {
       </div>
       <ReadState what="the images" read={query} />
       {content}
-      <Dialog open={pulling} onOpenChange={setPulling}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Pull an image</DialogTitle>
-            <DialogDescription>The next step shows what the pull changes before anything is applied.</DialogDescription>
-          </DialogHeader>
-          <form aria-label="Pull an image" className="flex flex-col gap-4" onSubmit={submit}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="image-pull-reference">Image</Label>
-              <Input id="image-pull-reference" value={image} placeholder="nginx:1.27" autoComplete="off" onChange={(e) => setImage(e.target.value)} />
-            </div>
-            <DialogFooter>
-              <Button type="submit" disabled={reference === ""}>
-                Plan pull
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {pulling && (
+        <FormDialog
+          title="Pull an image"
+          description="The next step shows what the pull changes before anything is applied."
+          hidden={pending !== null}
+          missing={reference === "" ? "Enter an image" : undefined}
+          onCancel={() => {
+          setPulling(false)
+          setImage("")
+        }}
+          onSubmit={submit}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="image-pull-reference">Image</Label>
+            <Input id="image-pull-reference" value={image} placeholder="nginx:1.27" autoComplete="off" onChange={(e) => setImage(e.target.value)} />
+          </div>
+        </FormDialog>
+      )}
       {pending ? (
         <DockerChange
           hostId={hostId}
@@ -135,17 +131,11 @@ export function ImagesTab({ hostId }: { hostId: string }) {
           title={pending.title}
           input={pending.input}
           onClose={() => {
-            if (pending.action === "docker.image.pull") setImage("")
+            setImage("")
+            setPulling(false)
             setPending(null)
           }}
-          onBack={
-            pending.action === "docker.image.pull"
-              ? () => {
-                  setPending(null)
-                  setPulling(true)
-                }
-              : undefined
-          }
+          onBack={pulling ? () => setPending(null) : undefined}
         />
       ) : null}
     </div>

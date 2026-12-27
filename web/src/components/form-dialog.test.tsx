@@ -3,7 +3,8 @@ import { createEvent, fireEvent, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { renderWithProviders } from "@/test/utils"
+import { makePlan, renderWithProviders } from "@/test/utils"
+import { ChangeDialog } from "./change-dialog"
 import { CheckField, FormDialog, Picker, TextField, type CheckFieldProps, type FormDialogProps } from "./form-dialog"
 
 // said is what stands under a field and is read out with it.
@@ -38,6 +39,113 @@ describe("FormDialog", () => {
     expect(alert.textContent).toBe("app.example.com is a tunnel host name; managed on the page Hostnames")
     expect(within(alert).getByRole("link", { name: "Hostnames" })).toBeTruthy()
     await expectNoAxeViolations(screen.getByRole("dialog"))
+  })
+})
+
+describe("a filled FormDialog", () => {
+  function Form({ onCancel, onSubmit = () => {}, late }: { onCancel: () => void; onSubmit?: () => void; late?: string }) {
+    const [name, setName] = useState("")
+    const [on, setOn] = useState(false)
+    const [reviewed, setReviewed] = useState(false)
+    return (
+      <>
+        <FormDialog
+          title="Add job"
+          description="Runs a command."
+          hidden={reviewed}
+          missing={name === "" ? "Enter a name" : undefined}
+          onCancel={onCancel}
+          onSubmit={() => {
+            onSubmit()
+            setReviewed(true)
+          }}
+        >
+          <TextField id="name" label="Name" value={name} onChange={setName} />
+          <TextField id="host" label="Host" value={late ?? ""} onChange={() => {}} />
+          <CheckField id="late" label="Catch up" checked={on} onChange={setOn} />
+        </FormDialog>
+        {reviewed && <ChangeDialog open onOpenChange={() => setReviewed(false)} title="Add x" target={{ name: "jobs.job.create", version: 1 }} plan={makePlan("jobs.job.create")} />}
+      </>
+    )
+  }
+  const asked = () => screen.queryByRole("alert")?.textContent ?? null
+  const press = (name: string) => userEvent.click(screen.getByRole("button", { name }))
+
+  test("asks before it is thrown away, and goes on where it was", async () => {
+    const onCancel = vi.fn()
+    renderWithProviders(<Form onCancel={onCancel} />)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText("Name"), "x")
+    await user.keyboard("{Escape}")
+    expect(asked()).toBe("Discard your changes?")
+    expect(document.activeElement?.textContent).toBe("Keep editing")
+    await expectNoAxeViolations(screen.getByRole("dialog"))
+    await user.keyboard("{Escape}")
+    expect(asked()).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")))
+    await press("Cancel")
+    await press("Keep editing")
+    expect([asked(), onCancel.mock.calls.length]).toEqual([null, 0])
+    await press("Cancel")
+    await press("Discard changes")
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  test("asks for a box that was ticked, and not once it is as before", async () => {
+    const onCancel = vi.fn()
+    renderWithProviders(<Form onCancel={onCancel} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("checkbox", { name: "Catch up" }))
+    await user.keyboard("{Escape}")
+    expect(asked()).toBe("Discard your changes?")
+    await press("Keep editing")
+    await user.click(screen.getByRole("checkbox", { name: "Catch up" }))
+    await user.keyboard("{Escape}")
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  test("closes at once when only what loads by itself changed it", async () => {
+    const onCancel = vi.fn()
+    const { rerender } = renderWithProviders(<Form onCancel={onCancel} />)
+    rerender(<Form onCancel={onCancel} late="web-1" />)
+    await userEvent.keyboard("{Escape}")
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  test("asks before a link leaves the page, and before a reload", async () => {
+    const onCancel = vi.fn()
+    renderWithProviders(
+      <>
+        <a href="/alerts">Alerts</a>
+        <Form onCancel={onCancel} />
+      </>,
+    )
+    const reload = () => {
+      const e = new Event("beforeunload", { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    expect(reload()).toBe(false)
+    await userEvent.type(screen.getByLabelText("Name"), "x")
+    expect(reload()).toBe(true)
+    fireEvent.click(screen.getByText("Alerts"))
+    expect(asked()).toBe("Discard your changes?")
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  test("says what is missing in place of sending, and stands behind its review", async () => {
+    const onSubmit = vi.fn()
+    renderWithProviders(<Form onCancel={() => {}} onSubmit={onSubmit} />)
+    await press("Review change")
+    expect([asked(), onSubmit.mock.calls.length]).toEqual(["Enter a name", 0])
+    await userEvent.type(screen.getByLabelText("Name"), "x")
+    expect(asked()).toBeNull()
+    await press("Review change")
+    await screen.findByLabelText("Planned changes")
+    await press("Back")
+    expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe("x")
+    await userEvent.keyboard("{Escape}")
+    expect(asked()).toBe("Discard your changes?")
   })
 })
 

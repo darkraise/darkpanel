@@ -131,7 +131,7 @@ test("closing a repair that was applied leaves focus on a notice of it", async (
   await user.click(screen.getByRole("button", { name: "Repair" }))
   const dialog = await screen.findByRole("dialog", { name: "Repair the change" })
   await user.click(await within(dialog).findByRole("button", { name: "Apply" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   const notice = await screen.findByText("The repair was applied.")

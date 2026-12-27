@@ -1,8 +1,7 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
@@ -11,6 +10,7 @@ import { Textarea } from "darkraise-ui/components/textarea"
 import { Trash2 } from "lucide-react"
 import { MarkBadges, ReadFailure } from "./list-parts"
 import { readAccessListList } from "./list-replies"
+import { FormDialog } from "@/components/form-frame"
 import { backTo } from "@/lib/back-to"
 import { NpmChange } from "./npm-change"
 import { parseRules } from "./parse"
@@ -33,19 +33,26 @@ const EMPTY: Draft = { satisfyAny: false, text: "" }
 
 const RULES_HELP = "One rule per line: allow or deny, then an IP address or CIDR."
 
-function AccessListForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draft, clients: AccessClientInput[]) => void }) {
+function AccessListForm({ initial, onCancel, onPlan }: { initial: Draft; onCancel: () => void; onPlan: (draft: Draft, clients: AccessClientInput[]) => void }) {
   const [satisfyAny, setSatisfyAny] = useState(initial.satisfyAny)
   const [text, setText] = useState(initial.text)
   const rules = parseRules(text)
   const refusal = !rules.ok && text.trim() !== "" ? rules.error : null
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     if (rules.ok) onPlan({ satisfyAny, text }, rules.clients)
   }
 
   return (
-    <form aria-label="Access list" className="flex flex-col gap-4" onSubmit={submit}>
+    <FormDialog
+      title="Add an access list"
+      description="The next step shows what the access list changes before anything is applied."
+      hidden={false}
+      filled={initial.text !== ""}
+      missing={rules.ok ? undefined : text.trim() === "" ? "Enter a rule" : rules.error}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
       <div className="flex items-center gap-2">
         <Checkbox id="accesslist-any" checked={satisfyAny} onCheckedChange={(c) => setSatisfyAny(c === true)} />
         <Label htmlFor="accesslist-any">Satisfy any rule</Label>
@@ -65,10 +72,7 @@ function AccessListForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: D
           {refusal ?? RULES_HELP}
         </p>
       </div>
-      <DialogFooter>
-        <Button type="submit" disabled={!rules.ok}>Plan</Button>
-      </DialogFooter>
-    </form>
+    </FormDialog>
   )
 }
 
@@ -143,26 +147,19 @@ export function AccessListsTab({ hostId }: { hostId: string }) {
       </div>
       {content}
       {open !== null && (
-        <Dialog open onOpenChange={(next) => (next ? undefined : setOpen(null))}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add an access list</DialogTitle>
-              <DialogDescription>The next step shows what the access list changes before anything is applied.</DialogDescription>
-            </DialogHeader>
-            <AccessListForm
-              initial={open}
-              onPlan={(draft, clients) => {
-                setOpen(null)
-                setPending({
-                  action: "npm.accesslist.add",
-                  title: `Add an access list with ${clients.length} ${clients.length === 1 ? "rule" : "rules"}`,
-                  input: { satisfyAny: draft.satisfyAny, clients },
-                  draft,
-                })
-              }}
-            />
-          </DialogContent>
-        </Dialog>
+        <AccessListForm
+          initial={open}
+          onCancel={() => setOpen(null)}
+          onPlan={(draft, clients) => {
+            setOpen(null)
+            setPending({
+              action: "npm.accesslist.add",
+              title: `Add an access list with ${clients.length} ${clients.length === 1 ? "rule" : "rules"}`,
+              input: { satisfyAny: draft.satisfyAny, clients },
+              draft,
+            })
+          }}
+        />
       )}
       <NpmChange
         hostId={hostId}

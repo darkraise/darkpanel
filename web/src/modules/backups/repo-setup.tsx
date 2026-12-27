@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
@@ -8,9 +8,9 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { toast } from "darkraise-ui/components/sonner"
+import { FormDialog } from "@/components/form-frame"
 import { changeError, changeInProgress, changeQueryKey, errorMessage } from "@/api/client"
 import type { Change, ChangeError, Plan } from "@/api/types"
-import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, type BackupDestination } from "@/lib/backup-destinations"
@@ -223,17 +223,16 @@ function PasswordForm({ title, description, action, hint, children, hostId, host
   const { "": unplaced, ...refused } = plan.refused
   // The dialog renders its content later than this, and its focus trap picks the
   // first field, whichever is in error.
-  const [form, setForm] = useState<HTMLFormElement | null>(null)
+  const [fields, setFields] = useState<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (given !== undefined && form !== null) focusFirstInvalid(form)
-  }, [given, form])
+    if (given !== undefined && fields !== null) focusFirstInvalid(fields)
+  }, [given, fields])
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit(form: HTMLFormElement) {
     const missing = typed.password === ""
     setProblem(missing ? { of: "password", text: "Paste the password from the recovery kit" } : undefined)
     const location = typed.location.trim()
-    plan.submit(event.currentTarget, missing ? null : { hostId, destination: destination.id, password: typed.password, ...(location !== "" && { location }) })
+    plan.submit(form, missing ? null : { hostId, destination: destination.id, password: typed.password, ...(location !== "" && { location }) })
   }
 
   const field = (of: keyof Typed, label: string, note: string | undefined, input: ComponentProps<typeof Input>) => {
@@ -273,33 +272,23 @@ function PasswordForm({ title, description, action, hint, children, hostId, host
 
   return (
     // The code dialog may stand on top, and one Escape would close both.
-    <Dialog open onOpenChange={(open) => (open || plan.busy ? undefined : onCancel())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <form ref={setForm} className="flex min-w-0 flex-col gap-4" noValidate onSubmit={submit}>
-          <DialogHeader className="pe-7">
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          {children}
-          {field("password", "Repository password", hint, { type: "password" })}
-          {field("location", "Location (optional)", `Only if the recovery kit names another one than ${destination.location}/${hostName}, as when the host was renamed since.`, { spellCheck: false, className: "font-mono text-xs" })}
-          <p className="text-xs text-muted-foreground">Using a pasted password asks for your authenticator code first.</p>
-          {unplaced !== undefined && (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription className="wrap-anywhere">{unplaced}</AlertDescription>
-            </Alert>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <BusyButton type="submit" busy={plan.busy}>
-              {action}
-            </BusyButton>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      title={title}
+      description={description}
+      hidden={false}
+      busy={plan.busy}
+      refused={unplaced}
+      submit={action}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      <div ref={setFields} className="flex min-w-0 flex-col gap-4">
+        {children}
+        {field("password", "Repository password", hint, { type: "password" })}
+        {field("location", "Location (optional)", `Only if the recovery kit names another one than ${destination.location}/${hostName}, as when the host was renamed since.`, { spellCheck: false, className: "font-mono text-xs" })}
+        <p className="text-xs text-muted-foreground">Using a pasted password asks for your authenticator code first.</p>
+      </div>
+    </FormDialog>
   )
 }
 

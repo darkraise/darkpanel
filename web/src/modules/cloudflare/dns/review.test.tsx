@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
 import { actionPath, dnsHosts, inputsOf, refusedWith, stubDns } from "@/test/dns-stubs"
-import { makeChange, renderWithProviders, type StubHandler, type StubResponse } from "@/test/utils"
+import { discardForm, makeChange, renderWithProviders, type StubHandler, type StubResponse } from "@/test/utils"
 import { npProxyHost } from "@/modules/npm/fixtures"
 import * as fx from "./fixtures"
 import { ZonePage } from "./zone-page"
@@ -43,7 +43,7 @@ async function add(user: User) {
   await user.type(screen.getByLabelText("IPv4 address"), "203.0.113.7")
   await press(user, "Review change")
 }
-const canApply = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(false))
+const canApply = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: /^(Apply|Delete)$/ }).disabled).toBe(false))
 
 // failedToast is what a toast says of the deletion that failed.
 const failedToast = () =>
@@ -86,7 +86,7 @@ test.each(Object.entries(SAID))("%s is said in one sentence by the page, a form,
   const remove = async () => {
     await pick(user, "Delete", "A record mail.example.com")
     await canApply()
-    await press(user, "Apply")
+    await press(user, "Delete")
   }
   const end = async (id: string) => {
     ended.add(id)
@@ -102,7 +102,7 @@ test.each(Object.entries(SAID))("%s is said in one sentence by the page, a form,
   await press(user, "Retry")
   await add(user)
   expect(await alert()).toBe(said)
-  await leave()
+  await discardForm(user)
   await pick(user, "Delete", "A record mail.example.com")
   expect(await alert()).toBe(said)
   await leave()
@@ -114,12 +114,12 @@ test.each(Object.entries(SAID))("%s is said in one sentence by the page, a form,
 
   at = ""
   await remove()
-  await screen.findByText("applying")
+  await screen.findByText("Applying")
   await end("c-1")
   expect(await alert()).toBe(said)
   await leave()
   await remove()
-  await screen.findByText("applying")
+  await screen.findByText("Applying")
   await leave()
   await end("c-2")
   expect((await failedToast()).textContent).toBe(said)
@@ -131,8 +131,8 @@ test("a toast leads to the page that a refusal ends with", async () => {
   const { user, client } = show({ [actionPath(DELETE, "apply")]: { status: 202, body: running }, "GET /api/v1/changes/c-1": () => ({ body: change }) })
   await pick(user, "Delete", "A record mail.example.com")
   await canApply()
-  await press(user, "Apply")
-  await screen.findByText("applying")
+  await press(user, "Delete")
+  await screen.findByText("Applying")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   change = { ...running, state: "failed", error: { code: "plan.state_changed", message: `the domain changed since the plan: ${fx.refused.inUse.message}` } }
@@ -147,7 +147,7 @@ test("a change whose answer was lost says so, and leads to its page", async () =
   await canApply()
   await press(user, "Apply")
   expect((await screen.findByRole("alert")).textContent).toBe("Cloudflare did not say whether it stored the change. Open the change to check.")
-  expect(screen.getByText("needs_repair")).toBeTruthy()
+  expect(screen.getByText("Needs repair")).toBeTruthy()
   expect(screen.getByRole("link", { name: "View change" }).getAttribute("href")).toBe("/changes/c-lost")
 })
 
@@ -169,6 +169,7 @@ test("the hosts that serve the name are named beside the plan, which does not wa
   await said()
   await user.keyboard("{Escape}")
   await press(user, "Cancel")
+  await press(user, "Discard changes")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
   await pick(user, "Delete")
@@ -176,6 +177,6 @@ test("the hosts that serve the name are named beside the plan, which does not wa
   await canApply()
   // An offline host is not asked.
   expect(calls.some((c) => c.path.includes("/hosts/h-web-3/"))).toBe(false)
-  await press(user, "Apply")
-  expect(await screen.findByText("completed")).toBeTruthy()
+  await press(user, "Delete")
+  expect(await screen.findByText("Completed")).toBeTruthy()
 })

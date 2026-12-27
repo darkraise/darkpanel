@@ -1,14 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { Switch } from "darkraise-ui/components/switch"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { GROUPS_QUERY_KEY, listGroups } from "@/api/client"
-import { Ticks } from "@/components/form-dialog"
+import { FormDialog, Segments, Ticks } from "@/components/form-dialog"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { ChannelKind, NotifyChannel, Severity } from "@/api/types"
 import { EVENT_GROUPS, KIND_LABELS } from "@/lib/notify"
@@ -127,14 +126,14 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
     return out
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit(form: HTMLFormElement) {
     const found: Errors = {}
-    if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
+    if (name.trim() === "") found.name = "Enter a name"
+    else if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
     const kindSettings = settings(found)
     setErrors(found)
     if (Object.keys(found).length > 0) {
-      focusFirstInvalid(event.currentTarget)
+      focusFirstInvalid(form)
       return
     }
     const kinds = EVENT_GROUPS.filter((g) => events.has(g.id)).flatMap((g) => g.kinds)
@@ -145,116 +144,111 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
   const label = KIND_LABELS[kind]
   const title = editing ? `Edit ${channel.name}` : `Add ${kind === "email" ? "an email" : `a ${label}`} channel`
   return (
-    <Dialog open={!hidden} onOpenChange={(next) => (next || hidden ? undefined : onCancel())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{editing ? `A ${label} channel.` : "Secrets are write-only: they are never shown again."}</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
-          <Field id="ch-name" label="Name" error={errors.name}>
-            <Input {...note("ch-name", errors, "name", false)} value={name} autoComplete="off" autoFocus maxLength={48} onChange={(e) => setName(e.target.value)} />
+    <FormDialog
+      title={title}
+      description={editing ? `A ${label} channel.` : "Secrets are write-only: they are never shown again."}
+      hidden={hidden}
+      other={
+        onBack && (
+          <Button type="button" variant="outline" onClick={onBack}>
+            Back
+          </Button>
+        )
+      }
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      <Field id="ch-name" label="Name" error={errors.name}>
+        <Input {...note("ch-name", errors, "name", false)} value={name} autoComplete="off" autoFocus maxLength={48} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      {kind === "ntfy" && (
+        <>
+          <Field id="ch-server" label="Server URL" hint="https://ntfy.sh when empty." error={errors.server}>
+            <Input {...note("ch-server", errors, "server", true)} value={v("server")} autoComplete="off" placeholder="https://ntfy.sh" onChange={set("server")} />
           </Field>
-          {kind === "ntfy" && (
-            <>
-              <Field id="ch-server" label="Server URL" hint="https://ntfy.sh when empty." error={errors.server}>
-                <Input {...note("ch-server", errors, "server", true)} value={v("server")} autoComplete="off" placeholder="https://ntfy.sh" onChange={set("server")} />
-              </Field>
-              <Field id="ch-topic" label="Topic" hint={secretHint(true)} error={errors.topic}>
-                <Input {...note("ch-topic", errors, "topic", editing)} type="password" autoComplete="new-password" value={v("topic")} onChange={set("topic")} />
-              </Field>
-              <Field id="ch-token" label="Access token (optional)" hint={secretHint(channel?.ntfy?.tokenSet === true)}>
-                <Input {...note("ch-token", errors, "token", editing && channel.ntfy?.tokenSet === true)} type="password" autoComplete="new-password" value={v("token")} onChange={set("token")} />
-              </Field>
-            </>
-          )}
-          {kind === "telegram" && (
-            <>
-              <Field id="ch-bot" label="Bot token" hint={secretHint(true)} error={errors.botToken}>
-                <Input {...note("ch-bot", errors, "botToken", editing)} type="password" autoComplete="new-password" value={v("botToken")} onChange={set("botToken")} />
-              </Field>
-              <Field id="ch-chat" label="Chat ID" error={errors.chatId}>
-                <Input {...note("ch-chat", errors, "chatId", false)} value={v("chatId")} autoComplete="off" placeholder="-1001234567890" onChange={set("chatId")} />
-              </Field>
-            </>
-          )}
-          {kind === "discord" && (
-            <Field id="ch-discord" label="Webhook URL" hint={secretHint(true)} error={errors.webhookUrl}>
-              <Input {...note("ch-discord", errors, "webhookUrl", editing)} type="password" autoComplete="new-password" value={v("webhookUrl")} onChange={set("webhookUrl")} />
-            </Field>
-          )}
-          {kind === "email" && (
-            <>
-              <Field id="ch-host" label="SMTP host" error={errors.host}>
-                <Input {...note("ch-host", errors, "host", false)} value={v("host")} autoComplete="off" placeholder="smtp.example.com" onChange={set("host")} />
-              </Field>
-              <Field id="ch-port" label="Port" error={errors.port}>
-                <Input {...note("ch-port", errors, "port", false)} value={v("port")} inputMode="numeric" autoComplete="off" onChange={set("port")} />
-              </Field>
-              <div className="flex flex-col gap-1.5">
-                <span id="ch-security" className="text-sm font-medium">
-                  Security
-                </span>
-                <SegmentGroup value={v("security")} onValueChange={(s) => setF((cur) => ({ ...cur, security: s }))} aria-labelledby="ch-security" variant="outline">
-                  <SegmentGroupIndicator />
-                  <SegmentGroupItem value="starttls">STARTTLS</SegmentGroupItem>
-                  <SegmentGroupItem value="tls">TLS</SegmentGroupItem>
-                  <SegmentGroupItem value="none">None</SegmentGroupItem>
-                </SegmentGroup>
-              </div>
-              <Field id="ch-user" label="Username (optional)">
-                <Input id="ch-user" value={v("username")} autoComplete="off" onChange={set("username")} />
-              </Field>
-              <Field id="ch-password" label="Password (optional)" hint={secretHint(channel?.email?.passwordSet === true)}>
-                <Input {...note("ch-password", errors, "password", editing && channel.email?.passwordSet === true)} type="password" autoComplete="new-password" value={v("password")} onChange={set("password")} />
-              </Field>
-              <Field id="ch-from" label="From" error={errors.from}>
-                <Input {...note("ch-from", errors, "from", false)} type="email" value={v("from")} autoComplete="off" placeholder="darkpanel@example.com" onChange={set("from")} />
-              </Field>
-              <Field id="ch-to" label="Recipients" hint="1 to 10 addresses, one per line or separated by commas." error={errors.recipients}>
-                <Textarea {...note("ch-to", errors, "recipients", true)} rows={3} value={v("recipients")} onChange={set("recipients")} />
-              </Field>
-            </>
-          )}
-          {kind === "webhook" && (
-            <>
-              <Field id="ch-url" label="URL" hint={secretHint(true)} error={errors.url}>
-                <Input {...note("ch-url", errors, "url", editing)} type="password" autoComplete="new-password" value={v("url")} onChange={set("url")} />
-              </Field>
-              <Field id="ch-secret" label="Signing secret (optional)" hint={secretHint(channel?.webhook?.secretSet === true)}>
-                <Input {...note("ch-secret", errors, "secret", editing && channel.webhook?.secretSet === true)} type="password" autoComplete="new-password" value={v("secret")} onChange={set("secret")} />
-              </Field>
-            </>
-          )}
+          <Field id="ch-topic" label="Topic" hint={secretHint(true)} error={errors.topic}>
+            <Input {...note("ch-topic", errors, "topic", editing)} type="password" autoComplete="new-password" value={v("topic")} onChange={set("topic")} />
+          </Field>
+          <Field id="ch-token" label="Access token (optional)" hint={secretHint(channel?.ntfy?.tokenSet === true)}>
+            <Input {...note("ch-token", errors, "token", editing && channel.ntfy?.tokenSet === true)} type="password" autoComplete="new-password" value={v("token")} onChange={set("token")} />
+          </Field>
+        </>
+      )}
+      {kind === "telegram" && (
+        <>
+          <Field id="ch-bot" label="Bot token" hint={secretHint(true)} error={errors.botToken}>
+            <Input {...note("ch-bot", errors, "botToken", editing)} type="password" autoComplete="new-password" value={v("botToken")} onChange={set("botToken")} />
+          </Field>
+          <Field id="ch-chat" label="Chat ID" error={errors.chatId}>
+            <Input {...note("ch-chat", errors, "chatId", false)} value={v("chatId")} autoComplete="off" placeholder="-1001234567890" onChange={set("chatId")} />
+          </Field>
+        </>
+      )}
+      {kind === "discord" && (
+        <Field id="ch-discord" label="Webhook URL" hint={secretHint(true)} error={errors.webhookUrl}>
+          <Input {...note("ch-discord", errors, "webhookUrl", editing)} type="password" autoComplete="new-password" value={v("webhookUrl")} onChange={set("webhookUrl")} />
+        </Field>
+      )}
+      {kind === "email" && (
+        <>
+          <Field id="ch-host" label="SMTP host" error={errors.host}>
+            <Input {...note("ch-host", errors, "host", false)} value={v("host")} autoComplete="off" placeholder="smtp.example.com" onChange={set("host")} />
+          </Field>
+          <Field id="ch-port" label="Port" error={errors.port}>
+            <Input {...note("ch-port", errors, "port", false)} value={v("port")} inputMode="numeric" autoComplete="off" onChange={set("port")} />
+          </Field>
           <div className="flex flex-col gap-1.5">
-            <span id="ch-severity" className="text-sm font-medium">
-              Lowest severity
+            <span id="ch-security" className="text-sm font-medium">
+              Security
             </span>
-            <SegmentGroup value={severity} onValueChange={(s) => setSeverity(s as Severity)} aria-labelledby="ch-severity" variant="outline">
+            <SegmentGroup value={v("security")} onValueChange={(s) => setF((cur) => ({ ...cur, security: s }))} aria-labelledby="ch-security" variant="outline">
               <SegmentGroupIndicator />
-              <SegmentGroupItem value="info">Info</SegmentGroupItem>
-              <SegmentGroupItem value="warning">Warning</SegmentGroupItem>
-              <SegmentGroupItem value="critical">Critical</SegmentGroupItem>
+              <SegmentGroupItem value="starttls">STARTTLS</SegmentGroupItem>
+              <SegmentGroupItem value="tls">TLS</SegmentGroupItem>
+              <SegmentGroupItem value="none">None</SegmentGroupItem>
             </SegmentGroup>
           </div>
-          <Ticks legend="Events" hint="None ticked: every event." items={EVENT_GROUPS} value={events} onChange={setEvents} />
-          {groups.data !== undefined && groups.data.groups.length > 0 && (
-            <Ticks legend="Host groups" hint="None ticked: every host." items={groups.data.groups.map((g) => ({ id: g.id, label: g.name }))} scroll value={hostGroups} onChange={setHostGroups} />
-          )}
-          {editing && (
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="ch-enabled">Receives events</Label>
-              <Switch id="ch-enabled" checked={enabled} onCheckedChange={setEnabled} />
-            </div>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onBack ?? onCancel}>
-              {onBack !== undefined ? "Back" : "Cancel"}
-            </Button>
-            <Button type="submit">{editing ? "Review change" : "Review channel"}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          <Field id="ch-user" label="Username (optional)">
+            <Input id="ch-user" value={v("username")} autoComplete="off" onChange={set("username")} />
+          </Field>
+          <Field id="ch-password" label="Password (optional)" hint={secretHint(channel?.email?.passwordSet === true)}>
+            <Input {...note("ch-password", errors, "password", editing && channel.email?.passwordSet === true)} type="password" autoComplete="new-password" value={v("password")} onChange={set("password")} />
+          </Field>
+          <Field id="ch-from" label="From" error={errors.from}>
+            <Input {...note("ch-from", errors, "from", false)} type="email" value={v("from")} autoComplete="off" placeholder="darkpanel@example.com" onChange={set("from")} />
+          </Field>
+          <Field id="ch-to" label="Recipients" hint="1 to 10 addresses, one per line or separated by commas." error={errors.recipients}>
+            <Textarea {...note("ch-to", errors, "recipients", true)} rows={3} value={v("recipients")} onChange={set("recipients")} />
+          </Field>
+        </>
+      )}
+      {kind === "webhook" && (
+        <>
+          <Field id="ch-url" label="URL" hint={secretHint(true)} error={errors.url}>
+            <Input {...note("ch-url", errors, "url", editing)} type="password" autoComplete="new-password" value={v("url")} onChange={set("url")} />
+          </Field>
+          <Field id="ch-secret" label="Signing secret (optional)" hint={secretHint(channel?.webhook?.secretSet === true)}>
+            <Input {...note("ch-secret", errors, "secret", editing && channel.webhook?.secretSet === true)} type="password" autoComplete="new-password" value={v("secret")} onChange={set("secret")} />
+          </Field>
+        </>
+      )}
+      <Segments
+        id="ch-severity"
+        label="Lowest severity"
+        value={severity}
+        options={[["info", "Info"], ["warning", "Warning"], ["critical", "Critical"]]}
+        onChange={(s) => setSeverity(s as Severity)}
+      />
+      <Ticks legend="Events" hint="None ticked: every event." items={EVENT_GROUPS} value={events} onChange={setEvents} />
+      {groups.data !== undefined && groups.data.groups.length > 0 && (
+        <Ticks legend="Host groups" hint="None ticked: every host." items={groups.data.groups.map((g) => ({ id: g.id, label: g.name }))} scroll value={hostGroups} onChange={setHostGroups} />
+      )}
+      {editing && (
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="ch-enabled">Receives events</Label>
+          <Switch id="ch-enabled" checked={enabled} onCheckedChange={setEnabled} />
+        </div>
+      )}
+    </FormDialog>
   )
 }

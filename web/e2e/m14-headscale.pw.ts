@@ -100,15 +100,17 @@ async function noDialog(page: Page) {
   await expect(page.locator("[role=dialog], [role=alertdialog]")).toHaveCount(0)
 }
 
+const VERB = /^(Apply|Delete|Remove|Revoke)$/
+
 // apply applies the change that title names and closes it once it is done. phrase is what
 // it asks for first.
 async function apply(page: Page, title: string, done: string, phrase?: string) {
   const review = dialog(page, title)
   if (phrase !== undefined) {
-    await expect(button(review, "Apply")).toBeDisabled()
+    await expect(button(review, VERB)).toBeDisabled()
     await review.getByLabel(`Type ${phrase} to confirm`).fill(phrase)
   }
-  await button(review, "Apply").click()
+  await button(review, VERB).click()
   await expect(toast(page, done)).toBeVisible()
   await closeOf(review).click()
   await noDialog(page)
@@ -489,9 +491,9 @@ inEveryView("a server is removed in two steps, and its data after it", async (pa
   await expect(box(form, "Also delete the data")).not.toBeChecked()
   await button(form, "Review change").click()
   const last = dialog(page, title)
-  await expect(button(last, "Apply")).toBeDisabled()
+  await expect(button(last, "Remove")).toBeDisabled()
   await last.getByLabel(`Type ${NAME} to confirm`).fill(NAME)
-  await button(last, "Apply").click()
+  await button(last, "Remove").click()
   await expect(toast(page, "Headscale was removed from web-1")).toBeVisible()
   await expect(heading(page, "Headscale")).toBeVisible()
 
@@ -663,7 +665,7 @@ test("a key is created and a device deleted by keyboard", async ({ page }) => {
   const review = dialog(page, "Delete old-laptop")
   await tabTo(page, review.getByLabel("Type old-laptop to confirm"))
   await page.keyboard.type("old-laptop")
-  await press(page, button(review, "Apply"))
+  await press(page, button(review, "Delete"))
   await expect(toast(page, "old-laptop is deleted")).toBeVisible()
   await expect(closeOf(review)).toBeFocused()
   await page.keyboard.press("Enter")

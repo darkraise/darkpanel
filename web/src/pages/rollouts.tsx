@@ -1,16 +1,16 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react"
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Progress } from "darkraise-ui/components/progress"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, ROLLOUTS_QUERY_KEY, changeError, changeInProgress, listHosts, listRollouts } from "@/api/client"
 import type { Rollout } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -107,11 +107,6 @@ function CancelRollout({ rollout, active, fallback }: { rollout: Rollout; active
     setForce(false)
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPhase("plan")
-  }
-
   return (
     <>
       {active && (
@@ -119,26 +114,24 @@ function CancelRollout({ rollout, active, fallback }: { rollout: Rollout; active
           Cancel rollout
         </Button>
       )}
-      <Dialog open={phase === "form"} onOpenChange={(next) => (next ? undefined : reset())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Cancel the rollout of ${rollout.version}`}</DialogTitle>
-            <DialogDescription>Hosts not yet updated are skipped. A host that is updating finishes first unless you cancel without waiting.</DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" onSubmit={submit}>
-            <div className="flex items-center gap-2">
-              <Checkbox id={`cancel-force-${rollout.id}`} checked={force} onCheckedChange={(c) => setForce(c === true)} />
-              <Label htmlFor={`cancel-force-${rollout.id}`}>Cancel without waiting for the host that is updating</Label>
-            </div>
-            <DialogFooter>
-              <Button type="submit">Continue</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {(phase === "form" || phase === "plan") && (
+        <FormDialog
+          title={`Cancel the rollout of ${rollout.version}`}
+          description="Hosts not yet updated are skipped. A host that is updating finishes first."
+          hidden={phase !== "form"}
+          onCancel={reset}
+          onSubmit={() => setPhase("plan")}
+        >
+          <div className="flex items-center gap-2">
+            <Checkbox id={`cancel-force-${rollout.id}`} checked={force} onCheckedChange={(c) => setForce(c === true)} />
+            <Label htmlFor={`cancel-force-${rollout.id}`}>Cancel without waiting for the host that is updating</Label>
+          </div>
+        </FormDialog>
+      )}
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : reset())}
+        onBack={() => setPhase("form")}
         title={`Cancel the rollout of ${rollout.version}`}
         target={{ name: "core.update.rollout-cancel", version: 1 }}
         input={{ rolloutId: rollout.id, force }}

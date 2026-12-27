@@ -56,9 +56,9 @@ afterEach(() => {
 
 test("names the host once the page has read the hosts, and asks for none itself", async () => {
   const { client, calls } = cdxRender({ [PLAN]: { body: cdxPlan() } })
-  expect(await screen.findByText("cdx.rule.set/v1 on host h1")).toBeTruthy()
+  expect(await screen.findByText("On host h1")).toBeTruthy()
   act(() => client.setQueryData(["hosts"], { hosts: [makeHost()] }))
-  expect(await screen.findByText("cdx.rule.set/v1 on host web-1")).toBeTruthy()
+  expect(await screen.findByText("On host web-1")).toBeTruthy()
   expect(calls.some((c) => c.path.includes("core.host.list"))).toBe(false)
 })
 
@@ -68,7 +68,7 @@ test("plans on open, shows the diff and applies the plan", async () => {
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("+ allow 443/tcp  default deny")
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { port: 443 } })
   await userEvent.setup().click(within(dialog).getByRole("button", { name: "Apply" }))
-  expect((await within(dialog).findByText("completed")).textContent).toBe("completed")
+  expect((await within(dialog).findByText("Completed")).textContent).toBe("Completed")
   expect(calls.find((c) => c.path.endsWith("/apply"))?.body).toEqual({ planId: "p1" })
   expect(onApplied).toHaveBeenCalledWith(cdxChange())
   expect(within(dialog).getByRole("link", { name: "View change" }).getAttribute("href")).toBe("/changes/c1")
@@ -84,8 +84,46 @@ test("the way back to a form stands beside Apply until the change is applied", a
   expect(onBack).toHaveBeenCalledOnce()
   expect(onOpenChange).not.toHaveBeenCalled()
   await user.click(within(dialog).getByRole("button", { name: "Apply" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   expect(within(dialog).queryByRole("button", { name: "Back" })).toBeNull()
+})
+
+test("without a form behind it the review can be called off", async () => {
+  const { onOpenChange } = cdxRender({ [PLAN]: { body: cdxPlan() } })
+  await screen.findByLabelText("Planned changes")
+  await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }))
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+test.each<[string, Partial<ChangeDialogProps["target"]>, string, string | null]>([
+  ["jobs.job.delete", {}, "Delete", "destructive"],
+  ["core.user.forget-tailnet-device", {}, "Forget", "destructive"],
+  ["fail2ban.ban.remove", {}, "Unban", "default"],
+  ["jobs.job.create", {}, "Apply", "default"],
+  ["system.docker.install", { applyLabel: "Install" }, "Install", "default"],
+  ["databases.instance.remove", { applyLabel: "Remove instance", destructive: false }, "Remove instance", "default"],
+])("the button of %s, given %j, says %s", async (name, over, label, variant) => {
+  cdxRender({}, { target: { name, version: 1, ...over }, plan: cdxPlan({ action: name }) })
+  expect((await screen.findByRole("button", { name: label })).getAttribute("data-variant")).toBe(variant)
+})
+
+test("the warnings of a plan stand first, and each is named one", async () => {
+  cdxRender({}, { plan: cdxPlan({ diff: [{ op: "+", text: "back up volume db" }, { op: "!", text: "a copy may not start" }, { op: "-", text: "the old plan" }] }) })
+  const plan = await screen.findByLabelText("Planned changes")
+  expect(within(plan).getAllByRole("img").map((i) => i.getAttribute("aria-label"))).toEqual(["Warning", "Add", "Remove"])
+  expect(plan.textContent).toBe("! a copy may not start+ back up volume db- the old plan")
+})
+
+test("a change that runs says so, unless it waits for somebody's word", async () => {
+  const waiting = cdxChange({ state: "pending", revertDeadline: new Date(Date.now() + 60_000).toISOString() })
+  let now = cdxChange({ state: "applying" })
+  const { client } = cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: { status: 202, body: now }, "GET /api/v1/changes/c1": () => ({ body: now }) })
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Apply" }))
+  expect(await screen.findByText("Working. You can close this.")).toBeTruthy()
+  now = waiting
+  await act(() => client.invalidateQueries({ queryKey: ["change", "c1"] }))
+  await screen.findByRole("button", { name: "Confirm" })
+  expect(screen.queryByText("Working. You can close this.")).toBeNull()
 })
 
 test("a failed overridable guard can be overridden, which plans again with overrides", async () => {
@@ -100,10 +138,10 @@ test("a failed overridable guard can be overridden, which plans again with overr
   })
   const dialog = await screen.findByRole("dialog")
   const user = userEvent.setup()
-  expect((await within(dialog).findByText("failed")).textContent).toBe("failed")
+  expect((await within(dialog).findByText("Failed")).textContent).toBe("Failed")
   expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(true)
   await user.click(within(dialog).getByRole("checkbox", { name: "Override ssh-session" }))
-  expect((await within(dialog).findByText("overridden")).textContent).toBe("overridden")
+  expect((await within(dialog).findByText("Overridden")).textContent).toBe("Overridden")
   expect(plans).toEqual([{ input: { port: 443 } }, { input: { port: 443, overrides: ["ssh-session"] } }])
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
 })
@@ -195,7 +233,7 @@ test("a pending change counts down to its revert and can be confirmed", async ()
   })
   expect(within(dialog).getByRole("timer").textContent).toBe("Reverts automatically in 55 s unless confirmed.")
   await user.click(within(dialog).getByRole("button", { name: "Confirm" }))
-  expect((await within(dialog).findByText("confirmed")).textContent).toBe("confirmed")
+  expect((await within(dialog).findByText("Confirmed")).textContent).toBe("Confirmed")
   expect(within(dialog).queryByRole("timer")).toBeNull()
 })
 
@@ -211,7 +249,7 @@ test("a pending change can be reverted", async () => {
   const dialog = await screen.findByRole("dialog")
   await user.click(await within(dialog).findByRole("button", { name: "Apply" }))
   await user.click(await within(dialog).findByRole("button", { name: "Revert" }))
-  expect((await within(dialog).findByText("reverted")).textContent).toBe("reverted")
+  expect((await within(dialog).findByText("Reverted")).textContent).toBe("Reverted")
   expect(within(dialog).queryByRole("alert")).toBeNull()
 })
 
@@ -227,7 +265,7 @@ test("the confirm answer is shown even when the change cannot be read again", as
   const dialog = await screen.findByRole("dialog")
   await user.click(await within(dialog).findByRole("button", { name: "Apply" }))
   await user.click(await within(dialog).findByRole("button", { name: "Confirm" }))
-  expect((await within(dialog).findByText("confirmed")).textContent).toBe("confirmed")
+  expect((await within(dialog).findByText("Confirmed")).textContent).toBe("Confirmed")
   expect(within(dialog).queryByRole("button", { name: "Revert" })).toBeNull()
   expect(within(dialog).queryByRole("timer")).toBeNull()
 })
@@ -239,7 +277,7 @@ test("a secret output reaches onApplied but not the query cache", async () => {
   const { onApplied, client } = cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: { body: created }, "GET /api/v1/changes/c1": { status: 503, body: problem } })
   const dialog = await screen.findByRole("dialog")
   await userEvent.setup().click(await within(dialog).findByRole("button", { name: "Apply" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   expect(onApplied).toHaveBeenCalledWith(created)
   expect(JSON.stringify(client.getQueryCache().getAll().map((q) => q.state.data))).not.toContain("dpe_secret")
 })
@@ -259,11 +297,11 @@ test("an asynchronous composite apply answers 202 and shows its steps", async ()
   const user = userEvent.setup()
   const dialog = await screen.findByRole("dialog")
   await user.click(await within(dialog).findByRole("button", { name: "Apply" }))
-  expect((await within(dialog).findByText("applying")).textContent).toBe("applying")
+  expect((await within(dialog).findByText("Applying")).textContent).toBe("Applying")
   const list = await within(dialog).findByRole("list", { name: "Steps" })
   expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "network (cdx.net.create/v1)applied",
-    "ports (cdx.ports.open/v1)pending",
+    "network (cdx.net.create/v1)Applied",
+    "ports (cdx.ports.open/v1)Pending",
   ])
 })
 
@@ -455,7 +493,7 @@ test("a guard that fails in a form's plan can be overridden: the dialog plans ag
   expect(screen.getByLabelText("Planned changes").textContent).toBe("+ planned by the form")
   expect([document.activeElement === cdxOverride(), cdxOverride().getAttribute("aria-checked"), cdxApplyButton().disabled]).toEqual([true, "true", true])
   await act(async () => answer())
-  expect(await screen.findByText("overridden")).toBeTruthy()
+  expect(await screen.findByText("Overridden")).toBeTruthy()
   expect(screen.getByLabelText("Planned changes").textContent).toBe("+ allow 443/tcp  default deny")
   await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
 
@@ -522,13 +560,13 @@ function cdxTwoGuards() {
   return { toggle, answer, shown }
 }
 
-const CDX_TWO_TICKED = ["+ planned by the form", "failedone false", "failedtwo true"]
+const CDX_TWO_TICKED = ["+ planned by the form", "Failedone false", "Failedtwo true"]
 
 test("the form's plan stays on the screen while another guard is overridden in place of the first", async () => {
   const { toggle, answer, shown } = cdxTwoGuards()
   await toggle("one")
   await answer("one")
-  await waitFor(() => expect(shown()).toEqual(["+ allow 443/tcp  default deny", "overriddenone true", "failedtwo false"]))
+  await waitFor(() => expect(shown()).toEqual(["+ allow 443/tcp  default deny", "Overriddenone true", "Failedtwo false"]))
   await toggle("one")
   await toggle("two")
   expect(shown()).toEqual(CDX_TWO_TICKED)
@@ -644,7 +682,7 @@ test("a composite awaiting confirmation counts down to its last step's deadline 
   })
   expect(within(dialog).getByRole("timer").textContent).toBe("Reverts automatically in 55 s unless confirmed.")
   await user.click(within(dialog).getByRole("button", { name: "Confirm" }))
-  expect((await within(dialog).findByText("completed")).textContent).toBe("completed")
+  expect((await within(dialog).findByText("Completed")).textContent).toBe("Completed")
   expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/changes/c1/confirm")).toBe(true)
   expect(within(dialog).queryByRole("timer")).toBeNull()
   expect(within(dialog).queryByRole("button", { name: "Confirm" })).toBeNull()
@@ -674,7 +712,7 @@ test("a failed composite shows the words of the step that failed, and the list o
   const child = cdxChange({ id: "k2", state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } })
   await cdxFailedComposite({}, [cdxNetwork, cdxPorts], { [CDX_CHILD]: { body: child } })
   expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
-  expect(screen.getAllByText(CDX_SENTENCE).map((e) => e.closest("li")?.textContent)).toEqual([`ports (cdx.ports.open/v1)undone${CDX_SENTENCE}`])
+  expect(screen.getAllByText(CDX_SENTENCE).map((e) => e.closest("li")?.textContent)).toEqual([`ports (cdx.ports.open/v1)Undone${CDX_SENTENCE}`])
   expect(stepStates()).toEqual(["ok", "ok", "error"])
 })
 
@@ -734,7 +772,7 @@ test("a composite awaiting confirmation can be reverted", async () => {
   const dialog = await screen.findByRole("dialog")
   await user.click(await within(dialog).findByRole("button", { name: "Apply" }))
   await user.click(await within(dialog).findByRole("button", { name: "Revert" }))
-  expect((await within(dialog).findByText("undoing")).textContent).toBe("undoing")
+  expect((await within(dialog).findByText("Undoing")).textContent).toBe("Undoing")
   expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/changes/c1/revert")).toBe(true)
   expect(within(dialog).queryByRole("button", { name: "Revert" })).toBeNull()
   expect(within(dialog).queryByRole("button", { name: "Confirm" })).toBeNull()
@@ -817,7 +855,7 @@ test("UI-8: the stepper moves from plan to confirm to done, and marks a refused 
   await screen.findByLabelText("Planned changes")
   expect(stepStates()).toEqual(["ok", "info", "off"])
   await userEvent.setup().click(screen.getByRole("button", { name: "Apply" }))
-  await screen.findByText("completed")
+  await screen.findByText("Completed")
   expect(stepStates()).toEqual(["ok", "ok", "ok"])
 })
 

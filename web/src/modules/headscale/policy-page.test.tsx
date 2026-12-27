@@ -81,7 +81,7 @@ test("what was typed for a server goes with it", async () => {
   await press("Actions for hs.example.com")
   await press("Remove", "menuitem")
   await press("Review change")
-  await press("Apply")
+  await press("Remove")
   await screen.findByRole("heading", { level: 1, name: "Headscale" })
   expect(leaving()).toBe(false)
 })

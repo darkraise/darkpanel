@@ -6,7 +6,7 @@ import type { Host, Session } from "@/api/types"
 import { MONITORS_QUERY_KEY } from "@/api/client"
 import { formatClock } from "@/lib/format"
 import { focusedName } from "@/test/a11y"
-import { adminSession, makePlan, memberSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
+import { adminSession, discardForm, type FetchCall, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import * as fx from "./fixtures"
 import MonitorsRoutes from "./routes"
 import type { MonitorList } from "./types"
@@ -218,7 +218,7 @@ describe("the filters", () => {
     // Leaving the review leads back to the form, and leaving that to the button.
     await user.keyboard("{Escape}")
     await waitFor(() => expect(focusedName()).toBe("Review change"))
-    await user.keyboard("{Escape}")
+    await discardForm(user)
     await waitFor(() => expect([screen.queryByRole("dialog"), document.activeElement === pause]).toEqual([null, true]))
   })
 })

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import { formatTime } from "@/lib/format"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { expectMissing, type FetchCall, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { dkVolume } from "./fixtures"
 import type { DockerVolume } from "./types"
 import { VolumesTab } from "./volumes-tab"
@@ -94,11 +94,10 @@ test("the create form needs a name and plans docker.volume.create with only the 
   const calls = vtRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Create volume" }))
-  const form = await screen.findByRole("form", { name: "Volume" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await screen.findByRole("dialog", { name: "Create a volume" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await expectMissing(user, form, "Enter a name")
   await user.type(within(form).getByLabelText("Name"), " cache ")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.click(plan)
   const dialog = await screen.findByRole("dialog", { name: "Create volume cache" })
   await within(dialog).findByLabelText("Planned changes")
@@ -109,10 +108,10 @@ test("a driver typed in the create form reaches the input", async () => {
   const calls = vtRender()
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Create volume" }))
-  const form = await screen.findByRole("form", { name: "Volume" })
+  const form = await screen.findByRole("dialog", { name: "Create a volume" })
   await user.type(within(form).getByLabelText("Name"), "nfs-share")
   await user.type(within(form).getByLabelText("Driver"), "local-persist")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Create volume nfs-share" })).findByLabelText("Planned changes")
   expect(vtPlanned(calls).map((c) => c.body)).toEqual([{ input: { name: "nfs-share", driver: "local-persist" } }])
 })

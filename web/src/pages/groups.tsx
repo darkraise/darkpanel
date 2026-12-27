@@ -1,17 +1,17 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Boxes, MoreHorizontal, Search } from "lucide-react"
 import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { FormDialog } from "@/components/form-frame"
 import { GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups, listHosts } from "@/api/client"
 import type { HostGroup } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -30,45 +30,18 @@ type Dialogue =
   | FormDialogue
   | { kind: "change"; title: string; name: string; input: Record<string, unknown>; form?: FormDialogue }
 
-function FormDialog({ title, description, hidden, submit, onCancel, onSubmit, children }: { title: string; description: ReactNode; hidden: boolean; submit: string; onCancel: () => void; onSubmit: () => void; children: ReactNode }) {
-  function handle(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onSubmit()
-  }
-  return (
-    <Dialog open={!hidden} onOpenChange={(next) => (next || hidden ? undefined : onCancel())}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" noValidate onSubmit={handle}>
-          {children}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button type="submit">{submit}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function NameForm({ title, initial, submit, hidden, onCancel, onPlan }: { title: string; initial: string; submit: string; hidden: boolean; onCancel: () => void; onPlan: (name: string) => void }) {
+function NameForm({ title, initial, hidden, onCancel, onPlan }: { title: string; initial: string; hidden: boolean; onCancel: () => void; onPlan: (name: string) => void }) {
   const [name, setName] = useState(initial)
   const [problem, setProblem] = useState<string | null>(null)
   return (
     <FormDialog
       title={title}
       description="Grants and notification routes name a group, so its hosts share them."
-      submit={submit}
       hidden={hidden}
       onCancel={onCancel}
       onSubmit={() => {
         if (!GROUP_NAME.test(name.trim())) {
-          setProblem("A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit.")
+          setProblem(name.trim() === "" ? "Enter a name" : "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit.")
           return
         }
         onPlan(name.trim())
@@ -164,7 +137,6 @@ function MembersForm({ group, hidden, onCancel, onPlan }: { group: HostGroup; hi
     <FormDialog
       title={`Members of ${group.name}`}
       description={hosts.data === undefined ? "Pick the hosts this group holds." : `${chosen.size} of ${all.length} hosts are members.`}
-      submit="Review members"
       hidden={hidden}
       onCancel={onCancel}
       onSubmit={() => {
@@ -283,7 +255,6 @@ export function GroupsPage() {
         <NameForm
           title="Create group"
           initial=""
-          submit="Review group"
           hidden={hidden}
           onCancel={close}
           onPlan={(name) => setDialogue({ kind: "change", title: `Create the group ${name}`, name: "core.group.create", input: { name }, form })}
@@ -293,7 +264,6 @@ export function GroupsPage() {
         <NameForm
           title={`Rename ${form.group.name}`}
           initial={form.group.name}
-          submit="Review change"
           hidden={hidden}
           onCancel={close}
           onPlan={(name) => setDialogue({ kind: "change", title: `Rename ${form.group.name}`, name: "core.group.rename", input: { id: form.group.id, name }, form })}

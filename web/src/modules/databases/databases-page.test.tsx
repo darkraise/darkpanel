@@ -138,7 +138,7 @@ async function openSheet(user: User, name: string) {
 }
 
 async function applyIt(user: User) {
-  await press(user, "Apply")
+  await press(user, /^(Apply|Delete|Drop|Remove)$/)
 }
 
 async function fillCreate(user: User, over: Partial<Record<"name" | "database" | "owner" | "port" | "memory", string>> = {}) {
@@ -672,7 +672,7 @@ describe("the instance sheet", () => {
     await openSheet(user, "shop-db")
     await press(user, button)
     const field = await screen.findByLabelText(`Type ${phrase} to confirm`)
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole("button", { name: "Drop" }) as HTMLButtonElement).disabled).toBe(true)
     await user.type(field, phrase)
     await applyIt(user)
     await waitFor(() => expect(document.querySelector(".dr-toast-title")?.textContent).toBe(`${phrase} dropped`))

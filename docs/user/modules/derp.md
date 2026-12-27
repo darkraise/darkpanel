@@ -62,7 +62,7 @@ only when a Darkpanel release changes the derper version.
 The DERP page is at `/derp`. Its **Deploy a DERP server** button opens a dialog
 with the host, the certificate mode (**Let's Encrypt** or **IP certificate**),
 the DNS name or public IP address, and the **Verify clients** checkbox. The
-dialog warns when you clear the checkbox, and **Review** shows the plan.
+dialog warns when you clear the checkbox, and **Review change** shows the plan.
 
 The servers table has these columns:
 

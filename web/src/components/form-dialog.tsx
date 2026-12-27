@@ -9,6 +9,7 @@ import { isBlank } from "@/lib/blank"
 import { severalLines } from "@/lib/form"
 
 export { FormDialog, type FormDialogProps } from "./form-frame"
+export { Segments } from "./segments"
 
 export interface TextFieldProps {
   id: string

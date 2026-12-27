@@ -178,7 +178,7 @@ describe("a new plan", () => {
   }, 20_000)
 
   test("a schedule systemd cannot read shows its error and cannot be reviewed", async () => {
-    render({
+    const planned = render({
       [CHECK]: (c) => ((c.body as { input: { schedule: string } }).input.schedule === "*-*-* 25:30" ? problem(400, "request.invalid_input", "systemd cannot read this schedule: hour 25 is out of range") : ok(scheduleNext)),
     })
     const user = userEvent.setup()
@@ -186,15 +186,14 @@ describe("a new plan", () => {
     await nextRuns()
     const field = screen.getByLabelText("Schedule")
     await user.clear(field)
-    expect(screen.getByRole("button", { name: "Review change" }).hasAttribute("disabled")).toBe(false)
     await user.type(field, "*-*-* 25:30")
     expect(await screen.findByText("systemd cannot read this schedule: hour 25 is out of range")).toBeTruthy()
     expect(field.getAttribute("aria-invalid")).toBe("true")
-    expect(screen.getByRole("button", { name: "Review change" }).hasAttribute("disabled")).toBe(true)
-    await user.clear(field)
-    await user.type(field, "*-*-* 05:30")
-    await nextRuns()
-    expect(screen.getByRole("button", { name: "Review change" }).hasAttribute("disabled")).toBe(false)
+    await user.type(screen.getByLabelText("Name"), "nightly")
+    await user.type(screen.getByLabelText("Paths"), "/etc")
+    await user.click(screen.getByRole("button", { name: "Review change" }))
+    await waitFor(() => expect(document.activeElement).toBe(field))
+    expect(planned).toEqual([])
   }, 20_000)
 
   test("a schedule the host could not check does not hold the plan up", async () => {

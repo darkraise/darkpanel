@@ -23,7 +23,7 @@ function rfRender() {
 async function rfOpen() {
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Add rule" }))
-  const form = await screen.findByRole("form", { name: "Rule" })
+  const form = await screen.findByRole("dialog", { name: "Add a rule" })
   return { user, form }
 }
 
@@ -32,7 +32,7 @@ test("plans firewall.rule.add with the rule the form describes", async () => {
   const { user, form } = await rfOpen()
   await user.type(within(form).getByLabelText("To port"), "443")
   await user.type(within(form).getByLabelText("Comment"), "web")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Add a rule" })
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("+ allow in tcp to any port 443")
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({
@@ -51,7 +51,7 @@ test.each([
   await user.type(within(form).getByLabelText("To port"), "22")
   expect(within(form).getByLabelText(family).getAttribute("aria-checked")).toBe("true")
   expect(within(form).getByLabelText("both").hasAttribute("disabled")).toBe(true)
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Add a rule" })).findByLabelText("Planned changes")
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({
     input: { rule: { action: "allow", direction: "in", proto: "tcp", from, to: "any", toPort: "22", family } },
@@ -88,7 +88,7 @@ test("a routed rule carries both interfaces, its ports, family and logging", asy
   await user.type(within(form).getByLabelText("Out on interface"), "docker0")
   await user.click(within(form).getByLabelText("v4"))
   await user.click(within(form).getByLabelText("log-all"))
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Add a rule" })).findByLabelText("Planned changes")
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({
     input: {
@@ -110,7 +110,7 @@ test("fields that do not apply are disabled and left out", async () => {
   expect(within(form).getByLabelText("limit").hasAttribute("disabled")).toBe(true)
   await user.click(within(form).getByLabelText("esp"))
   expect(within(form).getByLabelText("To port").hasAttribute("disabled")).toBe(true)
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Add a rule" })).findByLabelText("Planned changes")
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({
     input: { rule: { action: "allow", direction: "out", proto: "esp", from: "any", to: "any", family: "both" } },

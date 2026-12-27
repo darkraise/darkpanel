@@ -50,10 +50,10 @@ function setUpRoutes(...codes: (string | undefined)[]): Record<string, StubHandl
   return routes
 }
 
-async function press(name: string) {
+async function press(name: string | RegExp) {
   const button = await screen.findByRole("button", { name })
   await waitFor(() => {
-    if (button.hasAttribute("disabled")) throw new Error(`${name} is disabled`)
+    if (button.hasAttribute("disabled")) throw new Error(`${String(name)} is disabled`)
   })
   await userEvent.setup().click(button)
 }
@@ -89,7 +89,7 @@ function restoreRoutes(over: Partial<Change>): Record<string, StubHandler> {
 async function restored(title: string) {
   await restore("a81d33e0")
   await press("Review change")
-  await press("Apply")
+  await press(/^(Apply|Restore|Delete)$/)
   await screen.findByRole("dialog", { name: title })
 }
 
@@ -109,7 +109,7 @@ function databaseRoutes(over: Partial<Change>): Record<string, StubHandler> {
 async function databaseRestored(title: string) {
   await restore("4f9c2a1b", "Restore in place")
   await press("Review change")
-  await press("Apply")
+  await press(/^(Apply|Restore|Delete)$/)
   await screen.findByRole("dialog", { name: title })
 }
 
@@ -160,7 +160,7 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
     "admin",
     async () => {
       await userEvent.setup().click(await screen.findByRole("button", { name: "Run now: nightly-files" }))
-      await screen.findByRole("button", { name: "Apply" })
+      await screen.findByRole("button", { name: /^(Apply|Restore|Delete)$/ })
     },
   ],
   [
@@ -275,7 +275,7 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
     async () => {
       await setUp()
       await press("Use the existing repository")
-      await press("Apply")
+      await press(/^(Apply|Restore|Delete)$/)
       await screen.findByLabelText("Repository password")
       await press("Use the existing repository")
       await screen.findByText("Paste the password from the recovery kit")

@@ -57,7 +57,7 @@ const add = () => screen.findByRole("button", { name: "Sign in to a registry" })
 const toasted = (text: string) => waitFor(() => expect([...document.querySelectorAll(".dr-toast-title")].map((t) => t.textContent)).toContain(text))
 
 async function apply(user: ReturnType<typeof userEvent.setup>) {
-  const button = await screen.findByRole("button", { name: "Apply" })
+  const button = await screen.findByRole("button", { name: /^(Apply|Remove)$/ })
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
   await user.click(button)
 }
@@ -102,7 +102,7 @@ describe("the tab Registries", () => {
     await user.click(within(await table()).getByRole("button", { name: "Remove the sign-in to ghcr.io" }))
     const review = within(await screen.findByRole("dialog", { name: "Remove the sign-in to ghcr.io" }))
     expect((await review.findByLabelText("Planned changes")).textContent).toContain("containers made from images of ghcr.io: shop-web-1, shop-worker-1")
-    expect(review.getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(true)
+    expect(review.getByRole("button", { name: "Remove" }).hasAttribute("disabled")).toBe(true)
     await user.type(review.getByLabelText("Type ghcr.io to confirm"), "ghcr.io")
     await apply(user)
     await toasted("Sign-in to ghcr.io removed")

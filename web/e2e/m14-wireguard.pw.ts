@@ -5,6 +5,7 @@ import * as fx from "../src/modules/wireguard/fixtures"
 import { HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, cutOff, escaping, overprinted, settle, squeezed } from "./page-checks"
 import type { WireguardState } from "./wireguard-fixtures"
+import { discardForm } from "./forms"
 
 // The WireGuard pages in a browser: networks, hosts and devices are added, changed and
 // removed at every viewport and theme of the UI profile, once by keyboard alone, and each
@@ -98,7 +99,7 @@ async function noDialog(page: Page) {
 // apply applies the change that title names and closes it once it is done.
 async function apply(page: Page, title: string, done: string) {
   const review = dialog(page, title)
-  await button(review, "Apply").click()
+  await button(review, /^(Apply|Delete|Remove)$/).click()
   await expect(toast(page, done)).toBeVisible()
   await closeOf(review).click()
   await noDialog(page)
@@ -256,9 +257,9 @@ inEveryView("hosts, devices and the network are changed and removed", async (pag
 
   await choose(page, "office", "Delete network")
   const deletion = dialog(page, "Delete the network office")
-  await expect(button(deletion, "Apply")).toBeDisabled()
+  await expect(button(deletion, "Delete")).toBeDisabled()
   await deletion.getByLabel("Type office to confirm").fill("office")
-  await button(deletion, "Apply").click()
+  await button(deletion, "Delete").click()
   await expect(toast(page, "Network office deleted")).toBeVisible()
   await expect(heading(page, "WireGuard")).toBeVisible()
   await expect(page.getByRole("link", { name: "office", exact: true })).toHaveCount(0)
@@ -282,14 +283,14 @@ inEveryView("what the network carries is not cut off unasked", async (page, here
   await choose(page, "web-2", "Remove")
   const removal = dialog(page, "Remove web-2 from office")
   await expect(removal.getByText(/^web-2 reaches the controller through the network office, and this change would cut it off/)).toBeVisible()
-  await expect(button(removal, "Apply")).toBeDisabled()
+  await expect(button(removal, "Remove")).toBeDisabled()
   await page.keyboard.press("Escape")
   await noDialog(page)
 
   await choose(page, "phone", "Remove")
   const review = dialog(page, "Remove phone from office")
   await expect(review.getByText("You use the panel from 10.83.7.130, through this network. This change ends that.")).toBeVisible()
-  await expect(button(review, "Apply")).toBeDisabled()
+  await expect(button(review, "Remove")).toBeDisabled()
   await box(review, "Override wireguard.lockout").click()
   await apply(page, "Remove phone from office", "phone removed")
 })
@@ -368,7 +369,7 @@ test("a network is made, a device added and a host removed by keyboard", async (
   await expect(page.getByRole("menuitem", { name: "Remove" })).toBeFocused()
   await page.keyboard.press("Enter")
   const removal = dialog(page, "Remove web-2 from office")
-  await press(page, button(removal, "Apply"))
+  await press(page, button(removal, "Remove"))
   await expect(removal.getByTestId("change-done")).toBeVisible()
   await press(page, closeOf(removal))
   await expect(menu).toHaveCount(0)
@@ -569,7 +570,7 @@ inEveryView("every state of the hosts", async (page, here) => {
   await button(add, "Review change").click()
   await expect(add.getByText("Enter an address other machines can use, such as 203.0.113.7.")).toBeVisible()
   await shot("add-host-error")
-  await page.keyboard.press("Escape")
+  await discardForm(page)
   await noDialog(page)
   await choose(page, "web-2", "Change address")
   await expect(dialog(page, "Address of web-2").getByRole("combobox")).toBeVisible()

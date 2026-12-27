@@ -6,6 +6,7 @@ import type { DnsState } from "./dns-fixtures"
 import { choose, menuOf, ZONE } from "./dns-walk"
 import { HOST_ID, LONG_HOST_ID, mockApi } from "./fixtures"
 import { settle } from "./page-checks"
+import { leave } from "./forms"
 
 // The DNS pages themselves, in the shell and in real dialogs and menus, in every state of
 // their state matrix. The boards draw the same states from the same parts, at the same
@@ -37,7 +38,7 @@ async function answer(page: Page, what: string, reply: Reply) {
 }
 
 const table = (page: Page) => page.getByRole("table", { name: "DNS records" })
-const button = (page: Page, name: string) => page.getByRole("button", { name })
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name })
 
 // reread presses Refresh, which does nothing while the page still reads, and waits for
 // what the page of a domain reads.
@@ -65,7 +66,7 @@ async function pick(page: Page, form: Locator, field: string, option: string) {
 }
 
 async function escape(page: Page) {
-  await page.keyboard.press("Escape")
+  await leave(page)
   await expect(page.getByRole("dialog")).toHaveCount(0)
 }
 
@@ -310,7 +311,7 @@ walk("details and recent changes", async (page, shot) => {
 
 walk("review", async (page, shot) => {
   const dialog = page.getByRole("dialog")
-  const apply = button(page, "Apply")
+  const apply = button(page, /^(Apply|Delete)$/)
   const [mail, blog] = ["A record mail.example.com", "A record blog.example.com"]
   const refused = async (state: string) => {
     await expect(dialog.getByRole("alert").getByRole("link", { name: "Panel exposure" })).toBeVisible()

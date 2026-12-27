@@ -66,12 +66,12 @@ test("plans on the controller, shows the diff and applies the plan", async () =>
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Open" }))
   const dialog = await screen.findByRole("dialog", { name: "Add hostname" })
-  expect(within(dialog).getByText("cloudflare.hostname.add/v1 on the controller").textContent).toBe("cloudflare.hostname.add/v1 on the controller")
+  expect(within(dialog).getByText("On the controller").textContent).toBe("On the controller")
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("+ route app.example.com to http://172.18.0.2:8080")
   const apply = await within(dialog).findByRole("button", { name: "Apply" })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
   await user.click(apply)
-  expect((await within(dialog).findByText("completed")).textContent).toBe("completed")
+  expect((await within(dialog).findByText("Completed")).textContent).toBe("Completed")
   expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
     ["/api/v1/actions/cloudflare.hostname.add/v1/plan", { input: CC_INPUT }],
     ["/api/v1/actions/cloudflare.hostname.add/v1/apply", { planId: "p-hn" }],

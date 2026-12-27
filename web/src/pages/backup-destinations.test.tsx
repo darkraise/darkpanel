@@ -63,6 +63,7 @@ test("kind swaps fields", async () => {
   expect(labels()).toEqual(["Name", "Host", "Port", "User", "Base path", "Host key line"])
   expect(add.querySelector('input[type="password"]')).toBeNull()
   await user.click(within(add).getByRole("button", { name: "Cancel" }))
+  await user.click(within(add).getByRole("button", { name: "Discard changes" }))
 
   const edit = await openForm(user, "Offsite S3")
   const secret = within(edit).getByLabelText(/Secret access key/) as HTMLInputElement
@@ -337,6 +338,7 @@ test("a new key pair can be made at any time, but not for a destination that has
   await user.click(within(add).getByText("SFTP"))
   expect(within(add).queryByRole("checkbox")).toBeNull()
   await user.click(within(add).getByRole("button", { name: "Cancel" }))
+  await user.click(within(add).getByRole("button", { name: "Discard changes" }))
   const form = await openForm(user, "Storage box")
   const box = within(form).getByRole("checkbox", { name: "Make a new key pair" })
   expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("Once saved, Edit shows the public key: add it to the server at once, or backups fail.")

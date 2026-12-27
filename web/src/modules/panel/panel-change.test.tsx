@@ -35,7 +35,7 @@ test("stays closed and asks nothing while the input is null", () => {
 test("plans the composite on the controller at version 1, with no host and no availability check", async () => {
   const { calls } = pcRender(PC_INPUT)
   const dialog = await screen.findByRole("dialog", { name: "Expose the panel" })
-  expect(within(dialog).getByText("panel.exposure.add/v1 on the controller")).toBeTruthy()
+  expect(within(dialog).getByText("On the controller")).toBeTruthy()
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("+ panel.exposure.add panel.example.org")
   expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([["POST", "/api/v1/actions/panel.exposure.add/v1/plan", { input: PC_INPUT }]])
 })
@@ -43,7 +43,7 @@ test("plans the composite on the controller at version 1, with no host and no av
 test("applies the plan it showed", async () => {
   const { calls } = pcRender({}, "panel.exposure.remove")
   const dialog = await screen.findByRole("dialog", { name: "Expose the panel" })
-  const apply = await within(dialog).findByRole("button", { name: "Apply" })
+  const apply = await within(dialog).findByRole("button", { name: "Remove" })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
   await userEvent.setup().click(apply)
   await waitFor(() => expect(calls.some((c) => c.path.endsWith("/apply"))).toBe(true))

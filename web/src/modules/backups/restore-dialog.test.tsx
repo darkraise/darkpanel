@@ -79,7 +79,7 @@ const review = (user: User) => user.click(screen.getByRole("button", { name: "Re
 
 async function apply(user: User, phrase?: string) {
   if (phrase !== undefined) await user.type(await screen.findByLabelText(`Type ${phrase} to confirm`), phrase)
-  const button = await screen.findByRole("button", { name: "Apply" })
+  const button = await screen.findByRole("button", { name: /^(Apply|Restore|Delete)$/ })
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
   await user.click(button)
 }
@@ -198,7 +198,7 @@ describe("in place", () => {
     await user.type(code, "123456")
     if (!elevated) await user.keyboard("{Enter}")
     await screen.findByText("/srv/www/shop is overwritten")
-    expect(screen.getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(true)
+    expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true)
     await apply(user, "nightly-files")
     expect(plans).toEqual([{ repo: "dst-01", snapshot: "a81d33e0f2c4", kind: "files", paths: ["/srv/www/shop"] }])
     expect(applied[0]).toMatchObject({ confirmation: "nightly-files" })
@@ -227,7 +227,7 @@ describe("in place", () => {
     expect(within(form).getByText("Volume shop_uploads is replaced")).toBeTruthy()
     expect(screen.queryByLabelText("Paths to restore")).toBeNull()
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     expect(planned[0]!.input).toEqual({ repo: "dst-01", snapshot: "c02e9f17b8a1", kind: "volume" })
   })
 
@@ -301,7 +301,7 @@ test("a snapshot that lacks files says so, and what a volume loses by it", async
   await user.keyboard("{Escape}")
   form = await restore(user, "c02e9f17")
   const warning = within(form).getByText("Incomplete snapshot").parentElement!
-  expect(warning.textContent).toContain("It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.")
+  expect(warning.textContent).toContain("It lacks files that restic could not read, or a container used the volume meanwhile.")
   await user.click(mode("Restore in place"))
   expect(within(form).getByText("Files the snapshot does not hold are deleted, also those restic could not read.")).toBeTruthy()
 })
@@ -400,7 +400,7 @@ describe("superuser rights", () => {
     expect(ticked()).toBe("false")
     await user.click(box()!)
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     expect(asked).toEqual([ofShop, { ...ofShop, superuser: true }])
   }, 20_000)
 
@@ -430,9 +430,10 @@ describe("superuser rights", () => {
       expect(box(), `a copy of ${source}`).toBeNull()
       await user.click(mode("Restore in place"))
       expect(box() !== null, `${source} in place`).toBe(kind === "db" && source.includes("/"))
-      if (box() === null) {
+      const inPlace = box() === null
+      if (inPlace) {
         await review(user)
-        await screen.findByRole("button", { name: "Apply" })
+        await screen.findByRole("button", { name: "Restore" })
         await user.keyboard("{Escape}")
       } else {
         await user.click(box()!)
@@ -442,6 +443,7 @@ describe("superuser rights", () => {
         await user.keyboard("{Escape}")
       }
       await user.click(await screen.findByRole("button", { name: "Cancel" }))
+      if (inPlace) await user.click(await screen.findByRole("button", { name: "Discard changes" }))
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     }
     expect(planned).toHaveLength(all.length)
@@ -468,7 +470,7 @@ describe("superuser rights", () => {
     await user.click(mode("Restore in place"))
     expect(box()).toBeNull()
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     expect(asked).toEqual([ofShop, ofShop, ofShop])
   }, 20_000)
 
@@ -497,7 +499,7 @@ describe("superuser rights", () => {
     await notBusy()
     await act(async () => answer(refusal(restoreRefusals.superuser)))
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     await user.keyboard("{Escape}")
     await screen.findByRole("dialog", { name: "Restore a snapshot" })
     expect([box(), refused()]).toEqual([null, null])
@@ -519,7 +521,7 @@ describe("superuser rights", () => {
     await act(async () => answer(planned()))
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull()
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     expect(asked).toEqual([ofShop, { ...ofShop, superuser: true }, ofShop])
   }, 20_000)
 
@@ -550,13 +552,13 @@ describe("superuser rights", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("true"))
     stands("while the plan is made")
     answer(planned())
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     await user.keyboard("{Escape}")
     await screen.findByRole("dialog", { name: "Restore a snapshot" })
     stands("after the review was closed")
 
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     const input = on ? { ...ofShop, superuser: true } : ofShop
     expect(asked).toEqual([ofShop, input, input, input, input])
   }, 30_000)
@@ -596,6 +598,7 @@ describe("superuser rights", () => {
     await user.click(mode("Restore in place"))
     expect(box(), "another snapshot").toBeNull()
     await user.click(screen.getByRole("button", { name: "Cancel" }))
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
     const form = await restore(user, SHOP)
@@ -608,7 +611,7 @@ describe("superuser rights", () => {
     expect(ticked()).toBe("false")
     await user.click(box()!)
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     expect(asked).toEqual([ofShop, { ...ofShop, newName: "shop_copy", superuser: true }])
   }, 30_000)
 
@@ -624,7 +627,7 @@ describe("superuser rights", () => {
     expect(within(form).queryByText("The last restore needed superuser rights")).toBeNull()
     await user.click(box()!)
     await review(user)
-    await screen.findByRole("button", { name: "Apply" })
+    await screen.findByRole("button", { name: "Restore" })
     expect(asked).toEqual([ofShop, { ...ofShop, superuser: true }])
   }, 20_000)
 })
@@ -797,7 +800,7 @@ describe("from the snapshot browser", () => {
     await user.click(await screen.findByRole("button", { name: "Restore this folder" }))
     const form = await screen.findByRole("dialog", { name: "Restore a snapshot" })
     expect(within(form).queryByRole("radio")).toBeNull()
-    expect(within(form).getByText("A folder of a volume is restored as a copy. Only the whole volume can be restored in place.")).toBeTruthy()
+    expect(within(form).getByText("A folder of a volume is restored as a copy. Only a whole volume goes back in place.")).toBeTruthy()
     await review(user)
     await screen.findByRole("button", { name: "Apply" })
     expect(planned).toEqual([{ action: "backups.restore.copy", input: { repo: "dst-01", snapshot: "c02e9f17b8a1", paths: ["/config"] } }])

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, expect, test } from "vitest"
@@ -89,9 +89,9 @@ test.each<[string, cause: string | undefined, said: string]>([
   const { client } = renderWithProviders(<Page />)
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Delete" }))
-  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(false))
-  await user.click(screen.getByRole("button", { name: "Apply" }))
-  await screen.findByText("applying")
+  await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole<HTMLButtonElement>("button", { name: "Delete" }).disabled).toBe(false))
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
+  await screen.findByText("Applying")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   change = { ...running, state: "needs_repair", error: { code: "core.needs_repair", message: "unresolved effects: 1 cloudflare.record:?e0cca/A/www.example.com (uncertain)", cause } }

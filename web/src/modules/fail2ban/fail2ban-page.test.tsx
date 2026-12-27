@@ -68,7 +68,7 @@ describe("states", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Unban 192.0.2.44 from sshd" }))
     expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull()
-    const apply = await screen.findByRole("button", { name: "Apply" })
+    const apply = await screen.findByRole("button", { name: "Unban" })
     expect(screen.queryByLabelText(/to confirm$/)).toBeNull()
     expect(plans).toEqual([{ input: { jail: "sshd", address: "192.0.2.44" } }])
     await user.click(apply)

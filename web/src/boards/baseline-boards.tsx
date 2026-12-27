@@ -125,7 +125,7 @@ function AcceptForm({ item, draft = { reason: "", until: "" }, sent = false, ref
 function Review({ title, plan }: { title: string; plan: Plan }) {
   const { action: name, version } = plan
   return (
-    <DialogFrame title={title} description={`${name}/v${version} on the controller`}>
+    <DialogFrame title={title} description="On the controller">
       <ChangeDialogBody target={{ name, version }} plan={plan} busy={false} setBusy={nothing} close={nothing} />
     </DialogFrame>
   )

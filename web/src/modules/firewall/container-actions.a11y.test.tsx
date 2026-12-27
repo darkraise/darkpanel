@@ -148,7 +148,7 @@ test("when a confirmed Deny leaves nothing to deny, the Plan button is disabled 
   allowed = false
   await user.click(apply)
   await user.click(await within(dialog).findByRole("button", { name: "Confirm" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect((await screen.findByText("web has no allowed binding. Allow one first.")).textContent).toBe("web has no allowed binding. Allow one first.")
@@ -177,7 +177,7 @@ test("when the read after a Deny has already disabled Plan, focus is on the form
   allowed = false
   await user.click(apply)
   await user.click(await within(dialog).findByRole("button", { name: "Confirm" }))
-  await within(dialog).findByText("completed")
+  await within(dialog).findByText("Completed")
   await screen.findByText("web has no allowed binding. Allow one first.")
   expect(within(form).getByRole("button", { name: "Plan", hidden: true }).hasAttribute("disabled")).toBe(true)
   hold = new Promise((resolve) => {

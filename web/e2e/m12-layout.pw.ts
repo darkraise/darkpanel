@@ -4,6 +4,7 @@ import type { DiffLine, Host, Problem } from "../src/api/types"
 import * as m12 from "../src/modules/m12-fixtures"
 import { dockerOf, HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./page-checks"
+import { discardForm } from "./forms"
 
 // The M12 screens in every state of the state matrix (UX-10), at every
 // viewport and theme of the UI profile. Each state is audited for sideways
@@ -184,8 +185,9 @@ async function restoring(page: Page, here: Here, screen: string, height: number)
     const phrase = page.getByLabel("Type nightly-files to confirm")
     await expect(page.getByLabel("Planned changes")).toBeVisible()
     if ((await phrase.count()) > 0) await phrase.fill("nightly-files")
-    await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
-    await page.getByRole("button", { name: "Apply" }).click()
+    const button = page.getByRole("button", { name: /^(Apply|Restore)$/ })
+    await expect(button).toBeEnabled()
+    await button.click()
   }
   const shot = (state: string) => snap(page, here, screen, state)
   const tall = async (state: string) => {
@@ -295,7 +297,7 @@ for (const theme of THEMES) {
       await edit.getByRole("button", { name: "Review change" }).click()
       await expect(edit.getByRole("checkbox", { name: "db-1" })).toBeFocused()
       await shot("form-withhold-refused")
-      await edit.getByRole("button", { name: "Cancel" }).click()
+      await discardForm(page)
       await expect(edit).toBeHidden()
 
       await page.getByRole("button", { name: "Add destination" }).click()
@@ -792,7 +794,7 @@ for (const theme of THEMES) {
       await page.getByLabel("Name").fill("shop")
       await expect(page.getByText("shop already exists")).toBeVisible()
       await shot("add-database")
-      await page.keyboard.press("Escape")
+      await discardForm(page)
       await page.getByRole("button", { name: "Add user" }).click()
       await page.getByLabel("Name").fill("billing")
       await shot("add-user")
@@ -1288,7 +1290,7 @@ for (const theme of THEMES) {
       await page.getByLabel("To", { exact: true }).fill("03:30")
       await expect(page.getByText("The window is at least 1 hour long")).toBeVisible()
       await shot("window-short")
-      await page.keyboard.press("Escape")
+      await discardForm(page)
       await project("shop").getByRole("button", { name: "Update shop" }).click()
       await expect(page.getByLabel("Planned changes")).toBeVisible()
       await shot("update")
@@ -1371,7 +1373,7 @@ for (const theme of THEMES) {
       await form.getByRole("button", { name: "Review change" }).click()
       await expect(form.getByLabel("Registry")).toBeFocused()
       await shot("form-refused")
-      await form.getByRole("button", { name: "Cancel" }).click()
+      await discardForm(page)
       await expect(form).toBeHidden()
 
       for (const [updates, state] of [[m12.imagesRefused, "offers"], [m12.imagesAskedAgain, "offers-again"], [m12.imagesRefusedWorst, "offers-worst"]] as const) {

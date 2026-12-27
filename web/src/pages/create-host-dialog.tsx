@@ -1,10 +1,10 @@
-import { Suspense, useState, type FormEvent } from "react"
+import { Suspense, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, changeError, changeInProgress, listHosts } from "@/api/client"
 import type { Change, EnrollmentGrant } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -46,18 +46,17 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
     setGrantMissing(false)
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const name = String(form.get("name") ?? "").trim()
-    const controllerAddress = String(form.get("controllerAddress") ?? "").trim()
+  function submit(form: HTMLFormElement) {
+    const typed = new FormData(form)
+    const name = String(typed.get("name") ?? "").trim()
+    const controllerAddress = String(typed.get("controllerAddress") ?? "").trim()
     const wrong = {
-      ...(!HOST_NAME.test(name) && { name: "Use lowercase letters, digits, dots and hyphens, starting with a letter or digit." }),
+      ...(!HOST_NAME.test(name) && { name: name === "" ? "Enter a name" : "Use lowercase letters, digits, dots and hyphens, starting with a letter or digit." }),
       ...(controllerAddress !== "" && !CONTROLLER_ADDRESS.test(controllerAddress) && { address: WRONG_ADDRESS }),
     }
     setProblems(wrong)
     if (Object.keys(wrong).length > 0) {
-      focusFirstInvalid(event.currentTarget)
+      focusFirstInvalid(form)
       return
     }
     const merged = extensions.reduce<Record<string, unknown>>((acc, e) => ({ ...acc, ...(values[e.id] ?? {}) }), {})
@@ -86,54 +85,51 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
       <Button disabled={!hosts.isSuccess} onClick={() => setPhase("form")}>
         Add host
       </Button>
-      <Dialog open={phase === "form"} onOpenChange={(next) => (next ? setPhase("form") : reset())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add a host</DialogTitle>
-            <DialogDescription>The host gets a one-hour enrollment token for its agent.</DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="host-name">Name</Label>
-              <Input
-                id="host-name"
-                name="name"
-                defaultValue={typed("name")}
-                required
-                maxLength={63}
-                autoComplete="off"
-                aria-invalid={problems.name !== undefined}
-                aria-describedby={problems.name === undefined ? undefined : "host-name-error"}
-              />
-              <FieldProblem id="host-name-error" text={problems.name} />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="host-controller-address">Controller address (optional)</Label>
-              <Input
-                id="host-controller-address"
-                name="controllerAddress"
-                defaultValue={typed("controllerAddress")}
-                placeholder="controller.example:7443"
-                autoComplete="off"
-                aria-invalid={problems.address !== undefined}
-                aria-describedby={problems.address === undefined ? undefined : "host-controller-address-error"}
-              />
-              <FieldProblem id="host-controller-address-error" text={problems.address} />
-            </div>
-            {extensions.map((ext) => {
-              const Extension = ext.render
-              return (
-                <Suspense key={ext.id} fallback={<Spinner aria-label="Loading the module's inputs" />}>
-                  <Extension value={values[ext.id] ?? {}} onChange={(v) => setValues((cur) => ({ ...cur, [ext.id]: v }))} />
-                </Suspense>
-              )
-            })}
-            <DialogFooter>
-              <Button type="submit">Continue</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {(phase === "form" || phase === "plan") && (
+        <FormDialog
+          title="Add a host"
+          description="The host gets a one-hour enrollment token for its agent."
+          hidden={phase !== "form"}
+          onCancel={reset}
+          onSubmit={submit}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="host-name">Name</Label>
+            <Input
+              id="host-name"
+              name="name"
+              defaultValue={typed("name")}
+              required
+              maxLength={63}
+              autoComplete="off"
+              aria-invalid={problems.name !== undefined}
+              aria-describedby={problems.name === undefined ? undefined : "host-name-error"}
+            />
+            <FieldProblem id="host-name-error" text={problems.name} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="host-controller-address">Controller address (optional)</Label>
+            <Input
+              id="host-controller-address"
+              name="controllerAddress"
+              defaultValue={typed("controllerAddress")}
+              placeholder="controller.example:7443"
+              autoComplete="off"
+              aria-invalid={problems.address !== undefined}
+              aria-describedby={problems.address === undefined ? undefined : "host-controller-address-error"}
+            />
+            <FieldProblem id="host-controller-address-error" text={problems.address} />
+          </div>
+          {extensions.map((ext) => {
+            const Extension = ext.render
+            return (
+              <Suspense key={ext.id} fallback={<Spinner aria-label="Loading the module's inputs" />}>
+                <Extension value={values[ext.id] ?? {}} onChange={(v) => setValues((cur) => ({ ...cur, [ext.id]: v }))} />
+              </Suspense>
+            )
+          })}
+        </FormDialog>
+      )}
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => {

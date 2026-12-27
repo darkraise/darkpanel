@@ -47,7 +47,7 @@ describe("hardening flow", () => {
     expect((screen.getByRole("switch", { name: "Password login" }) as HTMLButtonElement).getAttribute("aria-checked")).toBe("true")
     expect((screen.getByLabelText("Login attempts") as HTMLInputElement).value).toBe("6")
     expect((screen.getByLabelText("Login grace time (seconds)") as HTMLInputElement).value).toBe("120")
-    expect((screen.getByLabelText("Root login") as HTMLSelectElement).value).toBe("prohibit-password")
+    expect(screen.getByRole("combobox", { name: "Root login" }).textContent).toBe("Keys only")
   })
 
   test("apply opens ChangeDialog with the countdown and the confirm step text", async () => {
@@ -89,11 +89,11 @@ describe("hardening flow", () => {
     await user.click(screen.getByRole("switch", { name: "Password login" }))
     await user.click(screen.getByRole("button", { name: "Review change" }))
     const guards = await screen.findByRole("list", { name: "Guards" })
-    expect(within(guards).getByText("failed")).toBeTruthy()
+    expect(within(guards).getByText("Failed")).toBeTruthy()
     expect(within(guards).getByText(NO_WAY_IN)).toBeTruthy()
     expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true)
     await user.click(screen.getByRole("checkbox", { name: "Override users.no_way_in" }))
-    expect(await within(guards).findByText("overridden")).toBeTruthy()
+    expect(await within(guards).findByText("Overridden")).toBeTruthy()
     expect(plans[1]).toEqual({ input: { passwordAuthentication: false, overrides: ["users.no_way_in"] } })
   })
 
@@ -150,9 +150,7 @@ describe("hardening flow", () => {
     const calls = render({ [PLAN]: { body: makePlan("users.sshd.apply", { hostId: "h1" }) } }, state)
     expect(await screen.findByText("Forced commands only")).toBeTruthy()
     const user = await openForm()
-    const root = screen.getByLabelText("Root login") as HTMLSelectElement
-    expect(root.value).toBe("forced-commands-only")
-    expect(root.selectedOptions[0]?.textContent).toBe("Forced commands only")
+    expect(screen.getByRole("combobox", { name: "Root login" }).textContent).toBe("Forced commands only")
     await user.click(screen.getByRole("switch", { name: "Password login" }))
     await user.click(screen.getByRole("button", { name: "Review change" }))
     await screen.findByRole("button", { name: "Apply" })

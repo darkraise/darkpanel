@@ -55,7 +55,7 @@ test("the dialog plans the action on the controller at version 1, without a host
   const { calls } = dcRender({ [DC_PLAN]: { body: dcPlan() } })
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
   const dialog = await screen.findByRole("dialog", { name: "Upgrade the DERP server" })
-  expect(within(dialog).getByText("derp.server.upgrade/v1 on the controller")).toBeTruthy()
+  expect(within(dialog).getByText("On the controller")).toBeTruthy()
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("~ upgrade derper on derp-1 from v1.102.0 to v1.104.1")
   const plans = calls.filter((c) => c.method === "POST")
   expect(plans.map((c) => [c.path, c.body])).toEqual([["/api/v1/actions/derp.server.upgrade/v1/plan", { input: DC_INPUT }]])

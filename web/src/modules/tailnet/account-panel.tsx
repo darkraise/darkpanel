@@ -1,13 +1,13 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { FormDialog } from "@/components/form-frame"
 import { errorMessage, readAction } from "@/api/client"
 import { CapabilityList } from "@/components/capability-list"
 import { Fact } from "@/components/visual/fact"
@@ -63,49 +63,52 @@ function Field({ id, label, value, placeholder, type, invalid, describedBy, onCh
   )
 }
 
-function ConnectForm({ onPlan }: { onPlan: (pending: Pending) => void }) {
+function ConnectForm({ reviewing, onPlan }: { reviewing: boolean; onPlan: (pending: Pending) => void }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Draft>(EMPTY)
   const tags = parseTags(draft.tags)
   const malformed = tags.some((tag) => !TAG.test(tag))
-  const ready =
-    draft.tailnet.trim() !== "" && draft.clientId.trim() !== "" && draft.clientSecret.trim() !== "" && tags.length > 0 && !malformed
+  const missing =
+    draft.tailnet.trim() === ""
+      ? "Enter the tailnet"
+      : draft.clientId.trim() === ""
+        ? "Enter the OAuth client ID"
+        : draft.clientSecret.trim() === ""
+          ? "Enter the OAuth client secret"
+          : tags.length === 0
+            ? "Enter an allowed tag"
+            : malformed
+              ? "Each tag must look like tag:name"
+              : undefined
 
   function set<K extends keyof Draft>(key: K, value: string) {
     setDraft((d) => ({ ...d, [key]: value }))
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     const tailnet = draft.tailnet.trim()
     onPlan({
       action: "tailnet.account.connect",
       title: `Connect tailnet ${tailnet}`,
       input: { tailnet, clientId: draft.clientId.trim(), clientSecret: draft.clientSecret.trim(), tagsAllowed: tags },
     })
-    setOpen(false)
-    setDraft(EMPTY)
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setDraft(EMPTY)
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button>Connect</Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Connect a tailnet</DialogTitle>
-          <DialogDescription>
-            The OAuth client secret is kept sealed and never shown again. The next step shows what connecting does before anything is saved.
-          </DialogDescription>
-        </DialogHeader>
-        <form aria-label="Tailnet connection" className="flex flex-col gap-4" onSubmit={submit}>
+    <>
+      <Button onClick={() => setOpen(true)}>Connect</Button>
+      {open && (
+        <FormDialog
+          title="Connect a tailnet"
+          description="The OAuth client secret is kept sealed and never shown again."
+          hidden={reviewing}
+          missing={missing}
+          onCancel={() => {
+          setOpen(false)
+          setDraft(EMPTY)
+        }}
+          onSubmit={submit}
+        >
           <Field id="tailnet-name" label="Tailnet" value={draft.tailnet} placeholder="example.com" onChange={(v) => set("tailnet", v)} />
           <Field id="tailnet-client-id" label="OAuth client ID" value={draft.clientId} onChange={(v) => set("clientId", v)} />
           <Field id="tailnet-client-secret" label="OAuth client secret" type="password" value={draft.clientSecret} onChange={(v) => set("clientSecret", v)} />
@@ -125,12 +128,9 @@ function ConnectForm({ onPlan }: { onPlan: (pending: Pending) => void }) {
                 : "The tags this client may give to devices and auth keys, separated by commas or spaces."}
             </p>
           </div>
-          <DialogFooter>
-            <Button type="submit" disabled={!ready}>Plan</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </FormDialog>
+      )}
+    </>
   )
 }
 
@@ -209,7 +209,7 @@ export function AccountPanel() {
           <>
             <p>No tailnet is connected.</p>
             <div>
-              <ConnectForm onPlan={setPending} />
+              <ConnectForm reviewing={pending !== null} onPlan={setPending} />
             </div>
           </>
         )}

@@ -239,7 +239,7 @@ for (const theme of THEMES) {
         ["users-link", "/settings/users", async (p) => {
           await p.getByRole("button", { name: "Invite user" }).click()
           await p.getByLabel("Username").fill("noor")
-          await p.getByRole("button", { name: "Review invite" }).click()
+          await p.getByRole("button", { name: "Review change" }).click()
           await openDialog(p).getByLabel("Type noor to confirm").fill("noor")
           await openDialog(p).getByRole("button", { name: "Apply" }).click()
           await expect(p.getByRole("dialog", { name: "Enrollment link for noor" })).toBeVisible()
@@ -374,7 +374,7 @@ for (const theme of THEMES) {
       await form.getByLabel("Port").fill("70000")
       await form.getByLabel("From").fill("dp@example.com")
       await form.getByLabel("Recipients").fill(Array.from({ length: 11 }, (_, i) => `a${i}@example.com`).join(", "))
-      await form.getByRole("button", { name: "Review channel" }).click()
+      await form.getByRole("button", { name: "Review change" }).click()
       await expect(form.getByLabel("Port")).toHaveAttribute("aria-invalid", "true")
       await expect(form.getByLabel("Recipients")).toHaveAttribute("aria-invalid", "true")
       await settle(page)

@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { Link } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
+import { FormDialog } from "@/components/form-frame"
 import { ROLLOUTS_QUERY_KEY, changeError, changeInProgress } from "@/api/client"
 import type { Channel, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -113,8 +113,7 @@ export function UpdateNowButton({
     setErrors({})
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submit() {
     const version = releaseError(release)
     setErrors({ version })
     if (version !== undefined) {
@@ -134,22 +133,17 @@ export function UpdateNowButton({
           Follow the rollout
         </Link>
       )}
-      <Dialog open={phase === "form"} onOpenChange={(next) => (next ? undefined : reset())}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Update ${host.name}`}</DialogTitle>
-            <DialogDescription>
-              {`${host.agentVersion === null ? "" : `It runs ${host.agentVersion} now. `}The update runs as a rollout of this one host.`}
-            </DialogDescription>
-          </DialogHeader>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
-            <ReleaseFields value={release} onChange={setRelease} errors={errors} />
-            <DialogFooter>
-              <Button type="submit">Continue</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {(phase === "form" || phase === "plan") && (
+        <FormDialog
+          title={`Update ${host.name}`}
+          description={`${host.agentVersion === null ? "" : `It runs ${host.agentVersion} now. `}The update runs as a rollout of this one host.`}
+          hidden={phase !== "form"}
+          onCancel={reset}
+          onSubmit={submit}
+        >
+          <ReleaseFields value={release} onChange={setRelease} errors={errors} />
+        </FormDialog>
+      )}
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : reset())}
