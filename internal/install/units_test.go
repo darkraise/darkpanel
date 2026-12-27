@@ -166,8 +166,11 @@ func TestAgentRoleUnits(t *testing.T) {
 // nothing has.
 func TestRestartUnit(t *testing.T) {
 	text := unitsByPath(t, RoleController, nil, "")["/etc/systemd/system/"+RestartUnit]
-	wantLines(t, "restart", text, "Type=oneshot", "TimeoutStartSec=infinity",
-		"PartOf=darkpanel-controller.service darkpanel-agent.service")
+	wantLines(t, "restart", text, "Type=oneshot", "TimeoutStartSec=infinity", "StartLimitIntervalSec=0")
+	if strings.Contains(text, "PartOf=") {
+		// systemd 252 and 255 pass on each automatic restart of a service.
+		t.Error("a service that restarts would begin the pauses again")
+	}
 	if strings.Contains(text, "[Install]") {
 		t.Error("the restart unit can be enabled; only OnFailure= may start it")
 	}

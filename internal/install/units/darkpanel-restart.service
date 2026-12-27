@@ -1,8 +1,8 @@
 # Written by darkpanel system install; rerun it rather than editing this file.
 [Unit]
 Description=Start Darkpanel again after a start limit
-# Stopping a service by hand ends this too.
-PartOf=darkpanel-controller.service darkpanel-agent.service
+# A start limit of its own would leave the services down for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
