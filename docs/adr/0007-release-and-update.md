@@ -80,6 +80,10 @@ wrote.
   on every boot), execute `darkpanel.prev update rollback --pending`, so a
   reboot during the window always ends in a rollback and the operator re-runs
   the update.
+  - Amended (2026-12-27): outside of an update a used-up start limit is not the
+    end. `OnFailure=` also starts `darkpanel-restart.service`, which starts the
+    failed service again after a minute, then after growing pauses of at most
+    eight minutes, and leaves it alone while an update is open.
 - **Manual rollback.** `darkpanel update rollback`, typed by root, re-executes
   `darkpanel.prev` when it exists, so the binary that wrote the record reads
   it. After a commit it goes back one step, with the same refusal as step 1.

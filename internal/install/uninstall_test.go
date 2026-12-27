@@ -170,7 +170,7 @@ func TestUninstallRemovesEverything(t *testing.T) {
 	for _, path := range []string{
 		l.DataDir, l.ConfigDir, p.BinaryDir, p.BinaryLink, filepath.Clean(conf), filepath.Clean(data), unit,
 		filepath.Join(l.UnitDir, DropInDir), l.UnitPath("darkpanel-controller.service"), l.UnitPath("darkpanel-agent.service"),
-		l.UnitPath("darkpanel-rollback.service"), l.UnitPath(RecoverUnit),
+		l.UnitPath("darkpanel-rollback.service"), l.UnitPath(RecoverUnit), l.UnitPath(RestartUnit),
 	} {
 		if exists(t, path) {
 			t.Errorf("%s is left", path)
@@ -186,8 +186,8 @@ func TestUninstallRemovesEverything(t *testing.T) {
 		t.Errorf("commands %v, want %v", got, want)
 	}
 	want := []string{
-		"Stop darkpanel-controller.service", "Stop darkpanel-agent.service", "Stop darkpanel-rollback.service",
-		"Disable darkpanel-controller.service darkpanel-agent.service darkpanel-rollback.service darkpanel-update-recover.service",
+		"Stop darkpanel-restart.service", "Stop darkpanel-controller.service", "Stop darkpanel-agent.service", "Stop darkpanel-rollback.service",
+		"Disable darkpanel-restart.service darkpanel-controller.service darkpanel-agent.service darkpanel-rollback.service darkpanel-update-recover.service",
 		"Stop demo.service", "Disable demo.service", "Reload",
 	}
 	if got := h.systemd.recorded(); !reflect.DeepEqual(got, want) {
@@ -209,8 +209,8 @@ func TestUninstallAgentRole(t *testing.T) {
 	if exists(t, h.layout.DataDir) || exists(t, h.layout.Paths.BinaryDir) || exists(t, h.layout.UnitPath("darkpanel-agent.service")) {
 		t.Error("the agent role's paths are left")
 	}
-	if got := h.systemd.recorded(); len(got) == 0 || got[0] != "Stop darkpanel-agent.service" {
-		t.Fatalf("systemd calls %v, want the agent stopped first; the controller unit does not exist", got)
+	if got := h.systemd.recorded(); len(got) < 2 || got[0] != "Stop darkpanel-restart.service" || got[1] != "Stop darkpanel-agent.service" {
+		t.Fatalf("systemd calls %v, want the restarts and the agent stopped first; the controller unit does not exist", got)
 	}
 	if got := h.runner.commands(); !reflect.DeepEqual(got, []string{"/usr/sbin/userdel demo"}) {
 		t.Errorf("commands %v: the agent role has no darkpanel user to remove", got)
@@ -765,8 +765,8 @@ func TestUninstallStopsModuleUnits(t *testing.T) {
 		t.Errorf("%s is left", unit)
 	}
 	want := []string{
-		"Stop darkpanel-controller.service", "Stop darkpanel-agent.service", "Stop darkpanel-rollback.service",
-		"Disable darkpanel-controller.service darkpanel-agent.service darkpanel-rollback.service darkpanel-update-recover.service",
+		"Stop darkpanel-restart.service", "Stop darkpanel-controller.service", "Stop darkpanel-agent.service", "Stop darkpanel-rollback.service",
+		"Disable darkpanel-restart.service darkpanel-controller.service darkpanel-agent.service darkpanel-rollback.service darkpanel-update-recover.service",
 		"Stop darkpanel-kinds.service", "Disable darkpanel-kinds.service", "Stop demo.service", "Disable demo.service", "Reload",
 	}
 	if got := h.systemd.recorded(); !reflect.DeepEqual(got, want) {

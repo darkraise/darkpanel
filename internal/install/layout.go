@@ -38,6 +38,10 @@ const ServiceUser = "darkpanel"
 // start.
 const RecoverUnit = "darkpanel-update-recover.service"
 
+// RestartUnit starts a service again that reached its start limit outside of
+// an update; OnFailure= of both services starts it.
+const RestartUnit = "darkpanel-restart.service"
+
 // The drop-in of the controller unit that holds the agent listener flags.
 const (
 	DropInDir  = "darkpanel-controller.service.d"
@@ -94,6 +98,7 @@ func OwnedPaths(l Layout, role Role) []core.OwnedPath {
 		{Path: l.UnitPath(update.AgentUnit), Kind: core.OwnedUnit},
 		{Path: l.UnitPath(update.RollbackUnit), Kind: core.OwnedUnit},
 		{Path: l.UnitPath(RecoverUnit), Kind: core.OwnedUnit},
+		{Path: l.UnitPath(RestartUnit), Kind: core.OwnedUnit},
 		{Path: p.BinaryDir, Kind: core.OwnedDir},
 		{Path: p.BinaryLink, Kind: core.OwnedFile},
 		{Path: l.DataDir, Kind: core.OwnedDir},

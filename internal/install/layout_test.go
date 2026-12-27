@@ -99,6 +99,7 @@ func TestOwnedPaths(t *testing.T) {
 		"/etc/systemd/system/darkpanel-agent.service":                      core.OwnedUnit,
 		"/etc/systemd/system/darkpanel-rollback.service":                   core.OwnedUnit,
 		"/etc/systemd/system/darkpanel-update-recover.service":             core.OwnedUnit,
+		"/etc/systemd/system/darkpanel-restart.service":                    core.OwnedUnit,
 		"/usr/local/lib/darkpanel":                                         core.OwnedDir,
 		"/usr/local/bin/darkpanel":                                         core.OwnedFile,
 		"/var/lib/darkpanel":                                               core.OwnedDir,

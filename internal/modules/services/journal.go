@@ -77,7 +77,8 @@ type JournalPage struct {
 // that run the darkpanel binary too: the agent's own tasks and the update
 // and rollback runners. A job unit's output belongs to the job's author and
 // is not one of them.
-var OwnUnits = []string{"darkpanel-agent.service", "darkpanel-controller.service", "darkpanel-update-recover.service", "darkpanel-rollback.service"}
+var OwnUnits = []string{"darkpanel-agent.service", "darkpanel-controller.service", "darkpanel-update-recover.service", "darkpanel-rollback.service",
+	"darkpanel-restart.service"}
 
 var ownUnitPrefixes = []string{"darkpanel-task-", "darkpanel-update-", "darkpanel-rollback-"}
 

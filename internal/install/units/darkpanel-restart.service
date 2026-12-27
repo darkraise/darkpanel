@@ -1,0 +1,22 @@
+# Written by darkpanel system install; rerun it rather than editing this file.
+[Unit]
+Description=Start Darkpanel again after a start limit
+# Stopping a service by hand ends this too.
+PartOf=darkpanel-controller.service darkpanel-agent.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+SuccessExitStatus=SIGTERM
+# While the recovery binary exists an update waits for its health check, and a
+# failed service belongs to the rollback.
+ExecStart=/bin/sh -c 'pause=60; while sleep $$pause; do \
+  [ $$pause -ge 480 ] || pause=$$((pause * 2)); \
+  [ ! -e {{.Recovery}} ] || continue; \
+  again=; \
+  for unit in darkpanel-controller.service darkpanel-agent.service; do \
+    systemctl -q is-failed $$unit && systemctl -q is-enabled $$unit || continue; \
+    systemctl --no-block start $$unit; again=1; \
+  done; \
+  [ "$$again" ] || exit 0; \
+done'

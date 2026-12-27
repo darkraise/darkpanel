@@ -89,8 +89,8 @@ than 256 entries behind for five seconds.
 
 The logs of Darkpanel's own services (`darkpanel-agent.service`,
 `darkpanel-controller.service`, `darkpanel-update-recover.service`,
-`darkpanel-rollback.service` and every `darkpanel-task-*.service`,
-`darkpanel-update-*.service` and `darkpanel-rollback-*.service`) need the
+`darkpanel-rollback.service`, `darkpanel-restart.service` and every
+`darkpanel-task-*.service`, `darkpanel-update-*.service` and `darkpanel-rollback-*.service`) need the
 `admin` scope. Below it, a query or follow naming one of them is refused with
 `auth.forbidden`, and any other query or follow leaves their entries out; a
 follow's first `--lines` entries can then be fewer, as older entries do not

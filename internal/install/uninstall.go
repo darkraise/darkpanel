@@ -352,7 +352,7 @@ func (u *Uninstall) plan() []uninstallStep {
 	slices.SortStableFunc(unitSets, func(a, b core.OwnedEntry) int {
 		return cmpBool(!strings.HasSuffix(a.Path, ".timer"), !strings.HasSuffix(b.Path, ".timer"))
 	})
-	services := []string{update.ControllerUnit, update.AgentUnit, update.RollbackUnit, RecoverUnit}
+	services := []string{RestartUnit, update.ControllerUnit, update.AgentUnit, update.RollbackUnit, RecoverUnit}
 
 	servicePlan := []string{"stop and disable " + strings.Join(services, ", ")}
 	for _, line := range describe(slices.Concat(modUnits, unitSets)) {

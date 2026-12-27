@@ -2,6 +2,7 @@ package install
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -71,13 +72,13 @@ func wdUnitValue(t *testing.T, unit, text, key string) int {
 
 func TestControllerUnits(t *testing.T) {
 	units := unitsByPath(t, RoleController, []string{"10.77.0.10:7443", "[fd7a::1]:7443"}, "10.77.0.10:7443")
-	if len(units) != 5 {
-		t.Fatalf("the controller role has %d unit files, want 5", len(units))
+	if len(units) != 6 {
+		t.Fatalf("the controller role has %d unit files, want 6", len(units))
 	}
 	wantLines(t, "controller", units["/etc/systemd/system/darkpanel-controller.service"],
 		"User=darkpanel", "ExecStart=/usr/local/lib/darkpanel/darkpanel serve", "RuntimeDirectory=darkpanel-controller",
 		"Restart=on-failure", "RestartSec=2", "StartLimitIntervalSec=60", "StartLimitBurst=5", "TimeoutStartSec=30s",
-		"TimeoutStopSec=10s", "OnFailure=darkpanel-rollback.service", "NoNewPrivileges=yes", "ProtectSystem=strict",
+		"TimeoutStopSec=10s", "OnFailure=darkpanel-rollback.service darkpanel-restart.service", "NoNewPrivileges=yes", "ProtectSystem=strict",
 		"ReadWritePaths=/var/lib/darkpanel/controller", "PrivateTmp=yes", "WantedBy=multi-user.target")
 	wantLines(t, "controller", units["/etc/systemd/system/darkpanel-controller.service"], wdUnitLines()...)
 	wantLines(t, "agent", units["/etc/systemd/system/darkpanel-agent.service"], wdUnitLines()...)
@@ -85,7 +86,7 @@ func TestControllerUnits(t *testing.T) {
 		"After=network-online.target ufw.service docker.service tailscaled.service",
 		"ExecStart=/usr/local/lib/darkpanel/darkpanel agent run", "RuntimeDirectory=darkpanel-agent", "RuntimeDirectoryMode=0700",
 		"Restart=on-failure", "RestartSec=2", "StartLimitIntervalSec=60", "StartLimitBurst=5", "TimeoutStartSec=30s",
-		"TimeoutStopSec=10s", "OOMPolicy=continue", "OnFailure=darkpanel-rollback.service", "WantedBy=multi-user.target")
+		"TimeoutStopSec=10s", "OOMPolicy=continue", "OnFailure=darkpanel-rollback.service darkpanel-restart.service", "WantedBy=multi-user.target")
 	if strings.Contains(units["/etc/systemd/system/darkpanel-agent.service"], "User=") {
 		t.Error("the agent unit names a user; the agent runs as root")
 	}
@@ -143,13 +144,13 @@ func TestAgentRoleUnits(t *testing.T) {
 	for p := range units {
 		got = append(got, filepath.Base(p))
 	}
-	for _, name := range []string{"darkpanel-agent.service", "darkpanel-rollback.service", "darkpanel-update-recover.service"} {
+	for _, name := range []string{"darkpanel-agent.service", "darkpanel-rollback.service", "darkpanel-update-recover.service", RestartUnit} {
 		if _, ok := units["/etc/systemd/system/"+name]; !ok {
 			t.Errorf("the agent role lacks %s (has %v)", name, got)
 		}
 	}
-	if len(units) != 3 {
-		t.Errorf("the agent role writes %v, want three units", got)
+	if len(units) != 4 {
+		t.Errorf("the agent role writes %v, want four units", got)
 	}
 	wantLines(t, "agent", units["/etc/systemd/system/darkpanel-agent.service"], wdUnitLines()...)
 	if _, err := Units(Production(), RoleAgent, []string{"10.0.0.1:7443"}, "", nil, nil); err == nil {
@@ -157,6 +158,55 @@ func TestAgentRoleUnits(t *testing.T) {
 	}
 	if _, err := Units(Production(), RoleAgent, nil, "10.0.0.1:7443", nil, nil); err == nil {
 		t.Error("the agent role accepted --agent-advertise")
+	}
+}
+
+// TestRestartUnit runs the loop of the restart unit with stand-ins for sleep
+// and systemctl: it leaves an update alone, starts what failed, and ends once
+// nothing has.
+func TestRestartUnit(t *testing.T) {
+	text := unitsByPath(t, RoleController, nil, "")["/etc/systemd/system/"+RestartUnit]
+	wantLines(t, "restart", text, "Type=oneshot", "TimeoutStartSec=infinity",
+		"PartOf=darkpanel-controller.service darkpanel-agent.service")
+	if strings.Contains(text, "[Install]") {
+		t.Error("the restart unit can be enabled; only OnFailure= may start it")
+	}
+	_, script, ok := strings.Cut(text, "ExecStart=/bin/sh -c '")
+	if !ok {
+		t.Fatalf("no shell command in\n%s", text)
+	}
+	dir := t.TempDir()
+	recovery, log := filepath.Join(dir, "recovery"), filepath.Join(dir, "log")
+	script = strings.NewReplacer("$$", "$", "\\\n", "", "/usr/local/lib/darkpanel/darkpanel.recovery", recovery).
+		Replace(script[:strings.LastIndex(script, "'")])
+	// The third pause ends the update and the fifth finds the agent running.
+	fakes := map[string]string{
+		"sleep": `echo "sleep $1" >> "$LOG"; n=$(grep -c sleep "$LOG"); [ "$n" -lt 3 ] || rm -f "$RECOVERY"; [ "$n" -lt 9 ]`,
+		"systemctl": `case "$*" in
+"-q is-failed darkpanel-agent.service") [ "$(grep -c sleep "$LOG")" -lt 5 ];;
+"-q is-enabled darkpanel-agent.service") ;;
+"-q is-failed darkpanel-controller.service") exit 1;;
+*) echo "$*" >> "$LOG";;
+esac`,
+	}
+	for name, body := range fakes {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil { //nolint:gosec // G306: a program
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{recovery, log} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("/bin/sh", "-c", script) //nolint:gosec // G204: the unit's own command
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "LOG="+log, "RECOVERY="+recovery)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the loop ended with %v:\n%s", err, out)
+	}
+	const start = "--no-block start darkpanel-agent.service\n"
+	if got, want := string(readBytes(t, log)), "sleep 60\nsleep 120\nsleep 240\n"+start+"sleep 480\n"+start+"sleep 480\n"; got != want {
+		t.Errorf("the loop did\n%swant\n%s", got, want)
 	}
 }
 

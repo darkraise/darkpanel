@@ -126,7 +126,7 @@ func TestUninstallStopTasks(t *testing.T) {
 	if !strings.HasPrefix(out, "barrier: set the uninstall barrier and stopped "+barUnitA+", "+barUnitB+"\n") {
 		t.Errorf("output\n%s\nwant the barrier step to name the stopped units", out)
 	}
-	if got := h.systemd.recorded(); len(got) < 3 || !reflect.DeepEqual(got[:3], []string{"Stop " + barUnitA, "Stop " + barUnitB, "Stop darkpanel-controller.service"}) {
+	if got := h.systemd.recorded(); len(got) < 3 || !reflect.DeepEqual(got[:3], []string{"Stop " + barUnitA, "Stop " + barUnitB, "Stop darkpanel-restart.service"}) {
 		t.Errorf("systemd calls %v, want the active task units stopped before the services", got)
 	}
 	if n := barRows(t, h); n != 1 {

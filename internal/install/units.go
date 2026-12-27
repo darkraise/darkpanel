@@ -50,8 +50,8 @@ func CheckAgentAddress(s string) error {
 	return nil
 }
 
-// Units renders the unit files of role: the agent, rollback and boot
-// recovery units, and for the controller role also the controller unit and
+// Units renders the unit files of role: the agent, rollback, boot recovery
+// and restart units, and for the controller role also the controller unit and
 // its drop-in holding the agent listener flags and the web listeners.
 // loopback are the --listen values of the loopback web listener, none for the
 // default port. With it or web listeners the drop-in passes serve the
@@ -86,6 +86,7 @@ func Units(l Layout, role Role, agentListen []string, agentAdvertise string, loo
 		{update.AgentUnit, l.UnitPath(update.AgentUnit)},
 		{update.RollbackUnit, l.UnitPath(update.RollbackUnit)},
 		{RecoverUnit, l.UnitPath(RecoverUnit)},
+		{RestartUnit, l.UnitPath(RestartUnit)},
 	}
 	if role == RoleController {
 		files = append(files,
@@ -117,7 +118,8 @@ func renderUnit(name string, data unitData) ([]byte, error) {
 }
 
 // EnabledUnits are the unit files system install enables for role. The
-// rollback unit has no [Install] section: only OnFailure= starts it.
+// rollback and restart units have no [Install] section: only OnFailure= starts
+// them.
 func EnabledUnits(role Role) []string {
 	units := []string{update.AgentUnit, RecoverUnit}
 	if role == RoleController {

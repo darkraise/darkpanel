@@ -6,7 +6,7 @@ Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
-OnFailure=darkpanel-rollback.service
+OnFailure=darkpanel-rollback.service darkpanel-restart.service
 
 [Service]
 User=darkpanel
