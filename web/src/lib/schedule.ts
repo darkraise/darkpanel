@@ -74,6 +74,9 @@ export function fromCron(text: string): CronReading | null {
   return { calendar: `${on}*-${listOf(months, 1, 12)}-${listOf(days, 1, 31)} ${listOf(hours, 0, 23)}:${listOf(minutes, 0, 59)}:00` }
 }
 
+// What is told of a schedule of cron that has no such reading.
+export const UNREAD_CRON = "This cron form cannot be read here. Use one such as Mon..Fri 04:00"
+
 // scheduleProblem says why a schedule is refused: systemd's own words for one that it cannot
 // read name no form that it takes.
 export function scheduleProblem(message: string): string {

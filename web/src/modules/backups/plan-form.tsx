@@ -13,6 +13,7 @@ import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
 import { lines, useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
+import { fromCron, SCHEDULE_EXAMPLES, scheduleProblem, UNREAD_CRON } from "@/lib/schedule"
 import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -138,7 +139,9 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const [submitted, setSubmitted] = useState(false)
   const [leftShown, setLeftShown] = useState(false)
 
-  const wanted = schedule.trim()
+  // What the host is asked for: a schedule of cron as systemd writes it, "" where there is none.
+  const cron = fromCron(schedule)
+  const wanted = cron === null ? schedule.trim() : (cron.calendar ?? "")
   const settled = useSettled(wanted, 400)
   const check = useQuery({
     queryKey: ["resource", hostId, "backups.schedule.check", settled],
@@ -190,7 +193,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
         ? "Add at least one path, volume or database instance"
         : undefined,
     excludes: excludes.length > MAX_EXCLUDES ? `Use at most ${MAX_EXCLUDES} patterns` : undefined,
-    schedule: wanted === "" ? "Enter a schedule" : refused ? errorMessage(check.error) : undefined,
+    schedule: cron?.calendar === null ? UNREAD_CRON : wanted === "" ? "Enter a schedule" : refused ? scheduleProblem(errorMessage(check.error)) : undefined,
     keep: PERIODS.some((p) => whole(keep[p], 0, 10_000) === null) ? "Use whole numbers from 0 to 10000" : PERIODS.every((p) => Number(keep[p]) === 0) ? "Keep at least one snapshot" : undefined,
     minutes: minutes === storedMinutes || whole(minutes, 10, 1440) !== null ? undefined : "Use 10 to 1440 minutes",
   }
@@ -198,7 +201,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const slugError = shown("slug", slug !== "")
   const pathsError = shown("paths", paths.length > 0)
   const excludesError = shown("excludes", true)
-  const scheduleError = shown("schedule", wanted !== "")
+  const scheduleError = shown("schedule", schedule.trim() !== "")
   const keepError = shown("keep", true)
   const minutesError = shown("minutes", true)
   const keepsLess = plan !== undefined && errors.keep === undefined && PERIODS.some((p) => Number(keep[p]) < (plan.retention[p] ?? 0))
@@ -318,11 +321,13 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="plan-schedule">Schedule</Label>
-        <Input id="plan-schedule" value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*-*-* 02:30" className="font-mono" autoComplete="off" spellCheck={false} aria-invalid={scheduleError !== undefined} aria-describedby="plan-schedule-note" />
+        <Input id="plan-schedule" value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*-*-* 02:30" className="font-mono" autoComplete="off" spellCheck={false} aria-invalid={scheduleError !== undefined} aria-describedby={scheduleError === undefined ? "plan-schedule-examples plan-schedule-note" : "plan-schedule-note"} />
+        {scheduleError === undefined && <Note id="plan-schedule-examples">{SCHEDULE_EXAMPLES}</Note>}
         <div id="plan-schedule-note" aria-live="polite" className={scheduleError !== undefined ? "text-sm text-destructive-text" : "text-xs text-muted-foreground"}>
           {scheduleError ??
             (checked && check.data !== undefined ? (
               <>
+                {cron !== null && <span className="block">{`Saved as ${wanted}`}</span>}
                 <span className="block">{`Next runs: ${check.data.next.map((t) => formatTime(t)).join("; ")}`}</span>
                 {zoneNote(check.data.timeZone) !== null && <span className="block">{zoneNote(check.data.timeZone)}</span>}
                 {delay > 0 && <span className="block">{`Each starts up to ${durationText(delay)} later.`}</span>}

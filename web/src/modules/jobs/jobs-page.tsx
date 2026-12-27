@@ -1,27 +1,27 @@
 import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { CalendarClock, MoreHorizontal, Plus } from "lucide-react"
-import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
+import { CalendarClock, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, HOSTS_QUERY_KEY, listHosts } from "@/api/client"
+import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { DeleteItem } from "@/components/delete-item"
+import { ReadState } from "@/components/section"
 import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatTime, zoneNote } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
+import { scheduleText } from "@/lib/schedule"
 import { applied } from "@/lib/users"
 import { JournalSheet } from "@/modules/services/journal-sheet"
 import { useCanOnHost } from "@/session/can"
 import { JobForm, type JobInput } from "./job-form"
 import { jobList, jobUnit, lastResult, type Job, type JobList } from "./jobs"
-import { scheduleText } from "./schedule"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 
 // Pending is one change a menu or the form asks for, planned in ChangeDialog.
@@ -238,10 +238,9 @@ export function JobsPage({ hostId }: { hostId: string }) {
   }
 
   const jobs = list.data?.jobs ?? []
-  const failed = jobs.filter((j) => lastResult(j)[0] === "error").length
+  const failed = jobs.filter((j) => j.enabled && lastResult(j)[0] === "error").length
   const addButton = (
     <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setForm({})}>
-      <Plus aria-hidden="true" />
       Add job
     </Button>
   )
@@ -257,15 +256,7 @@ export function JobsPage({ hostId }: { hostId: string }) {
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
-        <Alert variant="destructive" role="alert">
-          <AlertTitle as="h3">Couldn't load the jobs</AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-2">
-            {errorMessage(list.error)}
-            <Button size="sm" variant="outline" onClick={() => void list.refetch()}>
-              Try again
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <ReadState what="the jobs" read={list} />
       ) : (
         <>
           {list.data.jobs.length === 0 ? (

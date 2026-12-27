@@ -11,8 +11,8 @@ import { FormDialog } from "@/components/form-frame"
 import { errorMessage, readAction } from "@/api/client"
 import { useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
+import { fromCron, SCHEDULE_EXAMPLES, scheduleProblem, UNREAD_CRON } from "@/lib/schedule"
 import type { Account } from "@/modules/users/keys"
-import { fromCron, SCHEDULE_EXAMPLES, scheduleProblem } from "./schedule"
 import { jobList, sameDefinition, SLUG_PATTERN, type Job } from "./jobs"
 
 // JobInput is the input of jobs.job.create and jobs.job.update.
@@ -102,7 +102,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
     slug: job !== undefined ? null : slug === "" ? "Enter a name" : SLUG_PATTERN.test(slug) ? null : "Use lower case letters, digits and hyphens, at most 40",
     schedule:
       calendar === null
-        ? "This cron form cannot be read here. Use one such as Mon..Fri 04:00"
+        ? UNREAD_CRON
         : calendar === ""
           ? "Enter a schedule"
           : check.isError && settled === calendar

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -261,9 +261,12 @@ describe("jobs flows", () => {
     expect(follow()?.has("since")).toBe(false)
   })
 
-  test("the header counts the failed jobs, and each job says when it last ran", async () => {
-    render()
+  test("the header counts the failed jobs that are on, and each job says when it last ran", async () => {
+    render("admin", {}, { ...jobsDefault, jobs: jobsDefault.jobs.map((j) => ({ ...j, enabled: true })) })
     expect(await screen.findByText("1 failed")).toBeTruthy()
+    cleanup()
+    render()
+    expect(await screen.findByText("None failed")).toBeTruthy()
     expect(screen.getByTitle(formatTime("2026-11-26T03:00:04Z")).textContent).toMatch(/ago$/)
     expect(screen.getByTitle(formatTime("2026-11-26T09:00:00Z")).textContent).toMatch(/^Started .* ago$/)
   })

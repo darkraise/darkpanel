@@ -182,6 +182,20 @@ describe("a new plan", () => {
     expect(planned).toEqual([])
   }, 20_000)
 
+  test("a schedule of cron is sent as systemd writes it, and one without such a reading not at all", async () => {
+    const planned = render()
+    const user = userEvent.setup()
+    await add(user)
+    const field = screen.getByLabelText("Schedule")
+    await user.clear(field)
+    await user.type(field, "0 2 * * 1-5")
+    expect(await screen.findByText("Saved as Mon..Fri *-*-* 02:00:00")).toBeTruthy()
+    await user.type(field, "x")
+    expect(await screen.findByText("This cron form cannot be read here. Use one such as Mon..Fri 04:00")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Review change" }))
+    expect(planned).toEqual([])
+  })
+
   test("a schedule systemd cannot read shows its error and cannot be reviewed", async () => {
     const planned = render({
       [CHECK]: (c) => ((c.body as { input: { schedule: string } }).input.schedule === "*-*-* 25:30" ? problem(400, "request.invalid_input", "systemd cannot read this schedule: hour 25 is out of range") : ok(scheduleNext)),

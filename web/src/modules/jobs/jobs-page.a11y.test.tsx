@@ -27,7 +27,7 @@ const STATES: [string, StubHandler, Scope, () => Promise<void>][] = [
     await screen.findByRole("status", { name: "Loading the jobs" })
   }],
   ["error", { status: 500, body: { code: "internal", detail: "boom", status: 500 } }, "admin", async () => {
-    await screen.findByText("Couldn't load the jobs")
+    await screen.findByText(/^Couldn't load the jobs: /)
   }],
   ["empty", ok(jobsEmpty), "admin", async () => {
     await screen.findByText("No Darkpanel jobs yet")
