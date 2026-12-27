@@ -149,13 +149,17 @@ func TestInviteCreatesAnUnusablePendingUser(t *testing.T) {
 	}
 
 	invite := `{"username":"mia","role":"member","grants":[{"target":"g1","role":"viewer"}],"email":"mia@example.com"}`
-	// An invite asks for the username typed (UX-1), though cancel-invite undoes it.
-	pv, err := e.plan(admin, "core.user.invite", invite)
-	if err != nil || pv.Confirmation != "mia" {
-		t.Fatalf("invite plan %+v, %v; want the confirmation phrase mia", pv, err)
+	// An admin can do anything, so inviting one asks for the username typed (UX-1); a
+	// member's invite, which cancel-invite undoes, does not.
+	pv, err := e.plan(admin, "core.user.invite", `{"username":"ada","role":"admin"}`)
+	if err != nil || pv.Confirmation != "ada" {
+		t.Fatalf("plan to invite an admin %+v, %v; want the confirmation phrase ada", pv, err)
 	}
-	_, err = e.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
-	wantErrCode(t, "an invite applied without its phrase", err, errcode.PlanConfirmationNeeded)
+	_, err = e.engine.Apply(ctx, admin, pv.PlanID, core.ApplyOptions{})
+	wantErrCode(t, "an admin's invite applied without its phrase", err, errcode.PlanConfirmationNeeded)
+	if pv, err = e.plan(admin, "core.user.invite", invite); err != nil || pv.Confirmation != "" {
+		t.Fatalf("plan to invite a member %+v, %v; want no confirmation phrase", pv, err)
+	}
 	cv := e.apply(admin, "core.user.invite", invite)
 	var out coreactions.Invitation
 	if err := json.Unmarshal(cv.Output, &out); err != nil {
