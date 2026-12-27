@@ -78,7 +78,7 @@ func (h hostUpdatePolicy) Plan(ctx context.Context, env core.Env, in core.Update
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	subject := fmt.Sprintf("host %s (%s): ", r.name, in.HostID)
+	subject := "host " + r.name + ": "
 	next := normalPolicy(in)
 	diff := []core.DiffLine{
 		{Op: "-", Text: subject + describePolicy(cur)},
