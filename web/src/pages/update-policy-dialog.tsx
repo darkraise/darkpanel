@@ -35,7 +35,7 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
   const [input, setInput] = useState<Record<string, unknown>>({})
   const firstDay = useRef<HTMLButtonElement>(null)
   const timeField = useRef<HTMLInputElement>(null)
-  const [stable, setStable] = useState<HTMLButtonElement | null>(null)
+  const [chosen, setChosen] = useState<HTMLButtonElement | null>(null)
 
   // darkraise-ui's focus trap focuses the first tabbable control when the
   // dialog mounts, before the radio group makes its checked radio tabbable,
@@ -43,10 +43,19 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
   // The dialog's portal mounts its content a render after it opens, so the
   // frame is scheduled once the radio exists, not when the phase changes.
   useEffect(() => {
-    if (phase !== "form" || stable === null) return
-    const frame = requestAnimationFrame(() => stable.focus())
+    if (phase !== "form" || chosen === null) return
+    const frame = requestAnimationFrame(() => chosen.focus())
     return () => cancelAnimationFrame(frame)
-  }, [phase, stable])
+  }, [phase, chosen])
+
+  function open() {
+    const stored = host.updatePolicy
+    setChannel(stored?.channel ?? "stable")
+    setScheduled(stored?.schedule != null)
+    setDays(stored?.schedule?.days ?? [])
+    setTime(stored?.schedule?.time ?? "")
+    setPhase("form")
+  }
 
   function reset() {
     setPhase("closed")
@@ -72,7 +81,7 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
 
   return (
     <>
-      <Button variant="outline" size={size} onClick={() => setPhase("form")}>
+      <Button variant="outline" size={size} onClick={open}>
         {label}
       </Button>
       {(phase === "form" || phase === "plan") && (
@@ -87,11 +96,11 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
             <legend className="text-sm font-medium">Channel</legend>
             <RadioGroup value={channel} onValueChange={(v) => setChannel(v as Channel)} aria-label="Channel" className="flex flex-wrap gap-4">
               <div className="flex items-center gap-2">
-                <RadioGroupItem ref={setStable} id="policy-channel-stable" value="stable" />
+                <RadioGroupItem ref={host.updatePolicy?.channel === "beta" ? undefined : setChosen} id="policy-channel-stable" value="stable" />
                 <Label htmlFor="policy-channel-stable">Stable</Label>
               </div>
               <div className="flex items-center gap-2">
-                <RadioGroupItem id="policy-channel-beta" value="beta" />
+                <RadioGroupItem ref={host.updatePolicy?.channel === "beta" ? setChosen : undefined} id="policy-channel-beta" value="beta" />
                 <Label htmlFor="policy-channel-beta">Beta</Label>
               </div>
             </RadioGroup>

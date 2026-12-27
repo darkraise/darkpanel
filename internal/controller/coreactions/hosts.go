@@ -64,6 +64,12 @@ func (h hostList) Read(ctx context.Context, env core.Env, _ NoInput) (core.HostL
 		host.Scope = access.On(id)
 		if !host.Scope.Allows(core.ScopeAdmin) {
 			host.ControllerAddress = nil
+		} else {
+			policy, err := readPolicy(ctx, env.DB.Read(), id)
+			if err != nil {
+				return core.HostList{}, err
+			}
+			host.UpdatePolicy = &policy
 		}
 		out.Hosts = append(out.Hosts, host)
 	}

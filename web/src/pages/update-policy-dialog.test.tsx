@@ -66,3 +66,15 @@ test("UX-6, UX-11: with a day chosen, a bad time moves focus to the time field",
   expect(document.activeElement).toBe(screen.getByLabelText("Time (UTC)"))
   expect(calls).toHaveLength(0)
 })
+
+test("the form starts from the stored policy, so that a look at it changes nothing", async () => {
+  const calls = stubFetch({ [PLAN]: { body: makePlan("core.host.update-policy") } })
+  const schedule = { days: ["tue", "sat"], time: "02:30" }
+  renderWithProviders(<UpdatePolicyButton host={makeHost({ id: "h1", updatePolicy: { channel: "beta", schedule } })} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Change update policy" }))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Beta" })))
+  expect(screen.getByLabelText<HTMLInputElement>("Time (UTC)").value).toBe("02:30")
+  await user.click(screen.getByRole("button", { name: "Review change" }))
+  await waitFor(() => expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { hostId: "h1", channel: "beta", schedule } }))
+})

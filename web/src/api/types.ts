@@ -11,8 +11,8 @@ export interface Session { user: SessionUser; csrfToken: string | null; expiresA
 export interface ModuleState { id: string; version: number; enabled: boolean; available: boolean; reason: string | null; checkedAt: string | null }
 export type HostState = "pending" | "enrolled" | "revoked"
 // scope is what the caller may do on the host. controllerAddress is where its agent dials the controller:
-// null below admin and while the agent does not say it, left out by a controller that does not know it.
-export interface Host { id: string; name: string; scope: Scope | ""; isLocal: boolean; state: HostState; online: boolean; lastSeenAt: string | null; agentVersion: string | null; protocolVersion: number | null; os: string | null; arch: string | null; supported: boolean; modules: ModuleState[]; ingestion: { ok: boolean; since: string; error: string | null } | null; controllerAddress?: string | null }
+// null below admin and while the agent does not say it, left out by a controller that does not know it. updatePolicy is null below admin.
+export interface Host { id: string; name: string; scope: Scope | ""; isLocal: boolean; state: HostState; online: boolean; lastSeenAt: string | null; agentVersion: string | null; protocolVersion: number | null; os: string | null; arch: string | null; supported: boolean; modules: ModuleState[]; ingestion: { ok: boolean; since: string; error: string | null } | null; controllerAddress?: string | null; updatePolicy?: { channel: Channel; schedule: { days: string[]; time: string } | null } | null }
 export interface ErrorDetail { code: string; message: string }
 export interface EnrollmentGrant { host: Host; token: string; expiresAt: string; bundle?: string }
 export type Channel = "stable" | "beta"

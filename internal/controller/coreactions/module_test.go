@@ -208,11 +208,11 @@ func TestHostList(t *testing.T) {
 		{ID: "h1", Name: "alpha", IsLocal: true, State: core.HostPending, Online: true, Modules: []core.ModuleState{
 			{ID: "demo", Version: 3, Enabled: true, Available: true, CheckedAt: ptr(t0)},
 			{ID: "extra", Version: 2, Enabled: true, Reason: ptr("tool missing"), CheckedAt: ptr(t0)},
-		}, Scope: core.ScopeAdmin},
+		}, Scope: core.ScopeAdmin, UpdatePolicy: &core.UpdatePolicy{HostID: "h1", Channel: core.ChannelStable}},
 		{ID: "h2", Name: "beta", State: core.HostPending, Modules: []core.ModuleState{
 			{ID: "demo", Version: 3, Reason: ptr(ReasonNotReported)},
 			{ID: "extra", Version: 2, Reason: ptr(ReasonNotReported)},
-		}, Scope: core.ScopeAdmin},
+		}, Scope: core.ScopeAdmin, UpdatePolicy: &core.UpdatePolicy{HostID: "h2", Channel: core.ChannelStable}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("hosts = %+v\nwant    %+v", got, want)
@@ -243,12 +243,12 @@ func TestHostListReportsAgents(t *testing.T) {
 	reported := func(id, name, state, version, arch string, local, online, supported bool) core.Host {
 		return core.Host{ID: id, Name: name, IsLocal: local, State: state, Online: online, LastSeenAt: ptr(seen),
 			AgentVersion: ptr(version), ProtocolVersion: ptr(1), OS: ptr("linux"), Arch: ptr(arch),
-			Supported: supported, Modules: []core.ModuleState{}, Scope: core.ScopeAdmin}
+			Supported: supported, Modules: []core.ModuleState{}, Scope: core.ScopeAdmin, UpdatePolicy: &core.UpdatePolicy{HostID: id, Channel: core.ChannelStable}}
 	}
 	want := []core.Host{
 		reported("h1", "omega", core.HostEnrolled, "1.3.0", "amd64", true, true, true),
 		reported("h2", "beta", core.HostEnrolled, "1.2.4", "arm64", false, false, true),
-		{ID: "h4", Name: "delta", State: core.HostPending, Modules: []core.ModuleState{}, Scope: core.ScopeAdmin},
+		{ID: "h4", Name: "delta", State: core.HostPending, Modules: []core.ModuleState{}, Scope: core.ScopeAdmin, UpdatePolicy: &core.UpdatePolicy{HostID: "h4", Channel: core.ChannelStable}},
 		reported("h3", "gamma", core.HostRevoked, "1.4.0", "amd64", false, false, false),
 	}
 	if !reflect.DeepEqual(got.Hosts, want) {
@@ -288,7 +288,8 @@ func TestHostListAfterGreeting(t *testing.T) {
 	}
 	want := []core.Host{{ID: "h1", Name: "alpha", State: core.HostEnrolled, Online: true, LastSeenAt: ptr(t0.Add(time.Minute)),
 		AgentVersion: ptr("1.3.0"), ProtocolVersion: ptr(1), OS: ptr("linux"), Arch: ptr("arm64"), Supported: true,
-		Modules: []core.ModuleState{}, Scope: core.ScopeAdmin, ControllerAddress: ptr("agents.example.com:7443")}}
+		Modules: []core.ModuleState{}, Scope: core.ScopeAdmin, ControllerAddress: ptr("agents.example.com:7443"),
+		UpdatePolicy: &core.UpdatePolicy{HostID: "h1", Channel: core.ChannelStable}}}
 	if !reflect.DeepEqual(got.Hosts, want) {
 		t.Errorf("hosts = %+v\nwant    %+v", got.Hosts, want)
 	}
@@ -324,6 +325,9 @@ func TestHostListDialAddress(t *testing.T) {
 			got[h.ID] = ""
 			if h.ControllerAddress != nil {
 				got[h.ID] = *h.ControllerAddress
+			}
+			if (h.UpdatePolicy != nil) != (h.Scope == core.ScopeAdmin) {
+				t.Errorf("%s: host %s with scope %q shows the policy %+v", name, h.ID, h.Scope, h.UpdatePolicy)
 			}
 		}
 		if !reflect.DeepEqual(got, c.want) {
@@ -409,7 +413,7 @@ func TestHostListJSON(t *testing.T) {
 	want := `{"hosts":[{"id":"h1","name":"alpha","isLocal":true,"state":"pending","online":true,"lastSeenAt":null,` +
 		`"agentVersion":null,"protocolVersion":null,"os":null,"arch":null,"supported":false,"modules":[` +
 		`{"id":"demo","version":1,"enabled":true,"available":true,"reason":null,"checkedAt":"2026-10-17T00:00:00Z"}],` +
-		`"ingestion":null,"controllerAddress":null,"scope":"admin"}]}`
+		`"ingestion":null,"controllerAddress":null,"updatePolicy":{"hostId":"h1","channel":"stable","schedule":null},"scope":"admin"}]}`
 	if !jsonEqual(t, raw, want) {
 		t.Errorf("output = %s\nwant     %s", raw, want)
 	}

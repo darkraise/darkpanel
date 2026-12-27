@@ -95,6 +95,9 @@ type Host struct {
 	// ControllerAddress is only for callers who are admin on the host. No
 	// change's output holds it, because others may read that.
 	ControllerAddress *string `json:"controllerAddress" jsonschema:"nullable" jsonschema_description:"The host:port at which the agent dials this controller; null for a caller below admin on the host, for an agent that has not said it, and in the answer of a change."`
+
+	// UpdatePolicy is for the same callers, so that a form starts from what is stored.
+	UpdatePolicy *UpdatePolicy `json:"updatePolicy" jsonschema:"nullable" jsonschema_description:"The release channel the host follows and its weekly update window; null for a caller below admin on the host and in the answer of a change."`
 }
 
 // IngestionStatus is a host's journal ingestion health.
