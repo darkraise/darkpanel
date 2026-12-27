@@ -1,10 +1,10 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Trash2 } from "lucide-react"
+import { BadgeCheck, Trash2 } from "lucide-react"
+import { Empty } from "@/components/visual/empty"
 import { Field, MarkBadges, ReadFailure } from "./list-parts"
 import { readCertificateList } from "./list-replies"
 import { FormDialog } from "@/components/form-frame"
@@ -48,8 +48,8 @@ function RequestForm({ initial, onCancel, onPlan }: { initial: string; onCancel:
   )
 }
 
-function CertificateTable({ items, onRemove }: { items: CertificateView[]; onRemove: (c: CertificateView) => void }) {
-  if (items.length === 0) return <EmptyState title="No certificates" />
+function CertificateTable({ items, action, onRemove }: { items: CertificateView[]; action: ReactNode; onRemove: (c: CertificateView) => void }) {
+  if (items.length === 0) return <Empty icon={BadgeCheck} title="No certificates" action={action} />
   return (
     <Table aria-label="Certificates">
       <TableHeader>
@@ -97,6 +97,13 @@ export function CertificatesTab({ hostId }: { hostId: string }) {
     queryFn: () => readCertificateList(hostId),
   })
 
+  // An empty list offers it itself. Before the answer it would move from under the pointer.
+  const offered = query.data === undefined ? query.isError : query.data.items.length > 0
+  const add = (
+    <Can need="operate">
+      <Button onClick={() => setOpen("")}>Request certificate</Button>
+    </Can>
+  )
   let content
   if (query.data === undefined) {
     content = query.isPending ? <Spinner aria-label="Loading certificates" /> : <ReadFailure error={query.error} />
@@ -106,6 +113,7 @@ export function CertificatesTab({ hostId }: { hostId: string }) {
         {query.isError && <ReadFailure error={query.error} />}
         <CertificateTable
           items={query.data.items}
+          action={add}
           onRemove={(c) => setPending({ action: "npm.certificate.remove", title: `Remove certificate ${certLabel(c)}`, input: { id: c.id } })}
         />
       </>
@@ -114,9 +122,7 @@ export function CertificatesTab({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
-        <Can need="operate"><Button onClick={() => setOpen("")}>Request certificate</Button></Can>
-      </div>
+      {offered && <div className="flex justify-end">{add}</div>}
       {content}
       {open !== null && (
         <RequestForm

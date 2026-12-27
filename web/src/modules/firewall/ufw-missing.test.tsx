@@ -1,23 +1,34 @@
 import { screen } from "@testing-library/react"
-import { expect, test } from "vitest"
+import userEvent from "@testing-library/user-event"
+import { expect, test, vi } from "vitest"
 import { MISSING } from "@/test/missing-programs"
-import { makeHost, memberSession, renderWithProviders } from "@/test/utils"
+import { makeHost, makePlan, memberSession, renderWithProviders, stubFetch } from "@/test/utils"
 import { FirewallUnavailable } from "./ufw-missing"
 
 const system = { id: "system", version: 1, enabled: true, available: true, reason: null, checkedAt: null }
 
-test("a host without UFW leads to its packages", () => {
-  renderWithProviders(<FirewallUnavailable host={makeHost({ modules: [system] })} reason={MISSING.firewall} />)
+const render = (host = makeHost({ modules: [system] }), options = {}) => renderWithProviders(<FirewallUnavailable host={host} reason={MISSING.firewall} />, options)
+
+test("a host without UFW offers its install through a reviewed change", async () => {
+  const calls = stubFetch({
+    "GET /api/v1/hosts/h1/modules/system/availability": { body: { module: "system", available: true, reason: null, actions: [] } },
+    "POST /api/v1/hosts/h1/actions/system.packages.install/v1/plan": { body: makePlan("system.packages.install", { hostId: "h1" }) },
+  })
+  render()
   expect(screen.getByText("UFW is not installed")).toBeTruthy()
-  expect(screen.getByRole("link", { name: "Open packages" }).getAttribute("href")).toBe("/hosts/h1/system/packages")
+  await userEvent.setup().click(screen.getByRole("button", { name: "Install UFW" }))
+  expect(await screen.findByRole("dialog", { name: "Install UFW" })).toBeTruthy()
+  await screen.findByRole("button", { name: "Apply" })
+  expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { names: ["ufw"] } })
+  vi.unstubAllGlobals()
 })
 
-test("nobody is led to packages that he cannot install", () => {
-  const { unmount } = renderWithProviders(<FirewallUnavailable host={makeHost({ modules: [system] })} reason={MISSING.firewall} />, { session: memberSession("read"), hostScope: "read" })
-  expect(screen.queryByRole("link", { name: "Open packages" })).toBeNull()
+test("nobody is offered an install that he cannot ask for", () => {
+  const { unmount } = render(undefined, { session: memberSession("read"), hostScope: "read" })
+  expect(screen.queryByRole("button")).toBeNull()
   unmount()
-  renderWithProviders(<FirewallUnavailable host={makeHost({ modules: [{ ...system, enabled: false }] })} reason={MISSING.firewall} />)
-  expect(screen.queryByRole("link", { name: "Open packages" })).toBeNull()
+  render(makeHost({ modules: [{ ...system, enabled: false }] }))
+  expect(screen.queryByRole("button")).toBeNull()
 })
 
 test("another reason is shown as the host gives it", () => {

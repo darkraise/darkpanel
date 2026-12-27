@@ -237,10 +237,15 @@ walk("Nginx Proxy Manager", async (page, shot) => {
   const { host } = await serve(page, "nftablesOff")
   const absent = npInstance({ deployed: false, containerId: "", image: "", running: false, apiReady: false, public: "no", adminEmail: "" })
   await page.route(/\/actions\/npm\.instance\.status\/v1\/read$/, (r) => json(r, { output: absent }))
-  await load(page, `/hosts/${HOST_ID}/npm`, page.getByRole("link", { name: "Open the firewall" }))
+  const deploy = button(page, "Deploy Nginx Proxy Manager")
+  await load(page, `/hosts/${HOST_ID}/npm`, deploy)
+  await deploy.click()
+  await expect(page.getByRole("link", { name: "Open the firewall" })).toBeVisible()
   await shot("npm-closed")
   host.docker = dockerStates.nftablesOpen
-  await load(page, `/hosts/${HOST_ID}/npm`, page.getByText("Ports 80 and 443 will be open to everyone over IPv4."))
+  await load(page, `/hosts/${HOST_ID}/npm`, deploy)
+  await deploy.click()
+  await expect(page.getByText("Ports 80 and 443 will be open to everyone over IPv4.")).toBeVisible()
   await shot("npm-open")
 })
 

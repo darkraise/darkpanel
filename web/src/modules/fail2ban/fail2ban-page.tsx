@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ShieldCheck, X } from "lucide-react"
+import { ShieldBan, ShieldCheck, X } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
@@ -14,6 +14,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { NotInstalled } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
+import type { Status as PillStatus } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
 import { applied } from "@/lib/users"
 import { useCanOnHost } from "@/session/can"
@@ -342,6 +345,12 @@ function SettingsCard({ settings, fixed, onReview }: { settings: Settings; fixed
   )
 }
 
+function pillOf(s: Status): { status: PillStatus; label: string } {
+  if (!s.installed) return { status: "off", label: "Not installed" }
+  if (s.service === "active") return { status: "ok", label: "Running" }
+  return s.service === "failed" ? { status: "error", label: "Failed" } : { status: "warn", label: "Not running" }
+}
+
 // Fail2banPage shows fail2ban's jails and bans, unbans for operators, and
 // installs and configures it for admins (UI-4, UX-6).
 export function Fail2banPage({ hostId }: { hostId: string }) {
@@ -378,21 +387,16 @@ export function Fail2banPage({ hostId }: { hostId: string }) {
           </Alert>
         )}
         {!s.installed ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                <h3 className="text-base font-semibold">fail2ban is not installed</h3>
-              </CardTitle>
-              <CardDescription>It bans addresses that keep failing to log in over SSH.</CardDescription>
-            </CardHeader>
-            {admin && !s.crowdsec && (
-              <CardContent>
-                <Button onClick={() => setPending({ action: "fail2ban.package.install", title: "Install fail2ban", input: {}, done: "fail2ban installed" })}>
-                  Install fail2ban
-                </Button>
-              </CardContent>
-            )}
-          </Card>
+          <NotInstalled
+            icon={ShieldBan}
+            name="fail2ban"
+            description="It bans addresses that keep failing to log in over SSH."
+            action={
+              admin && !s.crowdsec ? (
+                <Button onClick={() => setPending({ action: "fail2ban.package.install", title: "Install fail2ban", input: {}, done: "fail2ban installed" })}>Install fail2ban</Button>
+              ) : undefined
+            }
+          />
         ) : (
           <>
             <JailsCard jails={s.jails} service={s.service} />
@@ -410,7 +414,7 @@ export function Fail2banPage({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="sr-only">Intrusion prevention</h2>
+      <SectionHeader icon={ShieldBan} title="Intrusion prevention" status={status.data === undefined ? undefined : pillOf(status.data)} />
       {body}
       {pending !== null && (
         <ChangeDialog

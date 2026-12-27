@@ -1,13 +1,13 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Textarea } from "darkraise-ui/components/textarea"
-import { Trash2 } from "lucide-react"
+import { ListChecks, Trash2 } from "lucide-react"
+import { Empty } from "@/components/visual/empty"
 import { MarkBadges, ReadFailure } from "./list-parts"
 import { readAccessListList } from "./list-replies"
 import { FormDialog } from "@/components/form-frame"
@@ -76,8 +76,8 @@ function AccessListForm({ initial, onCancel, onPlan }: { initial: Draft; onCance
   )
 }
 
-function AccessListTable({ items, onRemove }: { items: AccessListView[]; onRemove: (a: AccessListView) => void }) {
-  if (items.length === 0) return <EmptyState title="No access lists" />
+function AccessListTable({ items, action, onRemove }: { items: AccessListView[]; action: ReactNode; onRemove: (a: AccessListView) => void }) {
+  if (items.length === 0) return <Empty icon={ListChecks} title="No access lists" action={action} />
   return (
     <Table aria-label="Access lists">
       <TableHeader>
@@ -125,6 +125,13 @@ export function AccessListsTab({ hostId }: { hostId: string }) {
     queryFn: () => readAccessListList(hostId),
   })
 
+  // An empty list offers it itself. Before the answer it would move from under the pointer.
+  const offered = query.data === undefined ? query.isError : query.data.items.length > 0
+  const add = (
+    <Can need="operate">
+      <Button onClick={() => setOpen(EMPTY)}>Add access list</Button>
+    </Can>
+  )
   let content
   if (query.data === undefined) {
     content = query.isPending ? <Spinner aria-label="Loading access lists" /> : <ReadFailure error={query.error} />
@@ -134,6 +141,7 @@ export function AccessListsTab({ hostId }: { hostId: string }) {
         {query.isError && <ReadFailure error={query.error} />}
         <AccessListTable
           items={query.data.items}
+          action={add}
           onRemove={(a) => setPending({ action: "npm.accesslist.remove", title: `Remove access list ${a.name}`, input: { id: a.id } })}
         />
       </>
@@ -142,9 +150,7 @@ export function AccessListsTab({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
-        <Can need="operate"><Button onClick={() => setOpen(EMPTY)}>Add access list</Button></Can>
-      </div>
+      {offered && <div className="flex justify-end">{add}</div>}
       {content}
       {open !== null && (
         <AccessListForm

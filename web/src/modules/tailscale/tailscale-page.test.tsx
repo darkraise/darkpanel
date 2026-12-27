@@ -26,7 +26,8 @@ vi.mock("./node-controls", () => ({
   NodeControls: (props: { hostId: string; status: unknown }) => <p data-testid="node-controls">{JSON.stringify(props)}</p>,
 }))
 vi.mock("./package-panel", () => ({
-  PackagePanel: (props: { hostId: string; available: boolean }) => <p data-testid="package-panel">{JSON.stringify(props)}</p>,
+  PackagePanel: (props: { hostId: string }) => <p data-testid="package-panel">{JSON.stringify(props)}</p>,
+  InstallTailscale: () => <button>Install Tailscale</button>,
 }))
 vi.mock("@/modules/tailnet/tailnet-change", () => ({
   TailnetChange: ({ action, title, input, onClose }: { action: string; title: string; input: Record<string, unknown> | null; onClose: () => void }) =>
@@ -56,11 +57,6 @@ function tpStatus(over: Partial<TailscaleStatus> = {}): TailscaleStatus {
     tailnet: "example.com", magicDNSSuffix: "tail1234.ts.net", preferredDerp: "fra", runSSH: true,
     peers: [tpPeer()], health: [], ...over,
   }
-}
-
-const tpUnavailable: StubHandler = {
-  status: 503,
-  body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail: "tailscaled does not answer on its socket", code: "tailscale.unavailable" },
 }
 
 function tpRender(path: string, status: StubHandler = { body: tpStatus() }, hostScope: Scope = "admin") {
@@ -99,7 +95,7 @@ test("the Latency tab mounts the latency panel for the host", async () => {
 test("the Package tab tells the panel that tailscaled answers", async () => {
   tpRender("/hosts/h1/tailscale")
   await userEvent.setup().click(await screen.findByRole("tab", { name: "Package" }))
-  expect(tpProps("package-panel")).toEqual({ hostId: "h1", available: true })
+  expect(tpProps("package-panel")).toEqual({ hostId: "h1" })
 })
 
 test.each([
@@ -117,13 +113,15 @@ test("a node that is logged out offers to join the tailnet and reads its status 
   const { calls } = tpRender("/hosts/h1/tailscale", { body: tpStatus({ backendState: "NeedsLogin", self: null, peers: [] }) })
   const user = userEvent.setup()
   const join = await screen.findByRole("button", { name: "Join tailnet" })
-  const tags = screen.getByRole("textbox", { name: "Tailscale tags" })
-  expect(join).toHaveProperty("disabled", true)
+  const tags = screen.getByRole("textbox", { name: "Tags for this host" })
+  await user.click(join)
+  expect(screen.getByText("Enter a tag, such as tag:server")).toBeTruthy()
   await user.type(tags, "server")
-  expect(join).toHaveProperty("disabled", true)
+  expect(screen.getByText("Write server as tag:name, in lower case letters, digits and hyphens")).toBeTruthy()
+  await user.click(join)
+  expect(screen.queryByRole("dialog")).toBeNull()
   await user.clear(tags)
   await user.type(tags, "tag:server, tag:web")
-  expect(join).toHaveProperty("disabled", false)
   await user.click(join)
   expect(screen.getByTestId("join-action").textContent).toBe("tailnet.node.join")
   expect(JSON.parse(screen.getByTestId("join-input").textContent ?? "")).toEqual({ hostId: "h1", tags: ["tag:server", "tag:web"] })
@@ -134,21 +132,42 @@ test("a node that is logged out offers to join the tailnet and reads its status 
   await waitFor(() => expect(reads()).toBe(2))
 })
 
-test("a node whose tailscaled does not answer says so to who may not install it", async () => {
-  tpRender("/hosts/h1/tailscale", tpUnavailable, "read")
-  expect(await screen.findByText("Tailscale is not installed on this host, or tailscaled does not answer.")).toBeTruthy()
-  expect(screen.queryByTestId("package-panel")).toBeNull()
+const tpWithout = (detail: string): StubHandler => ({
+  status: 503,
+  body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail, code: "tailscale.unavailable" },
+})
+const MISSING = "Tailscale is not installed on this host"
+
+test("a host without Tailscale says so to who may not install it", async () => {
+  tpRender("/hosts/h1/tailscale", tpWithout(MISSING), "read")
+  expect(await screen.findByText("Tailscale is not installed")).toBeTruthy()
+  expect(screen.getByText("Not installed")).toBeTruthy()
+  expect(screen.queryByRole("button")).toBeNull()
 })
 
-test("a node whose tailscaled does not answer offers the install and joins with the package", async () => {
-  tpRender("/hosts/h1/tailscale", tpUnavailable)
-  await screen.findByTestId("package-panel")
-  expect(tpProps("package-panel")).toEqual({ hostId: "h1", available: false })
+test("a host without Tailscale offers the install first, and to join with it", async () => {
+  tpRender("/hosts/h1/tailscale", tpWithout(MISSING))
+  const install = await screen.findByRole("button", { name: "Install Tailscale" })
   expect(screen.queryByRole("tablist")).toBeNull()
   const user = userEvent.setup()
-  await user.type(screen.getByRole("textbox", { name: "Tailscale tags" }), "tag:server")
-  await user.click(screen.getByRole("button", { name: "Join tailnet" }))
+  const tags = screen.getByRole("textbox", { name: "Tags for this host" })
+  expect(install.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  await user.type(tags, "tag:server")
+  await user.click(screen.getByRole("button", { name: "Install and join" }))
   expect(JSON.parse(screen.getByTestId("join-input").textContent ?? "")).toEqual({ hostId: "h1", tags: ["tag:server"], install: true })
+})
+
+test("a host whose tailscaled has stopped leads to its service, and offers no install", async () => {
+  tpRender("/hosts/h1/tailscale", tpWithout("tailscaled does not answer on its socket"))
+  expect((await screen.findByRole("link", { name: "Open its service" })).getAttribute("href")).toBe("/hosts/h1/services?q=tailscaled")
+  expect(screen.getByText("Not running")).toBeTruthy()
+  expect(screen.queryByRole("button")).toBeNull()
+})
+
+test("an older agent does not say which it is", async () => {
+  tpRender("/hosts/h1/tailscale", tpWithout("Tailscale unavailable"))
+  expect(await screen.findByText("Not installed or not running")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Install Tailscale" })).toBeTruthy()
 })
 
 test("any other failed status read shows the server's reason and nothing else", async () => {

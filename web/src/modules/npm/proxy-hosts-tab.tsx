@@ -1,13 +1,13 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Pencil, Trash2 } from "lucide-react"
+import { Globe, Pencil, Trash2 } from "lucide-react"
+import { Empty } from "@/components/visual/empty"
 import { Field, MarkBadges, ReadFailure } from "./list-parts"
 import { readProxyHostList } from "./list-replies"
 import { FormDialog } from "@/components/form-frame"
@@ -156,8 +156,8 @@ function ProxyHostForm({ initial, editing, filled, onCancel, onPlan }: { initial
   )
 }
 
-function ProxyHostTable({ items, onEdit, onRemove }: { items: ProxyHostView[]; onEdit: (h: ProxyHostView) => void; onRemove: (h: ProxyHostView) => void }) {
-  if (items.length === 0) return <EmptyState title="No proxy hosts" />
+function ProxyHostTable({ items, action, onEdit, onRemove }: { items: ProxyHostView[]; action: ReactNode; onEdit: (h: ProxyHostView) => void; onRemove: (h: ProxyHostView) => void }) {
+  if (items.length === 0) return <Empty icon={Globe} title="No proxy hosts" action={action} />
   return (
     <Table aria-label="Proxy hosts">
       <TableHeader>
@@ -227,6 +227,13 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
     }
   }
 
+  // An empty list offers it itself. Before the answer it would move from under the pointer.
+  const offered = query.data === undefined ? query.isError : query.data.items.length > 0
+  const add = (
+    <Can need="operate">
+      <Button onClick={() => setDialog({ editing: null, draft: EMPTY })}>Add proxy host</Button>
+    </Can>
+  )
   let content
   if (query.data === undefined) {
     content = query.isPending ? <Spinner aria-label="Loading proxy hosts" /> : <ReadFailure error={query.error} />
@@ -236,6 +243,7 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
         {query.isError && <ReadFailure error={query.error} />}
         <ProxyHostTable
           items={query.data.items}
+          action={add}
           onEdit={(h) => setDialog({ editing: h, draft: draftOf(h) })}
           onRemove={(h) => setPending({ action: "npm.proxyhost.remove", title: `Remove proxy host ${namesOf(h)}`, input: { id: h.id } })}
         />
@@ -245,9 +253,7 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
-        <Can need="operate"><Button onClick={() => setDialog({ editing: null, draft: EMPTY })}>Add proxy host</Button></Can>
-      </div>
+      {offered && <div className="flex justify-end">{add}</div>}
       {content}
       {dialog !== null && (
         <ProxyHostForm

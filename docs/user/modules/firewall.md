@@ -24,9 +24,8 @@ reason:
   `nftables` package. Without it the host counts as an unsupported
   configuration, because Darkpanel cannot read every rule.
 
-Without UFW, the Firewall tab says "UFW is not installed" and leads to the
-**Packages** tab of the [System](system.md) page: install the package `ufw`
-there. That does not turn UFW on. The tab says the same soon after somebody
+Without UFW, the Firewall tab says "UFW is not installed" and offers **Install
+UFW**, which installs the package `ufw`. That does not turn UFW on. The tab says the same soon after somebody
 removed UFW on the host.
 
 The Docker integration needs more, which "Docker integration" below lists.

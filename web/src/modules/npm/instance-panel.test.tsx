@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
+import userEvent, { type UserEvent } from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { dockerStates, fwDocker, fwStatus } from "@/modules/firewall/fixtures"
@@ -78,6 +78,22 @@ function ipRender(status: InstanceStatus, routes: Record<string, StubHandler> = 
   return { calls, ...result }
 }
 
+async function ipDeploy(user: UserEvent): Promise<HTMLElement> {
+  await user.click(await screen.findByRole("button", { name: "Deploy Nginx Proxy Manager" }))
+  return screen.findByRole("dialog", { name: "Deploy Nginx Proxy Manager" })
+}
+
+test("a review that is left brings the filled form back", async () => {
+  ipRender(ipNotDeployed())
+  const user = userEvent.setup()
+  const form = await ipDeploy(user)
+  await user.type(within(form).getByLabelText("Let's Encrypt email"), "ops@example.com")
+  await waitFor(() => expect(within(form).queryByRole("status", { name: "Loading the firewall state" })).toBeNull())
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  await user.click(await screen.findByRole("button", { name: "Back" }))
+  expect((await screen.findByLabelText<HTMLInputElement>("Let's Encrypt email")).value).toBe("ops@example.com")
+})
+
 function ipValue(label: string): string | null {
   return screen.getByText(label).nextElementSibling?.textContent ?? null
 }
@@ -127,16 +143,12 @@ test.each([
 ])("deploys with the integration flag read from firewall.docker when it is %s", async (_, docker, status, integration, firewall, ipv6, hint) => {
   const { calls } = ipRender(ipNotDeployed(), { [IP_DOCKER]: { body: docker }, [IP_FWSTATUS]: { body: status } })
   const user = userEvent.setup()
-  const form = await screen.findByRole("form", { name: "Deploy" })
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const form = await ipDeploy(user)
   for (const line of hint) expect(await within(form).findByText(line)).toBeTruthy()
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "Enter an email address")
   await user.type(within(form).getByLabelText("Let's Encrypt email"), " ops@example.com ")
-  expect(plan.hasAttribute("disabled")).toBe(false)
-  await user.click(plan)
-  const dialog = await screen.findByRole("dialog", { name: "Deploy Nginx Proxy Manager" })
-  await within(dialog).findByLabelText("Planned changes")
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  await screen.findByLabelText("Planned changes")
   expect(ipPlanPath(calls)).toBe("/api/v1/actions/npm.instance.deploy-public/v2/plan")
   expect(ipPlanBodies(calls)).toEqual([{ input: { hostId: "h1", acmeEmail: "ops@example.com", integration, firewall, ipv6 } }])
 })
@@ -150,45 +162,45 @@ test.each([
 ])("asks for no UFW rule while Docker uses nftables without the integration, which %s", async (_, docker, text, link, active = true) => {
   const { calls } = ipRender(ipNotDeployed(), { [IP_DOCKER]: { body: docker }, [IP_FWSTATUS]: { body: fwStatus({ active }) } })
   const user = userEvent.setup()
-  const form = within(await screen.findByRole("form", { name: "Deploy" }))
+  const form = within(await ipDeploy(user))
   expect(await form.findByText(text)).toBeTruthy()
   expect(form.queryByText("The deploy allows ports 80 and 443 in the firewall as its last step.")).toBeNull()
   const six = form.queryByRole("group", { name: "Open them over IPv6" })
   expect(six?.textContent.includes("sudo ufw allow proto tcp from ::/0 to any port 80,443")).toBe(docker === dockerStates.nftablesOpen && active ? true : undefined)
   expect(form.queryByRole("link", { name: "Open the firewall" })?.getAttribute("href")).toBe(link ? "/hosts/h1/firewall" : undefined)
   await user.type(form.getByLabelText("Let's Encrypt email"), "ops@example.com")
-  await user.click(form.getByRole("button", { name: "Plan" }))
+  await user.click(form.getByRole("button", { name: "Review change" }))
   await screen.findByLabelText("Planned changes")
   expect(ipPlanBodies(calls)).toEqual([{ input: { hostId: "h1", acmeEmail: "ops@example.com", integration: false, firewall: false, ipv6: true } }])
 })
 
-test("keeps Plan off and shows the reason while firewall.status cannot be read", async () => {
+test("plans nothing and shows the reason while firewall.status cannot be read", async () => {
   ipRender(ipNotDeployed(), {
     [IP_FWSTATUS]: { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the firewall status cannot be read", code: "module.unavailable" } },
   })
   const user = userEvent.setup()
-  const form = await screen.findByRole("form", { name: "Deploy" })
+  const form = await ipDeploy(user)
   await within(form).findByText("the firewall status cannot be read")
   await user.type(within(form).getByLabelText("Let's Encrypt email"), "ops@example.com")
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "The firewall of this host has to be read first")
 })
 
-test("keeps Plan off and shows the reason while firewall.docker cannot be read", async () => {
+test("plans nothing and shows the reason while firewall.docker cannot be read", async () => {
   ipRender(ipNotDeployed(), {
     [IP_DOCKER]: { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the firewall module is unavailable", code: "module.unavailable" } },
   })
   const user = userEvent.setup()
-  const form = await screen.findByRole("form", { name: "Deploy" })
+  const form = await ipDeploy(user)
   await user.type(within(form).getByLabelText("Let's Encrypt email"), "ops@example.com")
   expect((await within(form).findByRole("alert")).textContent).toBe("the firewall module is unavailable")
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await expectMissing(user, form, "The firewall of this host has to be read first")
 })
 
 test.each([
-  ["without UFW", { reason: MISSING.firewall }, "Nginx Proxy Manager is deployed with UFW, which is not installed on web-1.", true],
-  ["with an old UFW", { reason: "UFW 0.30 is older than 0.35" }, "The deploy reads the firewall first, which is unavailable on web-1: UFW 0.30 is older than 0.35.", false],
-  ["with the module off", { enabled: false }, "The deploy reads the firewall first, and the Firewall module is off on web-1.", false],
-])("a host %s says so once, in place of the form", async (_, over, text, link) => {
+  ["without UFW", { reason: MISSING.firewall }, "It is deployed with UFW, which is not installed on web-1.", true],
+  ["with an old UFW", { reason: "UFW 0.30 is older than 0.35" }, "Its deploy reads the firewall first, which is unavailable on web-1: UFW 0.30 is older than 0.35.", false],
+  ["with the module off", { enabled: false }, "Its deploy reads the firewall first, and the Firewall module is off on web-1.", false],
+])("a host %s says so once, in place of the button that deploys", async (_, over, text, install) => {
   const state = (id: string) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null })
   const gone = { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "module firewall is unavailable on host h1", code: "module.unavailable" } }
   ipRender(ipNotDeployed(), {
@@ -198,13 +210,14 @@ test.each([
   })
   expect(await screen.findByText(text)).toBeTruthy()
   expect(screen.queryByRole("alert")).toBeNull()
-  expect(screen.queryByRole("form", { name: "Deploy" })).toBeNull()
-  expect(screen.queryByRole("link", { name: "Open packages" })?.getAttribute("href")).toBe(link ? "/hosts/h1/system/packages" : undefined)
+  expect(screen.queryByRole("button", { name: "Deploy Nginx Proxy Manager" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Install UFW" }) !== null).toBe(install)
 })
 
 test("one reason that both reads of the firewall give is shown once", async () => {
   const gone = { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "the firewall cannot be read", code: "module.unavailable" } }
   ipRender(ipNotDeployed(), { [IP_DOCKER]: gone, [IP_FWSTATUS]: gone })
+  await ipDeploy(userEvent.setup())
   expect((await screen.findAllByRole("alert")).map((a) => a.textContent)).toEqual(["the firewall cannot be read"])
 })
 

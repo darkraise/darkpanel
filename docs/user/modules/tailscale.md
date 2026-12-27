@@ -183,7 +183,13 @@ identity](../sign-in.md#tailscale-identity) stops, and new hosts can no longer
 enrolled. A Tailscale older than 1.104 loses its addresses when it restarts
 while the server is down.
 
-In the web, the **Tailscale** tab of a host that is signed out has the field
+In the web, the **Tailscale** tab of a host without Tailscale has **Install
+Tailscale**. An admin can also give **Tags for this host** there, each beginning
+with `tag:`, and press **Install and join**, which [joins it to the
+tailnet](tailnet.md) in the same change. Where `tailscaled` has stopped, the tab
+leads to its service.
+
+The tab of a host that is signed out has the field
 **Control server (optional)** beside the auth key, for admins. When this
 controller deployed a Headscale server, the button **Join hs.example.com** there
 makes the key itself; with more than one server it reads **Join a Headscale

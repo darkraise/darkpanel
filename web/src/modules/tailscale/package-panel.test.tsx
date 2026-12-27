@@ -1,11 +1,12 @@
+import type { ReactElement } from "react"
 import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { renderWithProviders, stubFetch, type FetchCall } from "@/test/utils"
-import { PackagePanel } from "./package-panel"
+import { InstallTailscale, PackagePanel } from "./package-panel"
 
-function ppRender(available: boolean) {
+function ppRender(panel: ReactElement) {
   const plan = (call: FetchCall) => {
     const action = call.path.split("/")[6] ?? ""
     return {
@@ -20,7 +21,7 @@ function ppRender(available: boolean) {
     "POST /api/v1/hosts/h1/actions/tailscale.package.install/v1/plan": plan,
     "POST /api/v1/hosts/h1/actions/tailscale.package.update/v1/plan": plan,
   })
-  const { container } = renderWithProviders(<PackagePanel hostId="h1" available={available} />)
+  const { container } = renderWithProviders(panel)
   return { calls, container }
 }
 
@@ -31,10 +32,8 @@ async function ppPlanned(calls: FetchCall[], title: string): Promise<{ path: str
   return { path: call?.path ?? "", body: call?.body }
 }
 
-test("a host where tailscaled does not answer offers the install and no update", async () => {
-  const { calls } = ppRender(false)
-  expect(screen.getByText("Tailscale is not installed on this host, or tailscaled does not answer.")).toBeTruthy()
-  expect(screen.queryByRole("button", { name: "Update Tailscale" })).toBeNull()
+test("Install Tailscale plans the install", async () => {
+  const { calls } = ppRender(<InstallTailscale hostId="h1" />)
   await userEvent.setup().click(screen.getByRole("button", { name: "Install Tailscale" }))
   expect(await ppPlanned(calls, "Install Tailscale")).toEqual({
     path: "/api/v1/hosts/h1/actions/tailscale.package.install/v1/plan",
@@ -42,9 +41,8 @@ test("a host where tailscaled does not answer offers the install and no update",
   })
 })
 
-test("a host where tailscaled answers offers the update and no install", async () => {
-  const { calls } = ppRender(true)
-  expect(screen.queryByRole("button", { name: "Install Tailscale" })).toBeNull()
+test("the package panel plans the update", async () => {
+  const { calls } = ppRender(<PackagePanel hostId="h1" />)
   await userEvent.setup().click(screen.getByRole("button", { name: "Update Tailscale" }))
   expect(await ppPlanned(calls, "Update Tailscale")).toEqual({
     path: "/api/v1/hosts/h1/actions/tailscale.package.update/v1/plan",
@@ -53,6 +51,6 @@ test("a host where tailscaled answers offers the update and no install", async (
 })
 
 test("the package panel has no accessibility violations", async () => {
-  const { container } = ppRender(true)
+  const { container } = ppRender(<PackagePanel hostId="h1" />)
   expect(await axe(container)).toHaveNoViolations()
 })

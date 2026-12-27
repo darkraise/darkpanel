@@ -78,18 +78,20 @@ to this page. **Admin exposure not checked** names the enrolled hosts that could
 not be asked, such as one that is offline. It goes away once they answer, or when
 you revoke a host that is gone for good.
 
-The page has four tabs.
+While no instance exists, the page says **Nginx Proxy Manager is not
+installed**. **Deploy Nginx Proxy Manager** opens a form that asks for the
+**Let's Encrypt email**. The deploy needs the firewall module: without UFW the
+page says so and offers **Install UFW** instead. The form reads the Docker
+integration and the firewall status of the host and says how the ports will be opened: by the integration,
+by UFW rules the deploy adds, or by you. Where Docker uses nftables and the
+integration is off, it says that UFW closes the ports, with a link to the
+firewall page, or that they will be open to everyone, over IPv6 with a command
+of its own. **Review change** shows the plan
+of `npm.instance.deploy-public` version 2 with what the form read.
 
-- **Instance** shows the deploy form while no instance exists. The form asks for
-  the **Let's Encrypt email**. It needs the firewall module: without UFW the tab
-  says so and leads to the packages of the host. The form reads the Docker
-  integration and the firewall status of the host and says how the ports will be opened: by the integration,
-  by UFW rules the deploy adds, or by you. Where Docker uses nftables and the
-  integration is off, it says that UFW closes the ports, with a link to the
-  firewall page, or that they will be open to everyone, over IPv6 with a command
-  of its own. **Plan** shows the plan
-  of `npm.instance.deploy-public` version 2 with what the form read. Once an
-  instance exists, the tab lists its status, whether its API answers, its image
+Once an instance exists, the page has four tabs.
+
+- **Instance** lists its status, whether its API answers, its image
   and the image this release pins, the admin email, whether it is public, and
   its admin interface. It warns while public access is not confirmed. Its
   buttons are **Confirm public** (until confirmed), **Upgrade**, **Remove

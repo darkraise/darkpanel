@@ -1,19 +1,25 @@
-import { Link } from "react-router"
+import { useState } from "react"
 import { BrickWall } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import type { Host } from "@/api/types"
+import { Empty, NotInstalled } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { isNotInstalled } from "@/lib/not-installed"
+import { SystemChange, type PendingChange } from "@/modules/system/system-change"
 import { useCanOnHost } from "@/session/can"
 
-// PackagesLink leads to where the host's packages are installed.
-export function PackagesLink({ host }: { host: Host }) {
+const INSTALL: PendingChange = { action: "system.packages.install", title: "Install UFW", input: { names: ["ufw"] }, done: "UFW installed" }
+
+// InstallUfw installs the package, which does not turn the firewall on.
+export function InstallUfw({ host }: { host: Host }) {
   const operate = useCanOnHost("operate")
+  const [pending, setPending] = useState<PendingChange | null>(null)
   if (!operate || !host.modules.some((m) => m.id === "system" && m.enabled && m.available)) return null
   return (
-    <Button asChild variant="outline" size="sm">
-      <Link to={`/hosts/${encodeURIComponent(host.id)}/system/packages`}>Open packages</Link>
-    </Button>
+    <>
+      <Button onClick={() => setPending(INSTALL)}>Install UFW</Button>
+      <SystemChange hostId={host.id} pending={pending} onClose={() => setPending(null)} />
+    </>
   )
 }
 
@@ -22,14 +28,13 @@ export function PackagesLink({ host }: { host: Host }) {
 export function FirewallUnavailable({ host, reason }: { host: Host; reason: string }) {
   const missing = isNotInstalled(reason)
   return (
-    <>
-      <h2 className="sr-only">Firewall</h2>
-      <EmptyState
-        icon={<BrickWall aria-hidden />}
-        title={missing ? "UFW is not installed" : "Firewall is unavailable on this host"}
-        description={missing ? "Darkpanel manages a host's firewall with UFW. Install the package ufw to use this tab." : reason}
-        action={missing ? <PackagesLink host={host} /> : undefined}
-      />
-    </>
+    <div className="flex flex-col gap-6">
+      <SectionHeader icon={BrickWall} title="Firewall" status={{ status: "off", label: missing ? "Not installed" : "Unavailable" }} />
+      {missing ? (
+        <NotInstalled icon={BrickWall} name="UFW" description="Darkpanel manages a host's firewall with it. Installing it does not turn it on." action={<InstallUfw host={host} />} />
+      ) : (
+        <Empty icon={BrickWall} title="Firewall is unavailable on this host" description={reason} />
+      )}
+    </div>
   )
 }

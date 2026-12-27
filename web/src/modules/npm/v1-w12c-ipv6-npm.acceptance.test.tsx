@@ -23,8 +23,13 @@ function render(routes: Record<string, StubHandler>) {
   renderWithProviders(<InstancePanel hostId="h1" />)
 }
 
+async function openForm() {
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Deploy Nginx Proxy Manager" }))
+  return screen.findByRole("dialog", { name: "Deploy Nginx Proxy Manager" })
+}
+
 async function typeEmail() {
-  const form = await screen.findByRole("form", { name: "Deploy" })
+  const form = await openForm()
   await userEvent.setup().type(within(form).getByLabelText("Let's Encrypt email"), "ops@example.com")
   return form
 }
@@ -36,7 +41,7 @@ const unavailable = (detail: string): StubResponse => ({
 
 test("A5: integration off with firewall true says the deploy allows 80 and 443 in the firewall as its last step", async () => {
   render({ [DOCKER]: { body: fwDocker({ enabled: false, supported: true }) }, [FWSTATUS]: { body: fwStatus({ supported: true }) } })
-  const form = await screen.findByRole("form", { name: "Deploy" })
+  const form = await openForm()
   const text = (await within(form).findByText(/allows ports 80 and 443 in the firewall as its last step/)).parentElement?.textContent ?? ""
   expect(text).toMatch(/confirm/)
   expect(text).toMatch(/public/)
@@ -49,7 +54,7 @@ test.each([true, false])("A5: with the integration on the text is today's when t
     [DOCKER]: { body: fwDocker({ enabled: true, supported: true }) },
     [FWSTATUS]: { body: fwStatus({ supported, unsupported: supported ? [] : ["rules"] }) },
   })
-  const form = await screen.findByRole("form", { name: "Deploy" })
+  const form = await openForm()
   await within(form).findByText(TODAY_ON)
   expect(within(form).queryByText(/as its last step/)).toBeNull()
 })
@@ -59,42 +64,44 @@ test("A5: with the integration off and firewall false the text is today's", asyn
     [DOCKER]: { body: fwDocker({ enabled: false, supported: true }) },
     [FWSTATUS]: { body: fwStatus({ supported: false, unsupported: ["rules"] }) },
   })
-  const form = await screen.findByRole("form", { name: "Deploy" })
+  const form = await openForm()
   await within(form).findByText(TODAY_OFF)
   expect(within(form).queryByText(/as its last step/)).toBeNull()
 })
 
-test("A5: Plan stays disabled until the status read succeeds", async () => {
+test("A5: the review waits until the status read succeeds", async () => {
   let release: (r: StubResponse) => void = () => undefined
   const held = new Promise<StubResponse>((resolve) => {
     release = resolve
   })
   render({ [DOCKER]: { body: fwDocker({ enabled: false, supported: true }) }, [FWSTATUS]: () => held })
   const form = await typeEmail()
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  expect(plan.getAttribute("aria-busy")).toBe("true")
   release({ body: fwStatus({ supported: true }) })
   await within(form).findByText(/as its last step/)
-  expect(plan.hasAttribute("disabled")).toBe(false)
+  expect(plan.getAttribute("aria-busy")).toBe("false")
 })
 
-test("A5: Plan stays disabled until the Docker read succeeds", async () => {
+test("A5: the review waits until the Docker read succeeds", async () => {
   let release: (r: StubResponse) => void = () => undefined
   const held = new Promise<StubResponse>((resolve) => {
     release = resolve
   })
   render({ [DOCKER]: () => held, [FWSTATUS]: { body: fwStatus({ supported: true }) } })
   const form = await typeEmail()
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  expect(plan.getAttribute("aria-busy")).toBe("true")
   release({ body: fwDocker({ enabled: false, supported: true }) })
   await within(form).findByText(/as its last step/)
-  expect(plan.hasAttribute("disabled")).toBe(false)
+  expect(plan.getAttribute("aria-busy")).toBe("false")
 })
 
-test("A5: a failed status read shows its error and keeps Plan disabled", async () => {
+test("A5: a failed status read shows its error and plans nothing", async () => {
   render({ [DOCKER]: { body: fwDocker({ enabled: false, supported: true }) }, [FWSTATUS]: unavailable("the firewall status cannot be read") })
   const form = await typeEmail()
   expect((await within(form).findByRole("alert")).textContent).toBe("the firewall status cannot be read")
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await userEvent.setup().click(within(form).getByRole("button", { name: "Review change" }))
+  expect(await within(form).findByText("The firewall of this host has to be read first")).toBeTruthy()
+  expect(screen.queryByLabelText("Planned changes")).toBeNull()
 })

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -8,16 +8,17 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { CircleArrowUp, Globe, ShieldAlert } from "lucide-react"
-import { FormDialog } from "@/components/form-frame"
+import { FormDialog, TextField } from "@/components/form-dialog"
 import { HOSTS_QUERY_KEY, listHosts, readResource, request } from "@/api/client"
 import type { Host, ModuleState } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { CommandBlock } from "@/components/command-block"
+import { NotInstalled } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
 import { ResourceCard } from "@/components/visual/resource-card"
 import { StatusPill } from "@/components/visual/status-pill"
 import { isNotInstalled } from "@/lib/not-installed"
-import { PackagesLink } from "@/modules/firewall/ufw-missing"
+import { InstallUfw } from "@/modules/firewall/ufw-missing"
 import { dockerQueryKey, FIREWALL_MODULE, statusQueryKey, type DockerStatus, type FirewallStatus } from "@/modules/firewall/types"
 import { NpmChange, NpmControllerChange } from "./npm-change"
 import { messageOf, readInstanceStatus } from "./status"
@@ -90,36 +91,39 @@ export function PortsNote({ hostId, integration, firewall, docker, status }: Por
   )
 }
 
-// FirewallNeeded stands in place of the deploy form on a host whose firewall
-// cannot be read.
-function FirewallNeeded({ host, state }: { host: Host; state: ModuleState }) {
-  const missing = state.enabled && isNotInstalled(state.reason)
-  let why = `The deploy reads the firewall first, which is unavailable on ${host.name}: ${state.reason ?? "no reason was given"}.`
-  if (missing) why = `Nginx Proxy Manager is deployed with UFW, which is not installed on ${host.name}.`
-  else if (!state.enabled) why = `The deploy reads the firewall first, and the Firewall module is off on ${host.name}.`
-  return (
-    <Alert role="status">
-      <AlertDescription className="flex flex-col items-start gap-2 wrap-anywhere">
-        <p>{why}</p>
-        {missing && <PackagesLink host={host} />}
-      </AlertDescription>
-    </Alert>
-  )
+// whyNot says what the firewall of a host lacks for a deploy, which reads it first.
+function whyNot(host: Host, state: ModuleState): string {
+  if (!state.enabled) return `Its deploy reads the firewall first, and the Firewall module is off on ${host.name}.`
+  if (isNotInstalled(state.reason)) return `It is deployed with UFW, which is not installed on ${host.name}.`
+  return `Its deploy reads the firewall first, which is unavailable on ${host.name}: ${state.reason ?? "no reason was given"}.`
 }
 
-// DeployForm deploys NPM through npm.instance.deploy-public v2. The composite
+// NotDeployed is the page of a host without an instance.
+function NotDeployed({ hostId, onDeploy }: { hostId: string; onDeploy: () => void }) {
+  const admin = useCanOnHost("admin")
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  const firewall = host?.modules.find((m) => m.id === FIREWALL_MODULE)
+  const without = firewall !== undefined && !(firewall.enabled && firewall.available) ? firewall : undefined
+  let description = "It serves your domains over HTTPS with certificates of Let's Encrypt."
+  let action: ReactNode = <Button onClick={onDeploy}>Deploy Nginx Proxy Manager</Button>
+  if (host !== undefined && without !== undefined) {
+    description = whyNot(host, without)
+    action = without.enabled && isNotInstalled(without.reason) ? <InstallUfw host={host} /> : undefined
+  }
+  return <NotInstalled icon={Globe} name="Nginx Proxy Manager" description={description} action={admin ? action : undefined} />
+}
+
+// DeployDialog deploys NPM through npm.instance.deploy-public v2. The composite
 // opens ports 80 and 443 for the NPM container when the host's Docker firewall
 // integration is on, and otherwise as UFW rules when Darkpanel can manage the
 // host's firewall, for IPv6 too when UFW's IPv6 setting is on. While Docker
 // uses nftables, UFW's incoming rules decide over IPv6 alone, where docker-proxy
 // serves a container of a network without it. So the form reads
 // firewall.docker and firewall.status first and sends what it read.
-function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) {
+function DeployDialog({ hostId, hidden, onCancel, onPlan }: { hostId: string; hidden: boolean; onCancel: () => void; onPlan: PlanChange }) {
   const base = useId()
   const [email, setEmail] = useState("")
-  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
-  const host = hosts.data?.hosts.find((h) => h.id === hostId)
-  const unusable = host?.modules.find((m) => m.id === FIREWALL_MODULE && !(m.enabled && m.available))
   const docker = useQuery({
     queryKey: dockerQueryKey(hostId),
     queryFn: () => readResource<DockerStatus>(hostId, FIREWALL_MODULE, "docker"),
@@ -131,11 +135,11 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
   const integration = docker.isSuccess && docker.data.enabled && docker.data.supported
   const nftables = docker.data?.backend?.strategy === "nftables" && !integration
   const firewall = status.isSuccess && status.data.supported && !nftables
-  const ready = email.trim() !== "" && docker.isSuccess && status.isSuccess
+  const failures = new Set([docker, status].flatMap((read) => (read.isError ? [messageOf(read.error)] : [])))
+  const missing = email.trim() === "" ? "Enter an email address" : failures.size > 0 ? "The firewall of this host has to be read first" : undefined
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!ready) return
+  function submit() {
+    if (!docker.isSuccess || !status.isSuccess) return
     onPlan({
       scope: "controller",
       action: "npm.instance.deploy-public",
@@ -145,39 +149,25 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
     })
   }
 
-  if (host !== undefined && unusable !== undefined) {
-    return (
-      <div className="flex flex-col gap-4">
-        <p>Nginx Proxy Manager is not deployed on this host.</p>
-        <FirewallNeeded host={host} state={unusable} />
-      </div>
-    )
-  }
-  const failures = new Set([docker, status].flatMap((read) => (read.isError ? [messageOf(read.error)] : [])))
   return (
-    <div className="flex flex-col gap-4">
-      <p>Nginx Proxy Manager is not deployed on this host.</p>
-      <form aria-label="Deploy" className="flex max-w-md flex-col gap-4" onSubmit={submit}>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${base}-email`}>Let&apos;s Encrypt email</Label>
-          <Input id={`${base}-email`} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="flex flex-col gap-2">
-          {(docker.isPending || status.isPending) && <Spinner aria-label="Loading the firewall state" />}
-          {[...failures].map((failure) => (
-            <Alert key={failure} variant="destructive" role="alert">
-              <AlertDescription className="wrap-anywhere">{failure}</AlertDescription>
-            </Alert>
-          ))}
-          {docker.isSuccess && status.isSuccess && <PortsNote hostId={hostId} integration={integration} firewall={firewall} docker={docker.data} status={status.data} />}
-        </div>
-        <div>
-          <Button type="submit" disabled={!ready}>
-            Plan
-          </Button>
-        </div>
-      </form>
-    </div>
+    <FormDialog
+      title="Deploy Nginx Proxy Manager"
+      description="It runs in a container of its own and takes the ports 80 and 443."
+      hidden={hidden}
+      waiting={docker.isPending || status.isPending}
+      missing={missing}
+      onCancel={onCancel}
+      onSubmit={submit}
+    >
+      <TextField id={`${base}-email`} label="Let's Encrypt email" value={email} note="The contact for certificates, and the name that the administrator signs in with." onChange={setEmail} />
+      {(docker.isPending || status.isPending) && <Spinner aria-label="Loading the firewall state" />}
+      {[...failures].map((failure) => (
+        <Alert key={failure} variant="destructive" role="alert">
+          <AlertDescription className="wrap-anywhere">{failure}</AlertDescription>
+        </Alert>
+      ))}
+      {docker.isSuccess && status.isSuccess && <PortsNote hostId={hostId} integration={integration} firewall={firewall} docker={docker.data} status={status.data} />}
+    </FormDialog>
   )
 }
 
@@ -202,7 +192,7 @@ function InstanceCard({ status }: { status: InstanceStatus }) {
   )
 }
 
-function ExposeDialog({ hostId, onClose, onPlan }: { hostId: string; onClose: () => void; onPlan: PlanChange }) {
+function ExposeDialog({ hostId, hidden, onClose, onPlan }: { hostId: string; hidden: boolean; onClose: () => void; onPlan: PlanChange }) {
   const base = useId()
   const [hostname, setHostname] = useState("")
   const [accessList, setAccessList] = useState("")
@@ -222,7 +212,7 @@ function ExposeDialog({ hostId, onClose, onPlan }: { hostId: string; onClose: ()
     <FormDialog
       title="Expose the admin interface"
       description="Publishes it over HTTPS on a hostname of yours. A warning stays on every page meanwhile."
-      hidden={false}
+      hidden={hidden}
       missing={hostname.trim() === "" ? "Enter a hostname" : ready ? undefined : "An access list ID is a number"}
       onCancel={onClose}
       onSubmit={submit}
@@ -264,9 +254,8 @@ function RevealDialog({ credentials, onHide }: { credentials: AdminPassword; onH
 // admin password is fetched on demand and held only in component state, so
 // it never enters the query cache.
 export function InstancePanel({ hostId }: { hostId: string }) {
-  const admin = useCanOnHost("admin")
   const [pending, setPending] = useState<Pending>(null)
-  const [dialog, setDialog] = useState<null | "expose" | "reveal">(null)
+  const [dialog, setDialog] = useState<null | "deploy" | "expose" | "reveal">(null)
   const [revealed, setRevealed] = useState<AdminPassword | null>(null)
   const [revealError, setRevealError] = useState<string | null>(null)
   const [revealing, setRevealing] = useState(false)
@@ -361,30 +350,27 @@ export function InstancePanel({ hostId }: { hostId: string }) {
           )}
         </>
       ) : (
-        <>
-          <Can need="admin">
-            <DeployForm hostId={hostId} onPlan={setPending} />
-          </Can>
-          {!admin && <p>Nginx Proxy Manager is not deployed on this host.</p>}
-        </>
+        <NotDeployed hostId={hostId} onDeploy={() => setDialog("deploy")} />
       )}
-      {dialog === "expose" && (
-        <ExposeDialog
-          hostId={hostId}
-          onClose={() => setDialog(null)}
-          onPlan={(change) => {
-            setDialog(null)
-            setPending(change)
-          }}
-        />
-      )}
+      {dialog === "deploy" && <DeployDialog hostId={hostId} hidden={pending !== null} onCancel={() => setDialog(null)} onPlan={setPending} />}
+      {dialog === "expose" && <ExposeDialog hostId={hostId} hidden={pending !== null} onClose={() => setDialog(null)} onPlan={setPending} />}
       {dialog === "reveal" && revealed !== null && <RevealDialog credentials={revealed} onHide={hide} />}
       {/* Both change dialogs refetch ["resource", hostId] themselves on close; a second invalidation here would cancel that read and send another. */}
       {pending?.scope === "host" && (
         <NpmChange hostId={hostId} action={pending.action} title={pending.title} input={pending.input} onClose={() => setPending(null)} />
       )}
       {pending?.scope === "controller" && (
-        <NpmControllerChange action={pending.action} version={pending.version} title={pending.title} input={pending.input} onClose={() => setPending(null)} />
+        <NpmControllerChange
+          action={pending.action}
+          version={pending.version}
+          title={pending.title}
+          input={pending.input}
+          onBack={dialog === null ? undefined : () => setPending(null)}
+          onClose={() => {
+            setPending(null)
+            setDialog(null)
+          }}
+        />
       )}
     </div>
   )

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Link, Route, Routes, useParams } from "react-router"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { fwDocker } from "@/modules/firewall/fixtures"
+import { fwDocker, fwStatus } from "@/modules/firewall/fixtures"
 import { renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { npAccessList, npCertificate, npInstance, npProxyHost } from "./fixtures"
 import NpmRoutes from "./routes"
@@ -70,6 +70,24 @@ test("the page has the Instance, Proxy hosts, Access lists and Certificates tabs
   pgRender("/hosts/h1/npm", pgStatus(), PG_LISTS)
   await screen.findByText("admin@example.com")
   expect(within(screen.getByRole("tablist")).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Instance", "Proxy hosts", "Access lists", "Certificates"])
+})
+
+test("without an instance the page has no tabs and nothing to add", async () => {
+  pgRender("/hosts/h1/npm", pgStatus({ deployed: false, containerId: "" }), PG_LISTS)
+  expect(await screen.findByText("Nginx Proxy Manager is not installed")).toBeTruthy()
+  expect(screen.queryByRole("tablist")).toBeNull()
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Deploy Nginx Proxy Manager"])
+})
+
+test("the dialog of a deploy stays open when the instance is there", async () => {
+  let status = pgStatus({ deployed: false, containerId: "" })
+  const { client } = pgRender("/hosts/h1/npm", status, { [PG_STATUS]: () => ({ body: { output: status } }), "GET /api/v1/hosts/h1/resources/firewall/status": { body: fwStatus() } })
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Deploy Nginx Proxy Manager" }))
+  const dialog = await screen.findByRole("dialog")
+  status = pgStatus()
+  await act(() => client.invalidateQueries({ queryKey: ["resource", "h1"] }))
+  expect(await screen.findByRole("tablist", { hidden: true })).toBeTruthy()
+  expect(dialog.isConnected).toBe(true)
 })
 
 test("each list tab reads its list only when opened", async () => {
