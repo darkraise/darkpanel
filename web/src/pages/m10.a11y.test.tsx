@@ -89,7 +89,7 @@ describe("the alerts of rules and of monitors", () => {
     ["both kinds", { [ofMonitors]: out(fx.alerts.default) }, "wiki is down"],
     ["the rules' failed", { [ofRules]: busy, [ofMonitors]: out(fx.alerts.default) }, "Couldn't load alerts: the controller is busy"],
     ["the monitors' failed", { [ofMonitors]: busy }, "Couldn't load the alerts of monitors: the controller is busy"],
-    ["none", { [ofRules]: out({ alerts: [] }) }, "No alerts are firing."],
+    ["none", { [ofRules]: out({ alerts: [] }) }, "No alerts firing"],
     ["200 monitors and 50 rules", { [ofRules]: out({ alerts: fifty }), [ofMonitors]: out(fx.alerts.worst) }, "Disk almost full on /srv/data-49"],
   ]
   test.each(states.flatMap(([state, answers, text]) => THEMES.map((theme) => ({ state, answers, text, theme }))))("pass axe: $state in $theme", async ({ answers, text, theme }) => {

@@ -1,13 +1,11 @@
 import { useState } from "react"
 import { Link } from "react-router"
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
-import { AlertTriangle, BellRing, MoreHorizontal, OctagonAlert } from "lucide-react"
-import { PageHeader } from "darkraise-ui/layout"
+import { AlertTriangle, Bell, BellRing, MoreHorizontal, OctagonAlert } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
@@ -16,10 +14,13 @@ import type { AlertList, AlertRule, AlertRuleList, AlertSeverity, ChannelList } 
 import { ChangeDialog } from "@/components/change-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
+import { StatusPill } from "@/components/visual/status-pill"
 import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import {
-  ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, MONITOR_ALERTS_QUERY_KEY, SEVERITY_LABELS, conditionText, hostPath, minutesText, monitorRow, newestFirst, ruleRow, targetText, type AlertRow,
+  ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, SEVERITY_LABELS, conditionText, hostPath, minutesText, monitorAlerts, monitorRow, newestFirst, ruleAlerts, ruleRow, targetText, type AlertRow,
 } from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
 import { CHANNELS_QUERY_KEY, untold } from "@/lib/notify"
@@ -32,11 +33,6 @@ import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { RuleForm } from "./rule-dialog"
 
-// Alerts change when the evaluator runs after each minute's poll, and those of
-// monitors with their checks, which the events stream does not announce. So both
-// lists refetch every minute.
-const ALERTS_REFRESH_MS = 60_000
-
 interface FormDialogue {
   kind: "form"
   rule: AlertRule | null
@@ -44,14 +40,6 @@ interface FormDialogue {
 
 // The form that asked for a change stays mounted, hidden, with what was typed in it.
 type Dialogue = FormDialogue | { kind: "change"; title: string; name: string; input: Record<string, unknown>; form?: FormDialogue }
-
-function listAlerts(): Promise<AlertList> {
-  return readAction<AlertList>("metrics.alert.list", 1)
-}
-
-function listMonitorAlerts(): Promise<MonitorAlertList> {
-  return readAction<MonitorAlertList>("monitors.alert.list", 1)
-}
 
 function listRules(): Promise<AlertRuleList> {
   return readAction<AlertRuleList>("metrics.alert.list-rules", 1)
@@ -154,7 +142,7 @@ function AlertsSection({ ofRules, ofMonitors }: Reads) {
           <h2 id="alerts-firing" className="text-base font-semibold">
             Firing
           </h2>
-          {firing.length === 0 ? <p className="text-sm text-muted-foreground">No alerts are firing.</p> : <AlertsTable label="Firing alerts" alerts={firing} when="Since" />}
+          {firing.length === 0 ? <div><StatusPill status="ok" label="No alerts firing" /></div> : <AlertsTable label="Firing alerts" alerts={firing} when="Since" />}
         </section>
       )}
       {resolved.length > 0 && (
@@ -180,7 +168,8 @@ function RuleMenu({ rule, onPick }: { rule: AlertRule; onPick: (d: Dialogue) => 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
         <DropdownMenuItem onSelect={() => pick({ kind: "form", rule })}>Edit</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => pick({ kind: "change", title: `Delete ${rule.name}`, name: "metrics.alert.delete", input: { id: rule.id } })}>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-destructive-text" onSelect={() => pick({ kind: "change", title: `Delete ${rule.name}`, name: "metrics.alert.delete", input: { id: rule.id } })}>
           Delete
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -208,7 +197,7 @@ function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: b
   if (hold) return null
   const silent = untold(rules.data?.rules ?? [], channels.data?.channels ?? []).length
   let body
-  if (rules.data?.rules.length === 0) body = <EmptyState icon={<BellRing aria-hidden />} title="No alert rules" description="Add one to hear about busy or full hosts." />
+  if (rules.data?.rules.length === 0) body = <Empty icon={BellRing} title="No alert rules" description="Add one to hear about busy or full hosts." />
   // The note about the channels stands above the table, which it would push down.
   else if (rules.data !== undefined && !channels.isFetched) body = <Loading label="Loading the alert rules" />
   else if (rules.data !== undefined)
@@ -293,12 +282,14 @@ export function AlertsPage() {
   const close = () => setDialogue(null)
   const form = dialogue?.kind === "change" ? dialogue.form : dialogue
   const { none, ready } = useSeenHosts()
-  const ofRules = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS, enabled: ready })
-  const ofMonitors = useQuery({ queryKey: MONITOR_ALERTS_QUERY_KEY, queryFn: listMonitorAlerts, refetchInterval: ALERTS_REFRESH_MS, enabled: ready })
+  const ofRules = useQuery({ ...ruleAlerts, enabled: ready })
+  const ofMonitors = useQuery({ ...monitorAlerts, enabled: ready })
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
+      <SectionHeader
+        level={1}
+        icon={Bell}
         title="Alerts"
         description={admin ? "Firing alerts, and the rules that raise them." : "Firing alerts on the hosts you can see."}
         actions={admin ? <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setDialogue({ kind: "form", rule: null })}>New rule</Button> : undefined}

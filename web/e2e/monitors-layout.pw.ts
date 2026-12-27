@@ -376,7 +376,7 @@ for (const theme of THEMES) {
       await boot(page, here)
       for (const [state, rules, monitors, text] of [
         ["loading", "hang", "hang", "Firing alerts, and the rules that raise them."],
-        ["none", { alerts: [] }, fx.alerts.none, "No alerts are firing."],
+        ["none", { alerts: [] }, fx.alerts.none, "No alerts firing"],
         ["default", { alerts: RULES.slice(0, 3) }, fx.alerts.default, "wiki is down"],
         ["rules-failed", "error", fx.alerts.default, "Couldn't load alerts: The controller is busy; try again"],
         ["monitors-failed", { alerts: RULES.slice(0, 3) }, "error", "Couldn't load the alerts of monitors: The controller is busy; try again"],

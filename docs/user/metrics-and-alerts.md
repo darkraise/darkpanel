@@ -77,11 +77,12 @@ holds fires again after the rule's duration.
 ## The Alerts page
 
 Alerts lists the firing alerts first, with severity, host, alert, value and
-since, then the alerts resolved in the last 24 hours, and for admins the
-rules, each with a switch that turns it on or off. A member sees only the
-alerts of its own hosts. Alerts reach a phone or a chat through
-[Notifications](notifications.md). Without a channel that takes them they show
-only here, and a line above the rules says how many rules that concerns.
+since, then the alerts resolved in the last 24 hours, where one about an
+offline host says how long it was away, and for admins the rules, each with a
+switch that turns it on or off. A member sees only the alerts of its own hosts.
+Alerts reach a phone or a chat through [Notifications](notifications.md).
+Without a channel that takes them they show only here, and a line above the
+rules says how many rules that concerns.
 
 The alerts of monitors stand in the same lists. They need no rule, because each
 monitor has settings of its own.

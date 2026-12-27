@@ -1,11 +1,21 @@
-import { MONITORS_QUERY_KEY } from "@/api/client"
-import type { AlertMetric, AlertRule, AlertSeverity, FiredAlert } from "@/api/types"
+import { queryOptions } from "@tanstack/react-query"
+import { MONITORS_QUERY_KEY, readAction } from "@/api/client"
+import type { AlertList, AlertMetric, AlertRule, AlertSeverity, FiredAlert } from "@/api/types"
+import { formatDuration } from "@/lib/format"
 import { monitorPath, placePath } from "@/modules/monitors/links"
-import type { MonitorAlert } from "@/modules/monitors/types"
+import type { MonitorAlert, MonitorAlertList } from "@/modules/monitors/types"
 
 export const ALERTS_QUERY_KEY = ["alerts"] as const
 export const MONITOR_ALERTS_QUERY_KEY = [...MONITORS_QUERY_KEY, "alerts"] as const
 export const ALERT_RULES_QUERY_KEY = ["alert-rules"] as const
+
+// Alerts change when the evaluator runs after each minute's poll, and those of
+// monitors with their checks, which the events stream does not announce. So both
+// lists refetch every minute.
+const REFRESH_MS = 60_000
+
+export const ruleAlerts = queryOptions({ queryKey: ALERTS_QUERY_KEY, queryFn: () => readAction<AlertList>("metrics.alert.list", 1), refetchInterval: REFRESH_MS })
+export const monitorAlerts = queryOptions({ queryKey: MONITOR_ALERTS_QUERY_KEY, queryFn: () => readAction<MonitorAlertList>("monitors.alert.list", 1), refetchInterval: REFRESH_MS })
 
 export const METRICS: AlertMetric[] = ["cpu", "memory", "swap", "disk", "load", "offline"]
 
@@ -34,6 +44,8 @@ export function minutesText(n: number): string {
   return n === 1 ? "1 minute" : `${n} minutes`
 }
 
+const awayText = (minutes: number) => (minutes < 120 ? minutesText(Math.round(minutes)) : formatDuration(minutes * 60))
+
 export function conditionText(rule: Pick<AlertRule, "metric" | "comparator" | "threshold">): string {
   if (rule.metric === "offline") return "Offline"
   const side = rule.comparator === "<" ? "below" : "above"
@@ -45,9 +57,13 @@ export function targetText(rule: Pick<AlertRule, "target" | "targetName">): stri
 }
 
 // valueText is the figure an alert carries: a percent, load per logical
-// CPU, or, for offline, the minutes without a connection.
-export function valueText(alert: Pick<FiredAlert, "metric" | "value">): string {
-  if (alert.metric === "offline") return `No connection for ${minutesText(Math.round(alert.value))}`
+// CPU, or, for offline, the time without a connection. Under an older controller a
+// resolved one was stored without it.
+export function valueText(alert: Pick<FiredAlert, "metric" | "value" | "state">): string {
+  if (alert.metric === "offline") {
+    if (alert.state === "firing") return `No connection for ${awayText(alert.value)}`
+    return alert.value > 0 ? `Offline for ${awayText(alert.value)}` : "Connected again"
+  }
   return `${alert.value.toFixed(alert.metric === "load" ? 2 : 1)} ${thresholdUnit(alert.metric)}`
 }
 

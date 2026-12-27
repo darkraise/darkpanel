@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import type { AlertRule, FiredAlert, HostGroup } from "@/api/types"
 import { ALERT_RULES_QUERY_KEY, ALERTS_QUERY_KEY, MONITOR_ALERTS_QUERY_KEY } from "@/lib/alerts"
+import { valueText } from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
 import * as fx from "@/modules/monitors/fixtures"
 import { makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
@@ -82,6 +83,14 @@ test("UI-5 firing alerts come first with severity as text and icon, host, alert,
   expect(within(load!).getByText("1 minute")).toBeTruthy()
 })
 
+test("a resolved offline alert says how long the host was away, or nothing of it where that was not kept", () => {
+  const offline = (state: "firing" | "resolved", value: number) => valueText({ metric: "offline", state, value })
+  expect(offline("firing", 5)).toBe("No connection for 5 minutes")
+  expect(offline("resolved", 12)).toBe("Offline for 12 minutes")
+  expect(offline("resolved", 200)).toBe("Offline for 3 h 20 min")
+  expect(offline("resolved", 0)).toBe("Connected again")
+})
+
 test("no firing alert says so, and no rule shows the empty state", async () => {
   stubFetch({
     [route("metrics.alert.list", "read")]: { body: { output: { alerts: [] } } },
@@ -89,7 +98,7 @@ test("no firing alert says so, and no rule shows the empty state", async () => {
     [route("metrics.alert.list-rules", "read")]: { body: { output: { rules: [] } } },
   })
   renderWithProviders(<AlertsPage />)
-  expect(await screen.findByText("No alerts are firing.")).toBeTruthy()
+  expect(await screen.findByText("No alerts firing")).toBeTruthy()
   expect(await screen.findByText("No alert rules")).toBeTruthy()
   expect(screen.queryByRole("heading", { name: "Resolved in the last 24 hours" })).toBeNull()
 })
@@ -322,10 +331,10 @@ test.each([
   outputs["monitors.alert.list"] = fx.alerts.none
   await act(() => client.invalidateQueries())
   await waitFor(() => expect(screen.queryByRole("table", { name: "Firing alerts" })).toBeNull())
-  expect(screen.queryByText("No alerts are firing.")).toBeNull()
+  expect(screen.queryByText("No alerts firing")).toBeNull()
   down = false
   await act(() => client.invalidateQueries({ queryKey: key }))
-  expect(await screen.findByText("No alerts are firing.")).toBeTruthy()
+  expect(await screen.findByText("No alerts firing")).toBeTruthy()
 })
 
 test.each<[string, StubResponse]>([
