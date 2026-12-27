@@ -70,6 +70,11 @@ wrote.
      session. On the controller's host both must pass. On a pass, record
      `committed` and release the locks; on a failure or at the deadline, roll
      back.
+     - Amended (2026-12-27): a listener that cannot be bound no longer ends the
+       controller, and the check does not look at listeners, so it does not roll
+       an update back. The exception is 127.0.0.1:7443, without which the
+       host's own agent, once enrolled, has no session. The controller's log
+       names each listener that is not bound.
 - **Rollback** of a `swapped` transaction runs at most once: it swaps
   `darkpanel.prev` back, keeps the failed binary as `darkpanel.failed`,
   records `rolled-back` and restarts the services. For a `committed` or

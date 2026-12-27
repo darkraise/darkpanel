@@ -311,6 +311,10 @@ back automatically, and the controller supports agents of its own minor version
 and the one before. A rollout updates hosts one at a time, the controller's own
 host first, and stops at the first failure.
 
+An update is not rolled back because the web UI or a listener for agents on
+other hosts cannot take its address or port. If a page or a host stays away after
+an update, `sudo journalctl -u darkpanel-controller` names the address.
+
 A host's update is refused with `lock.held` while something runs there that
 ends by itself: a backup run that dumps a database or has containers stopped,
 or a change that is being applied or undone, such as an image update or a
