@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -31,7 +31,7 @@ function setup({ answers = [], end = "completed", routes = {} }: { answers?: Stu
   const made: Record<string, unknown>[] = []
   let elevated = false
   const stubs: Record<string, StubHandler> = {}
-  for (const verb of ["create", "set-secrets", "deploy"]) {
+  for (const verb of ["create", "edit", "set-secrets", "deploy"]) {
     const action = `stacks.stack.${verb}`
     stubs[`${HOST}/${action}/v1/plan`] = (c) => {
       if (verb === "set-secrets" && !elevated) return problem(403, "auth.step_up_required", "enter an authenticator code to continue")
@@ -43,6 +43,7 @@ function setup({ answers = [], end = "completed", routes = {} }: { answers?: Stu
       const { input } = planned[planned.length - 1]!
       if (verb === "create") made.push({ ...stackDetail, ...input, deployed: "", head: "", behind: null, running: 0, containers: 0, fetchResult: "", auto: null, commits: [], deploys: [], envNames: [], credentials: false, hostKey: "Host key trusted on first use", publicKey: input.auth === "key" ? deployKey.publicKey : undefined })
       if (verb === "set-secrets") Object.assign(made[0]!, { envNames: Object.keys((input.env as object | undefined) ?? {}), credentials: input.httpsToken !== undefined })
+      if (verb === "edit") Object.assign(made[0]!, input)
       const id = `f${++ids}`
       changes.set(id, makeChange(action, null, { id, hostId: "h1", class: "compensable", state: "applying" }))
       return { status: 202, body: changes.get(id) }
@@ -301,6 +302,37 @@ describe("the way to the first deploy", () => {
     await gone()
     await toasted("blog added")
     expect(await screen.findByRole("row", { name: /^blog/ })).toBeTruthy()
+  })
+
+  test("an address that cannot be read is corrected where it failed, and read again", async () => {
+    const { user, planned, fetches } = setup({ answers: [fetched("unreachable"), fetched("ok")] })
+    await add(user, HTTPS)
+    await press(user, "Skip")
+    await press(user, "Edit repository")
+    let form = await dialog("Edit stack blog")
+    await press(user, "Cancel")
+    expect(await dialog("First fetch of blog"), "leaving the form leads back").toBeTruthy()
+    expect(fetches()).toBe(1)
+    await press(user, "Check now")
+    expect(await dialog(`Deploy blog at ${SHORT}`)).toBeTruthy()
+    expect(planned.map((p) => p.action)).toEqual(["stacks.stack.create", "stacks.stack.deploy"])
+    cleanup()
+
+    const again = setup({ answers: [fetched("unreachable"), fetched("ok")] })
+    await add(again.user, HTTPS)
+    await press(again.user, "Skip")
+    await press(again.user, "Edit repository")
+    form = await dialog("Edit stack blog")
+    const address = within(form).getByLabelText("Repository")
+    await again.user.clear(address)
+    await again.user.type(address, "https://gitlab.com/acme/site.git")
+    await press(again.user, "Review change")
+    await press(again.user, "Apply")
+    expect(await dialog(`Deploy blog at ${SHORT}`)).toBeTruthy()
+    expect(again.planned.slice(1)).toEqual([
+      { action: "stacks.stack.edit", input: { name: "blog", repository: "https://gitlab.com/acme/site.git" } },
+      { action: "stacks.stack.deploy", input: { name: "blog", commit: HEAD } },
+    ])
   })
 
   test("a fetch that ends after Back leads nowhere", async () => {

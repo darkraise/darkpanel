@@ -4,15 +4,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Layers, MoreHorizontal, RotateCw } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { changeInProgress, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction, request } from "@/api/client"
 import type { Change, ComposeIssue } from "@/api/types"
 import { ComposeIssueNote } from "@/components/compose-issue"
+import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
@@ -25,7 +27,7 @@ import { DeleteForm, EditForm, RotateForm, TrustForm } from "./forms"
 import { PolicyRefusal } from "./policy-refusal"
 import { SecretsForm } from "./secrets-form"
 import { StackSheet } from "./stack-sheet"
-import { actionsOf, autoDeploying, behindText, DEPLOY, deployOf, fetchFailed, fetchStack, fetchWords, isWaiting, needsCompose, short, stacksKey, stoppedAt, type Stack, type StackPick } from "./stacks"
+import { actionsOf, autoDeploying, behindText, DEPLOY, deployOf, fetchFailed, fetchStack, fetchWords, isWaiting, needsCompose, short, stacksKey, stacksStatus, stoppedAt, type Stack, type StackPick } from "./stacks"
 
 const DEPLOYING_REFRESH_MS = 5000
 const IDLE_REFRESH_MS = 60_000
@@ -46,12 +48,15 @@ function StackMenu({ stack, admin, noCompose, onPick }: { stack: Stack; admin: b
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
-        {actionsOf(stack, admin).map(([label, item]) => (
-          // A check opens no dialog, so the menu gives the focus back itself.
-          <DropdownMenuItem key={label} disabled={noCompose && needsCompose(item)} onSelect={() => (item === "check" ? onPick(stack, item) : pick(item))}>
-            {label}
-          </DropdownMenuItem>
-        ))}
+        {actionsOf(stack, admin).map(([label, item]) => {
+          const Item = item === "delete" ? DeleteItem : DropdownMenuItem
+          return (
+            // A check opens no dialog, so the menu gives the focus back itself.
+            <Item key={label} disabled={noCompose && needsCompose(item)} onSelect={() => (item === "check" ? onPick(stack, item) : pick(item))}>
+              {label}
+            </Item>
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -239,11 +244,10 @@ export function StacksPage({ hostId }: { hostId: string }) {
     </Button>
   )
   let body
-  if (stacks?.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={admin ? add : undefined} />
+  if (stacks?.length === 0) body = <Empty icon={Layers} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={admin ? add : undefined} />
   else if (stacks !== undefined) {
     body = (
       <>
-        {admin && <div className="flex justify-end">{add}</div>}
         <UpdatesWait host={host} />
         <StartedElsewhere hostId={hostId} here={[...reviews.running.map((r) => r.id), ...stacks.flatMap((s) => s.auto?.changeId ?? [])]} />
         <StacksTable stacks={stacks} operator={operator} admin={admin} noCompose={composeIssue !== undefined} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
@@ -255,9 +259,9 @@ export function StacksPage({ hostId }: { hostId: string }) {
   const frame = { hostId, hidden: review !== null, onCancel: closeForm, onReview: reviews.open }
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="sr-only" tabIndex={-1} {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
-        Stacks
-      </h2>
+      <div role="group" aria-label="Stacks" tabIndex={-1} className="rounded-md outline-none" {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
+        <SectionHeader icon={Layers} title="Stacks" status={stacksStatus(stacks ?? [])} actions={admin && stacks !== undefined && stacks.length > 0 ? add : undefined} />
+      </div>
       <ReadState what="the stacks" read={list} />
       <ComposeIssueNote issue={composeIssue} />
       {body}

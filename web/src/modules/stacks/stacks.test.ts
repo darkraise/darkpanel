@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { stacksBehind, stacksDefault } from "@/modules/m12-fixtures"
-import { actionsOf, actorText, behindText, deployRange, deployResult, envNameProblem, envValueProblem, gitHost, isSSH, nameProblem, stoppedAt, unfetched, violation, type Deploy, type Stack } from "./stacks"
+import { actionsOf, actorText, behindText, deployRange, deployResult, envNameProblem, envValueProblem, gitHost, isSSH, nameProblem, stacksStatus, stoppedAt, unfetched, violation, type Deploy, type Stack } from "./stacks"
 
 const A = "a".repeat(40)
 const B = "b".repeat(40)
@@ -134,5 +134,17 @@ describe("a first fetch that read nothing", () => {
   test("says why otherwise, and that another fetch runs", () => {
     expect(unfetched({ repository: github, auth: "key" }, "host_key_mismatch")).toEqual(["Host key mismatch", "The server showed another host key than the one this stack trusts."])
     expect(unfetched({ repository: github, auth: "key" }, "")).toEqual(["Another fetch is running", "Try again when it has ended."])
+  })
+})
+
+describe("how the stacks of a host stand together", () => {
+  const good = stack({ head: "a1", deployed: "a1", behind: 0, fetchResult: "ok", auto: null, running: 2, containers: 2 })
+
+  test("says what went wrong before what waits", () => {
+    expect(stacksStatus([])).toBeUndefined()
+    expect(stacksStatus([good, { ...good, running: null, containers: null }])?.label).toBe("Up to date")
+    expect(stacksStatus([good, { ...good, head: "b2" }, { ...good, head: "", deployed: "" }])).toEqual({ status: "info", label: "2 to deploy" })
+    expect(stacksStatus([{ ...good, running: 1 }, { ...good, head: "b2" }])).toEqual({ status: "warn", label: "1 needs attention" })
+    expect(stacksStatus([{ ...good, running: 1 }, { ...good, fetchResult: "unreachable" }])?.label).toBe("2 need attention")
   })
 })

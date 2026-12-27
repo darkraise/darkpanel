@@ -344,7 +344,7 @@ test("edit a stack, then delete it with its volumes, by keyboard", async ({ page
   await expect(page.getByText("No stacks yet")).toBeAttached()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toHaveCount(0)
-  await expect(page.getByRole("heading", { name: "Stacks", exact: true }), "the row that had the focus is gone").toBeFocused()
+  await expect(page.getByRole("group", { name: "Stacks", exact: true }), "the row that had the focus is gone").toBeFocused()
   expect(seen.planned).toEqual([
     { action: "stacks.stack.edit", input: { name: "shop", branch: "release", auth: "token", knownHosts: "", autoDeploy: false } },
     { action: "stacks.stack.delete", input: { name: "shop", deleteVolumes: true } },

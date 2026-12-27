@@ -1,10 +1,10 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "darkraise-ui/components/sonner"
 import { FormDialog, TextField } from "@/components/form-dialog"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
 import { AccessDialog } from "./access-dialog"
-import { StackFields } from "./forms"
+import { EditForm, StackFields } from "./forms"
 import { SecretsForm } from "./secrets-form"
 import { isSSH, nameProblem, readDraft, STACK_FIELDS, type Auth, type Stack, type StackDraft } from "./stacks"
 import { useFirstFetch } from "./use-first-fetch"
@@ -90,10 +90,14 @@ function RepositoryForm({ hostId, hostName, stacks, hidden, onClose, onReview, o
 // FinishStack leads from a stack that was made to its first deploy: its
 // secrets, which the first fetch may need, then that fetch, which finds the
 // commit.
-function FinishStack({ hostId, stack, hidden, onClose, onReview, onFetched }: StepProps & { stack: NewStack; onFetched: (stack: NewStack & { head: string }) => void }) {
+function FinishStack({ hostId, stack: made, stacks, hidden, onClose, onReview, onFetched }: StepProps & { stack: NewStack; stacks: Stack[]; onFetched: (stack: NewStack & { head: string }) => void }) {
+  const [stack, setStack] = useState(made)
   const { name, auth } = stack
-  const [step, setStep] = useState<"secrets" | "fetch">("secrets")
-  const first = useFirstFetch(hostId, name, (head) => onFetched({ ...stack, head }))
+  const [step, setStep] = useState<"secrets" | "fetch" | "edit">("secrets")
+  // The fetch after an edit is begun before the page is drawn with what that changed.
+  const latest = useRef(made)
+  const first = useFirstFetch(hostId, name, (head) => onFetched({ ...latest.current, head }))
+  const listed = stacks.find((s) => s.name === name)
 
   function leave() {
     toast.success(`${name} added`, { description: "Open it to finish its key, secrets and first deploy." })
@@ -106,12 +110,33 @@ function FinishStack({ hostId, stack, hidden, onClose, onReview, onFetched }: St
     setStep("secrets")
   }
 
+  function read(by: Auth) {
+    setStep("fetch")
+    // A deploy key has to be added to the Git host first.
+    if (by !== "key") first.start()
+  }
+
+  function edited(input: Partial<NewStack>) {
+    latest.current = { ...stack, ...input }
+    setStack(latest.current)
+    // A new repository or sign-in has no user and token yet.
+    if (latest.current.auth === "token" && (input.repository ?? input.auth) !== undefined) setStep("secrets")
+    else read(latest.current.auth)
+  }
+
+  if (step === "edit" && listed !== undefined) {
+    return (
+      <EditForm
+        hostId={hostId}
+        stack={listed}
+        hidden={hidden}
+        onCancel={() => setStep("fetch")}
+        onReview={(review) => onReview({ ...review, next: () => edited(review.input) })}
+      />
+    )
+  }
   if (step === "secrets") {
-    const next = () => {
-      setStep("fetch")
-      // A deploy key has to be added to the Git host first.
-      if (auth !== "key") first.start()
-    }
+    const next = () => read(auth)
     return <SecretsForm hostId={hostId} stack={stack} onNext={next} hidden={hidden} onCancel={leave} onReview={onReview} />
   }
   return (
@@ -122,6 +147,14 @@ function FinishStack({ hostId, stack, hidden, onClose, onReview, onFetched }: St
       description={auth === "key" ? "Step 3 of 3. The first fetch works once the repository accepts this key." : "Step 3 of 3. The first deploy needs the newest commit of the branch."}
       first={first}
       onBack={auth === "token" ? back : undefined}
+      onEdit={
+        listed === undefined
+          ? undefined
+          : () => {
+              first.fetch.reset()
+              setStep("edit")
+            }
+      }
       onClose={leave}
     />
   )
@@ -139,5 +172,5 @@ export interface CreateFlowProps extends StepProps {
 export function CreateFlow({ hostName, stacks, onFetched, ...step }: CreateFlowProps) {
   const [stack, setStack] = useState<NewStack | null>(null)
   if (stack === null) return <RepositoryForm {...step} hostName={hostName} stacks={stacks} onMade={setStack} />
-  return <FinishStack {...step} stack={stack} onFetched={onFetched} />
+  return <FinishStack {...step} stack={stack} stacks={stacks} onFetched={onFetched} />
 }

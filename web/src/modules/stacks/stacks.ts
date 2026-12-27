@@ -273,6 +273,17 @@ const updateOf = (s: Stack): Review => ({
 
 const untrustOf = ({ name }: Stack): Review => ({ action: "stacks.stack.untrust", title: `Stop trusting ${name}`, input: { name }, done: `${name} is no longer trusted` })
 
+// stacksStatus is how the stacks of a host stand together: what went wrong first, then
+// what waits for a deploy.
+export function stacksStatus(stacks: Stack[]): { status: Status; label: string } | undefined {
+  if (stacks.length === 0) return undefined
+  const wrong = stacks.filter((s) => stoppedAt(s) !== null || fetchFailed(s) || (s.running !== null && s.containers !== null && s.running < s.containers)).length
+  if (wrong > 0) return { status: "warn", label: wrong === 1 ? "1 needs attention" : `${wrong} need attention` }
+  const waiting = stacks.filter((s) => isWaiting(s) || s.deployed === "").length
+  if (waiting > 0) return { status: "info", label: `${waiting} to deploy` }
+  return { status: "ok", label: "Up to date" }
+}
+
 // StackPick is what a stack's button or menu item asks for: a change, or what
 // comes before one.
 export type StackPick = Review | "check" | "secrets" | "rotate" | "trust" | "edit" | "delete"

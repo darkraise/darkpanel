@@ -43,7 +43,9 @@ and what it showed before stays below.
   3. **The first deploy:** for the sign-in "Deploy key (SSH)" the dialog shows
      the key to add to the Git host, and **Check now**, then **Try again**,
      fetches until the Git host accepts it. Any other stack is fetched by
-     itself. The first deploy's plan opens once a fetch succeeded.
+     itself. When the repository cannot be read, **Edit repository** corrects its
+     address, branch or sign-in and then fetches again. The first deploy's plan opens
+     once a fetch succeeded.
 
 You can stop after any step with **Later** or Escape: the stack stays, and its
 panel has what is left to do. Nothing runs before you start the first deploy,

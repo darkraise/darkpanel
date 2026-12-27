@@ -33,12 +33,14 @@ export interface AccessDialogProps {
   first: FirstFetch
   // Leads back to the user and token, when the stack signs in with them.
   onBack?: () => void
+  // Leads to the form of the stack, offered once its repository could not be read.
+  onEdit?: () => void
   onClose: () => void
 }
 
 // AccessDialog waits until a stack's repository was read once: with a deploy
 // key it shows the key to add, and each try is the operator's (UX-7).
-export function AccessDialog({ hostId, stack, title, description, first, onBack, onClose }: AccessDialogProps) {
+export function AccessDialog({ hostId, stack, title, description, first, onBack, onEdit, onClose }: AccessDialogProps) {
   const byKey = stack.auth === "key"
   const { fetch, start } = first
   const busy = fetch.isPending
@@ -74,6 +76,11 @@ export function AccessDialog({ hostId, stack, title, description, first, onBack,
           <Button variant="outline" onClick={onBack ?? onClose}>
             {onBack === undefined ? "Later" : "Back"}
           </Button>
+          {failure !== undefined && onEdit !== undefined && (
+            <Button variant="outline" onClick={onEdit}>
+              Edit repository
+            </Button>
+          )}
           <BusyButton autoFocus={!byKey} busy={busy} onClick={start}>
             {busy ? "Fetching" : fetch.isIdle ? "Check now" : "Try again"}
           </BusyButton>
