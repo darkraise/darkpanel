@@ -14,7 +14,7 @@ export default function DnsPages() {
     <Routes>
       <Route index element={<ZonesPage />} />
       <Route path=":zone" element={<ZoneOfAddress />} />
-      <Route path="*" element={<PageNotFound />} />
+      <Route path="*" element={<PageNotFound level={2} />} />
     </Routes>
   )
 }

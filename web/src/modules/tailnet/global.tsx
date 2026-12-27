@@ -36,7 +36,7 @@ export default function TailnetGlobal() {
         <Route path="devices" element={<DevicesPage />} />
         <Route path="keys" element={<KeysPage />} />
         <Route path="policy" element={<PolicyPage />} />
-        <Route path="*" element={<PageNotFound />} />
+        <Route path="*" element={<PageNotFound level={2} />} />
       </Routes>
     </div>
   )

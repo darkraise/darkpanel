@@ -38,7 +38,7 @@ export default function CloudflareGlobal() {
             </Suspense>
           }
         />
-        <Route path="*" element={<PageNotFound />} />
+        <Route path="*" element={<PageNotFound level={2} />} />
       </Routes>
     </div>
   )

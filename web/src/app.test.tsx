@@ -101,7 +101,9 @@ describe("app routes", () => {
   test("an unknown address shows page not found inside the shell", async () => {
     stubServer({ body: session })
     renderWithProviders(<App />, { path: "/nope" })
-    expect((await screen.findByText("Page not found")).textContent).toBe("Page not found")
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy()
+    expect(document.title).toBe("Page not found · Darkpanel")
+    expect(screen.getByRole("link", { name: "Go to Hosts" }).getAttribute("href")).toBe("/")
     expect(screen.getAllByRole("link", { name: "Hosts" }).length).toBeGreaterThan(0)
   })
 })

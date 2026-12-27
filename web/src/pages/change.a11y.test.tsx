@@ -103,12 +103,12 @@ test("the page title names the change by the last eight characters of its id and
   expect(document.title).toBe("before")
 })
 
-test("an id of eight characters or fewer is the whole title, also while the change is unknown", async () => {
+test("an id of eight characters or fewer is the whole title, until the change is known to be missing", async () => {
   cpaRender(
     { "GET /api/v1/changes/zz": { status: 404, body: { type: "about:blank", title: "Change not found", status: 404, detail: "no change zz", code: "change.not_found" } } },
     "/changes/zz",
   )
   expect(document.title).toBe("Change zz · Darkpanel")
-  await screen.findByRole("alert")
-  expect(document.title).toBe("Change zz · Darkpanel")
+  await screen.findByRole("heading", { name: "Change not found" })
+  expect(document.title).toBe("Change not found · Darkpanel")
 })

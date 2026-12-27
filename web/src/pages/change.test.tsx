@@ -288,7 +288,9 @@ test("an unknown change shows the API's error", async () => {
       body: { type: "about:blank", title: "Change not found", status: 404, detail: "no change zz", code: "change.not_found" },
     },
   }, "/changes/zz")
-  expect((await screen.findByRole("alert")).textContent).toBe("no change zz")
+  expect(await screen.findByRole("heading", { level: 1, name: "Change not found" })).toBeTruthy()
+  expect(screen.getByText("No change has the id zz.")).toBeTruthy()
+  expect(screen.getByRole("link", { name: "Open the audit log" }).getAttribute("href")).toBe("/audit")
 })
 
 test.each([

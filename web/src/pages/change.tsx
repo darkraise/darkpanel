@@ -10,8 +10,9 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Minus, Pencil, Plus, type LucideIcon } from "lucide-react"
+import { History, Minus, Pencil, Plus, type LucideIcon } from "lucide-react"
 import {
+  ApiError,
   changeQueryKey,
   effectsQueryKey,
   errorMessage,
@@ -23,6 +24,7 @@ import {
   stepsQueryKey,
 } from "@/api/client"
 import type { Change, ChangeError, Effect, EffectKind, StateDoc } from "@/api/types"
+import { PageNotFound } from "@/components/page-not-found"
 import { RegistryHelp } from "@/components/registry-help"
 import { Fact } from "@/components/visual/fact"
 import { StatusDot } from "@/components/visual/status-dot"
@@ -442,10 +444,14 @@ function Effects({ change }: { change: Change }) {
 // can be resolved.
 export function ChangePage() {
   const { changeId = "" } = useParams()
-  usePageTitle(`Change ${changeId.slice(-8)}`)
   const change = useQuery({ queryKey: changeQueryKey(changeId), queryFn: () => getChange(changeId) })
+  const missing = change.error instanceof ApiError && change.error.code === "change.not_found"
+  usePageTitle(missing ? "Change not found" : `Change ${changeId.slice(-8)}`)
 
   if (change.isPending) return <Spinner aria-label="Loading the change" />
+  if (missing) {
+    return <PageNotFound icon={History} title="Change not found" description={`No change has the id ${changeId}.`} to="/audit" label="Open the audit log" />
+  }
   if (change.isError) {
     return (
       <Alert variant="destructive" role="alert">

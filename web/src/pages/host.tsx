@@ -9,6 +9,7 @@ import { Spinner } from "darkraise-ui/components/spinner"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Host } from "@/api/types"
 import { NoHosts } from "@/components/no-hosts"
+import { PageNotFound } from "@/components/page-not-found"
 import { ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
@@ -162,7 +163,7 @@ export function HostPage() {
     return (
       <>
         {state}
-        <EmptyState title="Host not found" description={`No host has the id ${hostId}.`} />
+        <PageNotFound icon={Server} title="Host not found" description={`No host has the id ${hostId}.`} />
       </>
     )
   }

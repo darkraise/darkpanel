@@ -51,6 +51,10 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `Fact` | A labelled value as an outline badge; `secret` keeps the value out of `aria-label`, `to` makes it a link | `label`, `value`, `mono?`, `secret?`, `to?` |
 | `SkeletonTiles` | The loading state of a row of tiles | `count`, `label?` |
 
+`PageNotFound` (`web/src/components/page-not-found.tsx`) stands in place of a
+page, a host or anything else that its address names and that is not there: an
+icon, one line and one button that leads on.
+
 `Empty` and `NotInstalled` share `empty.tsx`. A status pill beside a missing
 program says "Not installed", never "Not available".
 

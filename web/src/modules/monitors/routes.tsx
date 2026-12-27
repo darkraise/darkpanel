@@ -1,5 +1,5 @@
 import { Route, Routes } from "react-router"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { PageNotFound } from "@/components/page-not-found"
 import { MonitorPage } from "./monitor-page"
 import { MonitorsPage } from "./monitors-page"
 
@@ -10,7 +10,7 @@ export default function MonitorsRoutes() {
     <Routes>
       <Route index element={<MonitorsPage />} />
       <Route path=":id" element={<MonitorPage />} />
-      <Route path="*" element={<EmptyState title="Page not found" description="The monitors have no page at this address." />} />
+      <Route path="*" element={<PageNotFound to="/monitors" label="Go to Monitors" />} />
     </Routes>
   )
 }

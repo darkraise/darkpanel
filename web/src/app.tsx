@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react"
 import { Route, Routes } from "react-router"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { PageNotFound } from "@/components/page-not-found"
 import { StepUpScope } from "@/components/step-up-dialog"
 import { globalPages, moduleRegistry } from "@/modules/registry"
 import type { GlobalPage } from "@/modules/types"
@@ -177,7 +177,7 @@ export function App() {
           {globalPages(moduleRegistry).map((page) => (
             <Route key={page.path} path={`${page.path}/*`} element={<RequireAdmin><GlobalPageView page={page} /></RequireAdmin>} />
           ))}
-          <Route path="*" element={<EmptyState title="Page not found" description="Nothing lives at this address." />} />
+          <Route path="*" element={<PageNotFound />} />
         </Route>
       </Routes>
     </SessionProvider>
