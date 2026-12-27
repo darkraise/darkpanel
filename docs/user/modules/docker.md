@@ -9,6 +9,8 @@ containers, images, networks, volumes and projects, one for admins with the
 host's [registry sign-ins](#registry-sign-ins), and a page for each
 container with its logs, statistics, details and firewall exposure. A list that
 cannot be read says why and has **Retry**; what it showed before stays below.
+The lists are read again when a change on the host ends, and every 30 seconds
+while you look at them.
 While a host has no container or project, an admin finds a link to its
 **Stacks** tab in their place, if its [stacks](stacks.md) module is on.
 

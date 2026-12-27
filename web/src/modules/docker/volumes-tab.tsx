@@ -7,11 +7,10 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
-import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
 import { formatTime } from "@/lib/format"
 import { DockerChange } from "./docker-change"
-import { DOCKER_MODULE, dockerKey, type DockerVolume } from "./types"
+import { dockerList, type DockerVolume } from "./types"
 import { Can } from "@/session/can"
 
 interface Pending {
@@ -138,10 +137,7 @@ function VolumeTable({ volumes, onRemove }: { volumes: DockerVolume[]; onRemove:
 // through the change dialog.
 export function VolumesTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
-  const query = useQuery({
-    queryKey: dockerKey(hostId, "volumes"),
-    queryFn: () => readResource<{ volumes: DockerVolume[] }>(hostId, DOCKER_MODULE, "volumes"),
-  })
+  const query = useQuery(dockerList<{ volumes: DockerVolume[] }>(hostId, "volumes"))
 
   let content
   if (query.data !== undefined) {

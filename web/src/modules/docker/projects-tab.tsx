@@ -20,7 +20,7 @@ import { Can } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { matches, OWNERS, projectOwner, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type Offer, type ProjectUpdate } from "./image-updates"
 import { NoneYet } from "./none-yet"
-import { DOCKER_MODULE, dockerKey, type DockerEngine, type DockerProject } from "./types"
+import { DOCKER_MODULE, dockerKey, dockerList, type DockerEngine, type DockerProject } from "./types"
 import { AutomaticUpdates, ProjectUpdates, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -190,10 +190,7 @@ interface ProjectsTabProps {
 export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, onSignIn }: ProjectsTabProps) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
-  const query = useQuery({
-    queryKey: dockerKey(hostId, "projects"),
-    queryFn: () => readResource<{ projects: DockerProject[] }>(hostId, DOCKER_MODULE, "projects"),
-  })
+  const query = useQuery(dockerList<{ projects: DockerProject[] }>(hostId, "projects"))
 
   const engine = useQuery({
     queryKey: dockerKey(hostId, "engine"),

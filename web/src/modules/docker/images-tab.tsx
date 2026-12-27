@@ -8,11 +8,10 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Trash2 } from "lucide-react"
-import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
 import { formatBytes, formatDay } from "@/lib/format"
 import { DockerChange } from "./docker-change"
-import { DOCKER_MODULE, dockerKey, type DockerImage } from "./types"
+import { dockerList, type DockerImage } from "./types"
 import { Can } from "@/session/can"
 
 interface Pending {
@@ -75,10 +74,7 @@ export function ImagesTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [pulling, setPulling] = useState(false)
   const [image, setImage] = useState("")
-  const query = useQuery({
-    queryKey: dockerKey(hostId, "images"),
-    queryFn: () => readResource<{ images: DockerImage[] }>(hostId, DOCKER_MODULE, "images"),
-  })
+  const query = useQuery(dockerList<{ images: DockerImage[] }>(hostId, "images"))
 
   const images = query.data?.images ?? []
   const prunable = images.some((i) => i.dangling && i.containers.length === 0)

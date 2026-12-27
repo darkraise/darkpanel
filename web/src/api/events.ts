@@ -44,6 +44,19 @@ function headscaleKeys({ action, state }: Record<"action" | "state", string>): Q
   return /^(headscale|npm)\./.test(action) && !changeInProgress({ state }) ? [["headscale"]] : []
 }
 
+// refetchDockerLists reads the Docker lists of the host of a change that has ended, as
+// that of a stack or a database starts and removes containers too. A tab that nobody
+// looks at reads them when it is looked at. The page of one container is left alone: it
+// would close the dialog that tells of the container's removal.
+function refetchDockerLists(client: QueryClient, { hostId, state }: Partial<Record<string, string>>) {
+  if (!hostId || state === undefined || changeInProgress({ state })) return
+  void client.invalidateQueries({
+    predicate: ({ queryKey: [kind, host, read] }) =>
+      kind === "resource" && host === hostId && String(read).startsWith("docker.") && read !== "docker.container",
+    refetchType: document.visibilityState === "hidden" ? "none" : "active",
+  })
+}
+
 // connectEvents keeps the controller's event stream open and refetches the
 // queries each event names (spec 1.6). While the browser reconnects on its
 // own it sends the last id it saw, so the controller replays what was missed
@@ -76,6 +89,7 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
         }
         const { changeId: id, state }: Partial<Record<string, string>> = data
         refetchAfter(client, { id, state }, keys(data))
+        if (type === "change") refetchDockerLists(client, data)
       })
     }
     // A change applied elsewhere may be a user, group, sign-in, channel, rule

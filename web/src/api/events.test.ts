@@ -1,4 +1,4 @@
-import { QueryClient, type QueryKey } from "@tanstack/react-query"
+import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { refetchAfter } from "@/lib/change-end"
 import { EvtSource } from "@/test/evt-source"
@@ -143,6 +143,35 @@ describe("connectEvents", () => {
     expect(EvtSource.instances.map((s) => s.url)).toEqual(["/api/v1/events"])
     close()
     expect(EvtSource.instances[0]?.closed).toBe(true)
+  })
+
+  test("the end of a change reads the Docker lists of its host, and not the page of a container", () => {
+    const { client, source } = evtConnect()
+    const keys: QueryKey[] = [["resource", "h1", "docker.containers"], ["resource", "h1", "docker.volumes"], ["resource", "h1", "docker.container", "x"], ["resource", "h2", "docker.containers"]]
+    for (const key of keys) client.setQueryData(key, {})
+    const stale = () => keys.map((key) => client.getQueryState(key)?.isInvalidated)
+    const change = (state: string) => source.emit("change", { hostId: "h1", changeId: "c1", action: "stacks.stack.deploy", state, updatedAt: "2026-12-27T12:00:00Z" })
+    change("applying")
+    expect(stale()).toEqual([false, false, false, false])
+    change("completed")
+    expect(stale()).toEqual([true, true, false, false])
+  })
+
+  test("a tab that nobody looks at reads no Docker list when a change ends", () => {
+    const { client, source } = evtConnect()
+    const read = vi.fn(() => Promise.resolve({}))
+    const observer = new QueryObserver(client, { queryKey: ["resource", "h1", "docker.volumes"], queryFn: read, initialData: {}, staleTime: Infinity })
+    const unsubscribe = observer.subscribe(() => undefined)
+    const seen = vi.spyOn(document, "visibilityState", "get")
+    const end = (id: string) => source.emit("change", { hostId: "h1", changeId: id, action: "docker.volume.remove", state: "completed", updatedAt: "2026-12-27T12:00:00Z" })
+    seen.mockReturnValue("hidden")
+    end("c1")
+    expect(read).not.toHaveBeenCalled()
+    seen.mockReturnValue("visible")
+    end("c2")
+    expect(read).toHaveBeenCalledTimes(1)
+    unsubscribe()
+    seen.mockRestore()
   })
 
   test("a reset leaves plan queries alone", () => {

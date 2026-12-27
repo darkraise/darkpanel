@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import { formatTime } from "@/lib/format"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
@@ -52,6 +52,20 @@ test("lists each volume with its mountpoint, creation time, containers and owner
   expect(vtCells(1)).toEqual(["pgdata", "local", "/var/lib/docker/volumes/pgdata/_data", formatTime(VT_CREATED), "db", "", "Remove"])
   expect(vtCells(2)).toEqual(["scratch", "local", "/var/lib/docker/volumes/scratch/_data", formatTime(VT_CREATED), "", "", "Remove"])
   expect(vtCells(3)).toEqual(["darkpanel-npm-data", "local", "/var/lib/docker/volumes/darkpanel-npm-data/_data", formatTime(VT_CREATED), "npm", "npm", "Remove"])
+})
+
+test("the list is read again while it is open", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    let volumes = vtVolumes()
+    vtRender([], { [VT_LIST]: () => ({ body: { volumes } }) })
+    await screen.findByText("scratch")
+    volumes = volumes.slice(0, 1)
+    await vi.advanceTimersByTimeAsync(31_000)
+    await waitFor(() => expect(screen.queryByText("scratch")).toBeNull())
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test("says so when the host has no volumes", async () => {

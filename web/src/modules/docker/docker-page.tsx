@@ -5,7 +5,6 @@ import { Card, CardContent } from "darkraise-ui/components/card"
 import { toast } from "darkraise-ui/components/sonner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { Container } from "lucide-react"
-import { readResource } from "@/api/client"
 import { ReviewDialog } from "@/components/review-dialog"
 import { UpdateWindowForm } from "@/components/update-window-form"
 import { SectionHeader } from "@/components/visual/section-header"
@@ -22,7 +21,7 @@ import { ProjectsTab } from "./projects-tab"
 import { RegistriesTab } from "./registries-tab"
 import { SIGN_IN, signedIn, signOutOf, targetOf, type SignInTarget } from "./registries"
 import { RegistryForm } from "./registry-form"
-import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer } from "./types"
+import { DOCKER_MODULE, containerSegments, dockerList, type DockerContainer } from "./types"
 import { NewImages } from "./updates"
 import { useImageUpdates } from "./use-image-updates"
 import { useRegistrySignIns } from "./use-registry-sign-ins"
@@ -46,10 +45,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
   const [params, setParams] = useSearchParams()
   const [tab] = tabs.find(([id]) => id === params.get("tab")) ?? tabs[0]!
   const strip = useTabStrip(tab)
-  const containers = useQuery({
-    queryKey: dockerKey(hostId, "containers"),
-    queryFn: () => readResource<{ containers: DockerContainer[] }>(hostId, DOCKER_MODULE, "containers"),
-  })
+  const containers = useQuery(dockerList<{ containers: DockerContainer[] }>(hostId, "containers"))
   const updates = useImageUpdates(hostId)
   // The project whose update window is changed.
   const [windowOf, setWindowOf] = useState<ProjectUpdate | null>(null)

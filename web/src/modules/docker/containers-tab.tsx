@@ -7,7 +7,6 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
-import { readResource } from "@/api/client"
 import { ReadState, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
@@ -17,7 +16,7 @@ import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { containerState, matches, type Filter, type ImageState, type Offer } from "./image-updates"
 import { NoneYet } from "./none-yet"
-import { DOCKER_MODULE, containerPill, dockerKey, hasProcess, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
+import { containerPill, dockerList, hasProcess, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
 import { ImageStateView, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -161,10 +160,7 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
   const [filter, setFilter] = useState<Filter>("all")
   const group = useRef<HTMLDivElement>(null)
   const closed = useRef<Closed | null>(null)
-  const query = useQuery({
-    queryKey: dockerKey(hostId, "containers"),
-    queryFn: () => readResource<{ containers: DockerContainer[] }>(hostId, DOCKER_MODULE, "containers"),
-  })
+  const query = useQuery(dockerList<{ containers: DockerContainer[] }>(hostId, "containers"))
 
   // The dialog gives focus back to its trigger, but the read that follows a
   // change can remove that trigger (a stopped container has no Stop, a

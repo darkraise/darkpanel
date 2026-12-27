@@ -1,3 +1,5 @@
+import { queryOptions } from "@tanstack/react-query"
+import { readResource } from "@/api/client"
 import type { ComposeIssue } from "@/api/types"
 import type { Status } from "@/components/visual/status"
 
@@ -7,6 +9,18 @@ export const DOCKER_ACTION_VERSION = 1
 export function dockerKey(hostId: string, resource: "engine" | "containers" | "images" | "networks" | "volumes" | "projects" | "updates" | "registries"): string[] {
   return ["resource", hostId, "docker." + resource]
 }
+
+const LIST_REFRESH_MS = 30_000
+
+// dockerList reads one of a host's Docker lists, and again while somebody looks at it:
+// a container also stops without a change of Darkpanel.
+export const dockerList = <T>(hostId: string, resource: "containers" | "images" | "networks" | "volumes" | "projects") =>
+  queryOptions({
+    queryKey: dockerKey(hostId, resource),
+    queryFn: () => readResource<T>(hostId, DOCKER_MODULE, resource),
+    refetchInterval: LIST_REFRESH_MS,
+    refetchOnWindowFocus: true,
+  })
 
 export interface DockerEngine {
   available: boolean

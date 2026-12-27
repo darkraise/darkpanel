@@ -8,11 +8,10 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Trash2 } from "lucide-react"
-import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
 import { backTo } from "@/lib/back-to"
 import { DockerChange } from "./docker-change"
-import { DOCKER_MODULE, dockerKey, type DockerNetwork } from "./types"
+import { dockerList, type DockerNetwork } from "./types"
 import { Can } from "@/session/can"
 
 interface Pending {
@@ -187,10 +186,7 @@ function NetworkTable({ networks, onRemove }: { networks: DockerNetwork[]; onRem
 export function NetworksTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [creating, setCreating] = useState<Draft | null>(null)
-  const query = useQuery({
-    queryKey: dockerKey(hostId, "networks"),
-    queryFn: () => readResource<{ networks: DockerNetwork[] }>(hostId, DOCKER_MODULE, "networks"),
-  })
+  const query = useQuery(dockerList<{ networks: DockerNetwork[] }>(hostId, "networks"))
 
   let content
   if (query.data !== undefined) {
