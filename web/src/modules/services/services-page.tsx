@@ -10,6 +10,7 @@ import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { Picker } from "@/components/form-dialog"
 import { readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
@@ -237,24 +238,12 @@ export function ServicesPage({ hostId }: { hostId: string }) {
     <div className="flex flex-col gap-6">
       <h2 className="sr-only">Services</h2>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-2">
           <Label htmlFor="services-search">Search units</Label>
           <Input id="services-search" value={search} placeholder="Name or description" prefix={<Search aria-hidden="true" />} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="services-state">State</Label>
-          <select
-            id="services-state"
-            value={state}
-            onChange={(e) => setState(e.target.value as StateId | "all")}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-          >
-            {STATES.map(([id, text]) => (
-              <option key={id} value={id}>
-                {text}
-              </option>
-            ))}
-          </select>
+        <div className="w-44">
+          <Picker id="services-state" label="State" value={state} options={STATES} onChange={(v) => setState(v as StateId | "all")} />
         </div>
       </div>
       <div className="overflow-x-auto">{body}</div>

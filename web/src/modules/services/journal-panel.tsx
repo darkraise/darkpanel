@@ -8,6 +8,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
+import { Picker } from "@/components/form-dialog"
 import { errorMessage, readAction } from "@/api/client"
 import { StatusPill } from "@/components/visual/status-pill"
 import { StreamEndNotice } from "@/modules/docker/stream-end"
@@ -239,28 +240,21 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
         Journal
       </h3>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-2">
           <Label htmlFor="journal-unit">Unit</Label>
           <Input id="journal-unit" value={unit} placeholder="Every unit" onChange={(e) => onUnitChange(e.target.value.trim())} />
         </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="journal-priority">Priority</Label>
-          <select id="journal-priority" value={priority} onChange={(e) => setPriority(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
-            <option value="">Every priority</option>
-            {PRIORITIES.map((p, i) => (
-              <option key={p} value={String(i)}>{`${p.charAt(0).toUpperCase()}${p.slice(1)} and more urgent`}</option>
-            ))}
-          </select>
+        <div className="w-60">
+          <Picker
+            id="journal-priority"
+            label="Priority"
+            value={priority === "" ? "all" : priority}
+            options={[["all", "Every priority"], ...PRIORITIES.map((p, i): [string, string] => [String(i), `${p.charAt(0).toUpperCase()}${p.slice(1)} and more urgent`])]}
+            onChange={(v) => setPriority(v === "all" ? "" : v)}
+          />
         </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="journal-since">Since</Label>
-          <select id="journal-since" value={since} onChange={(e) => setSince(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
-            {SINCE.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
+        <div className="w-40">
+          <Picker id="journal-since" label="Since" value={since} options={SINCE.map(([id, label]) => [id, label])} onChange={setSince} />
         </div>
         <div className="flex items-center gap-2 pb-2">
           <Switch
@@ -274,8 +268,16 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
           <Label htmlFor="journal-follow">Follow</Label>
         </div>
       </div>
-      {follow && followed.status === "following" && !paused && <StatusPill status="ok" label="Following" />}
-      {follow && followed.status === "reconnecting" && <StatusPill status="warn" label="Reconnecting…" live />}
+      {follow && followed.status === "following" && !paused && (
+        <div>
+          <StatusPill status="ok" label="Following" />
+        </div>
+      )}
+      {follow && followed.status === "reconnecting" && (
+        <div>
+          <StatusPill status="warn" label="Reconnecting…" live />
+        </div>
+      )}
       {follow && followed.end !== null && <StreamEndNotice end={followed.end} done="The journal stream ended." onReconnect={followed.goOn} />}
       {follow && paused && (
         <Alert role="status">

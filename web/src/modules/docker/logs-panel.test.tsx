@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { EvtSource } from "@/test/evt-source"
-import { renderWithProviders } from "@/test/utils"
+import { choose, renderWithProviders } from "@/test/utils"
 import { LogsPanel } from "./logs-panel"
 
 function lpSource(n: number): EvtSource {
@@ -83,7 +83,7 @@ test("says so once older lines have left the page", () => {
 
 test("choosing another tail reopens the stream with it", async () => {
   lpRender()
-  await userEvent.setup().selectOptions(screen.getByLabelText("Tail"), "1000")
+  await choose(userEvent.setup(), "Tail", "1000")
   expect(EvtSource.instances).toHaveLength(2)
   expect(lpParams(lpSource(1)).query).toEqual({ container: "web", live: "true", tail: "1000" })
 })

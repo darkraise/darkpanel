@@ -1,5 +1,6 @@
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Label } from "darkraise-ui/components/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { useLayoutEffect, useRef, useState } from "react"
 import { StreamEndNotice } from "./stream-end"
 import { streamUrl, useStream } from "./stream"
@@ -82,18 +83,18 @@ export function LogsPanel({ hostId, containerId }: { hostId: string; containerId
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor="logs-tail">Tail</Label>
-          <select
-            id="logs-tail"
-            value={tail}
-            onChange={(e) => setTail(e.target.value)}
-            className="rounded-md border border-input bg-background px-2 py-1 text-sm"
-          >
-            {TAILS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+          <Select value={tail} onValueChange={setTail}>
+            <SelectTrigger id="logs-tail" className="w-24">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TAILS.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {t}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <LogFeed

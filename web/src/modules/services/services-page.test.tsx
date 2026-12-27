@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
 import { unitsDefault, unitsWorst } from "@/modules/m11-fixtures"
-import { makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { choose, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { ServicesPage } from "./services-page"
 
 const LIST = "POST /api/v1/hosts/h1/actions/services.unit.list/v1/read"
@@ -46,7 +46,7 @@ describe("state matrix", () => {
     render({ body: { output: { units: unitsDefault } } })
     const user = userEvent.setup()
     await screen.findByText("nginx.service")
-    await user.selectOptions(screen.getByLabelText("State"), "failed")
+    await choose(user, "State", "Failed")
     const rows = screen.getAllByRole("row").slice(1)
     expect(rows.map((r) => within(r).getAllByRole("cell")[0]?.textContent)).toEqual(["fail2ban.service", "postgresql@16-main.service"])
     expect(within(rows[0] as HTMLElement).getByText("Failed")).toBeTruthy()
