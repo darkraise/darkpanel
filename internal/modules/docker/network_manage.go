@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 var (
@@ -165,6 +166,15 @@ func (h networkCreateHandler) request(ctx context.Context, in NetworkCreateInput
 	if n, taken := manageOverlap(list, driver, subnet); taken.IsValid() {
 		return none, nil, manageInvalid("/subnet", "subnet "+subnet.String()+" overlaps network "+n+" ("+taken.String()+"); choose another one")
 	}
+	if driver == "bridge" && subnet.IsValid() {
+		used, err := h.k.hostUse(subnet)
+		if err != nil {
+			return none, nil, core.Definite(err)
+		}
+		if used != "" {
+			return none, nil, manageInvalid("/subnet", "subnet "+subnet.String()+" "+used+", so this host could lose that network; choose another one")
+		}
+	}
 	return req, diff, nil
 }
 
@@ -187,6 +197,43 @@ func manageOverlap(list []dockerapi.Network, driver string, subnet netip.Prefix)
 		}
 	}
 	return "", netip.Prefix{}
+}
+
+// hostUse says what the host itself has in subnet: an address of an interface,
+// a route or the gateway of one, "" for nothing. A bridge there takes the
+// packets for it, and answers for its gateway. A very short route stands in for
+// a default route and names no network, as in subnets.Taken.
+func (k dk) hostUse(subnet netip.Prefix) (string, error) {
+	family, shortest := netstat.IPv4, 8
+	if subnet.Addr().Is6() {
+		family, shortest = netstat.IPv6, 16
+	}
+	addrs, err := k.d.addresses()
+	if err != nil {
+		return "", fmt.Errorf("docker: read the host's addresses: %w", err)
+	}
+	for _, a := range addrs {
+		if a.Prefix.Overlaps(subnet) {
+			return "overlaps " + a.Prefix.String() + " of this host's interface " + a.Iface, nil
+		}
+	}
+	routes, err := k.d.routes(family)
+	if err != nil {
+		return "", fmt.Errorf("docker: read the host's routes: %w", err)
+	}
+	for _, r := range routes {
+		over := ""
+		if r.OutIface != "" {
+			over = " over " + r.OutIface
+		}
+		switch {
+		case r.Gateway.IsValid() && subnet.Contains(r.Gateway):
+			return "holds " + r.Gateway.String() + ", a gateway of this host" + over, nil
+		case r.Dst.Bits() >= shortest && r.Dst.Overlaps(subnet):
+			return "overlaps this host's route to " + r.Dst.String() + over, nil
+		}
+	}
+	return "", nil
 }
 
 func (h networkCreateHandler) Plan(ctx context.Context, env core.Env, in NetworkCreateInput) (core.PlanOutcome, error) {

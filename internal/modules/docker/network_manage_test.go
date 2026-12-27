@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 // obRecorder passes every call to the wrapped client and records what
@@ -95,6 +96,55 @@ func (o obActiveOnly) InspectNetwork(ctx context.Context, id string) (dockerapi.
 	n, err := o.dockerAPI.InspectNetwork(ctx, id)
 	n.Containers = nil
 	return n, err
+}
+
+// TestNetworkCreateOnTheHostsNetworks: a bridge takes no subnet in which the
+// host has an address, a route or a gateway; macvlan and ipvlan live in one.
+func TestNetworkCreateOnTheHostsNetworks(t *testing.T) {
+	addr := func(iface, p string) netstat.Address {
+		return netstat.Address{Iface: iface, Prefix: netip.MustParsePrefix(p)}
+	}
+	route := func(iface, dst, gateway string) netstat.Route {
+		r := netstat.Route{OutIface: iface, Dst: netip.MustParsePrefix(dst)}
+		if gateway != "" {
+			r.Gateway = netip.MustParseAddr(gateway)
+		}
+		return r
+	}
+	for _, tt := range []struct{ name, input, want string }{
+		{"the LAN", `{"name":"a","subnet":"10.77.0.0/24","gateway":"10.77.0.1"}`, "overlaps 10.77.0.2/24 of this host's interface eth0"},
+		{"a part of the LAN", `{"name":"a","subnet":"10.77.0.128/25"}`, "overlaps 10.77.0.2/24 of this host's interface eth0"},
+		{"around the LAN", `{"name":"a","subnet":"10.77.0.0/16"}`, "overlaps 10.77.0.2/24 of this host's interface eth0"},
+		{"a network behind a VPN", `{"name":"a","subnet":"10.50.3.0/24"}`, "overlaps this host's route to 10.50.0.0/16 over wg0"},
+		{"a blackhole route", `{"name":"a","subnet":"10.60.0.0/24"}`, "overlaps this host's route to 10.60.0.0/16,"},
+		{"an on-link gateway", `{"name":"a","subnet":"203.0.113.0/28"}`, "holds 203.0.113.1, a gateway of this host over eth0"},
+		{"the IPv6 LAN", `{"name":"a","ipv6":true,"subnet":"2001:db8:7::/64"}`, "overlaps 2001:db8:7::2/64 of this host's interface eth0"},
+		{"an IPv6 route", `{"name":"a","ipv6":true,"subnet":"fd00:9:1::/64"}`, "overlaps this host's route to fd00:9::/32 over wg0"},
+		{"free", `{"name":"a","subnet":"10.9.0.0/24"}`, ""},
+		{"free IPv6", `{"name":"a","ipv6":true,"subnet":"2001:db8:8::/64"}`, ""},
+		{"Docker chooses", `{"name":"a"}`, ""},
+		{"macvlan", `{"name":"a","driver":"macvlan","subnet":"10.77.0.0/24","gateway":"10.77.0.1"}`, ""},
+		{"ipvlan", `{"name":"a","driver":"ipvlan","subnet":"10.77.0.0/24","gateway":"10.77.0.1"}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newDKHost(t)
+			h.addrs = []netstat.Address{addr("lo", "127.0.0.1/8"), addr("eth0", "10.77.0.2/24"), addr("eth0", "2001:db8:7::2/64")}
+			h.routes = []netstat.Route{
+				route("eth0", "0.0.0.0/0", "203.0.113.1"), route("tun0", "0.0.0.0/1", ""), route("eth0", "10.77.0.0/24", ""), route("wg0", "10.50.0.0/16", ""),
+				route("", "10.60.0.0/16", ""), route("eth0", "::/0", "fe80::1"), route("wg0", "fd00:9::/32", ""), route("eth0", "ff00::/8", ""),
+			}
+			_, err := h.dk().networkCreate().Handler.Plan(context.Background(), h.env(""), json.RawMessage(tt.input))
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if coded := obRefused(t, err, errcode.InvalidInput); !obHasField(coded, "/subnet") || !strings.Contains(coded.Detail, tt.want) {
+				t.Errorf("refusal %q at %v, want %q at /subnet", coded.Detail, coded.Fields, tt.want)
+			}
+		})
+	}
 }
 
 func TestObNetworkCreatePlan(t *testing.T) {

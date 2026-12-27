@@ -248,7 +248,7 @@ of the Docker actions has a revert timer.
 | `docker.image.pull` | `darkpanel docker image pull` | Undone by an inverse | `operate` | Pulls an image from its registry. Undo does nothing: a pulled or re-pointed tag stays. |
 | `docker.image.remove` | `darkpanel docker image remove` | Irreversible | `operate` | Removes an image or one of its tags. You type the image reference. |
 | `docker.image.prune` | `darkpanel docker image prune` | Irreversible | `operate` | Removes the dangling images no container uses. You type `prune`. |
-| `docker.network.create` | `darkpanel docker network create` | Undone by an inverse | `operate` | Creates a network. Undo removes it, if no container uses it. |
+| `docker.network.create` | `darkpanel docker network create` | Undone by an inverse | `operate` | Creates a network. A `bridge` takes no subnet in which the host has an address, a route or a gateway: the host would lose that network. Undo removes it, if no container uses it. |
 | `docker.network.connect` | `darkpanel docker network connect` | Undone by an inverse | `operate` | Connects a container to a network. Undo disconnects it, only if this change connected it. |
 | `docker.network.disconnect` | `darkpanel docker network disconnect` | Undone by an inverse | `operate` | Disconnects a container from a network. Undo reconnects it with its old endpoint settings, only if this change disconnected it. |
 | `docker.network.remove` | `darkpanel docker network remove` | Irreversible | `operate` | Removes a network. You type its name. |

@@ -20,6 +20,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 var (
@@ -72,6 +73,8 @@ type dkHost struct {
 	cmds    []core.Cmd
 	results map[string]core.CmdResult
 	secrets [][]byte
+	routes  []netstat.Route
+	addrs   []netstat.Address
 	db      *store.DB
 }
 
@@ -234,6 +237,10 @@ func (h *dkHost) dk() dk {
 		},
 		secrets: func(context.Context, core.Env, string) ([][]byte, error) { return h.secrets, nil },
 		held:    func(context.Context, string, ...string) error { return nil },
+		routes: func(f netstat.Family) ([]netstat.Route, error) {
+			return slices.DeleteFunc(slices.Clone(h.routes), func(r netstat.Route) bool { return r.Dst.Addr().Is4() != (f == netstat.IPv4) }), nil
+		},
+		addresses: func() ([]netstat.Address, error) { return h.addrs, nil },
 	}}
 }
 

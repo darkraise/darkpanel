@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 const (
@@ -44,6 +45,8 @@ type deps struct {
 	statsGap    time.Duration                                                                 // between the two samples that a CPU use is worked out from
 	startGap    time.Duration                                                                 // how long a started container has to run before an up or a restart takes it for running
 	held        func(ctx context.Context, containerID string, volumes ...string) error        // backups.Held
+	routes      func(netstat.Family) ([]netstat.Route, error)                                 // netstat.Routes
+	addresses   func() ([]netstat.Address, error)                                             // netstat.Addresses
 }
 
 // signIns are the host's registry sign-ins during one call of an action.
@@ -239,5 +242,7 @@ func productionDK() dk {
 		statsGap:    time.Second,
 		startGap:    5 * time.Second,
 		held:        backups.Held,
+		routes:      netstat.Routes,
+		addresses:   netstat.Addresses,
 	}}
 }
