@@ -164,10 +164,12 @@ func (s *Store) ingest(ctx context.Context, tx *sql.Tx, hostID, epoch string, en
 // last returned id when older matching entries remain, else empty.
 func (s *Store) List(ctx context.Context, q core.AuditQuery) ([]core.AuditEntry, string, error) {
 	query := `SELECT id, seq, at, actor, host_id, action, version, phase, change_id, input_json, result,
-		error_code, source FROM core_audit WHERE 1 = 1`
+		error_code, source, (SELECT p.confirmation FROM core_changes c JOIN core_plans p ON p.id = c.plan_id
+		WHERE c.id = core_audit.change_id AND core_audit.host_id IS NULL) FROM core_audit WHERE 1 = 1`
 	var args []any
 	for _, f := range []struct{ column, value string }{
 		{"actor", q.Actor}, {"host_id", q.HostID}, {"action", q.Action},
+		{"change_id", q.ChangeID},
 	} {
 		if f.value != "" {
 			query += " AND " + f.column + " = ?"
@@ -221,9 +223,9 @@ func scan(rows *sql.Rows) (core.AuditEntry, error) {
 	var e core.AuditEntry
 	var seq sql.NullInt64
 	var at string
-	var host, change, input, code, source sql.NullString
+	var host, change, input, code, source, object sql.NullString
 	if err := rows.Scan(&e.ID, &seq, &at, &e.Actor, &host, &e.Action, &e.Version, &e.Phase, &change, &input,
-		&e.Result, &code, &source); err != nil {
+		&e.Result, &code, &source, &object); err != nil {
 		return e, fmt.Errorf("audit: list: %w", err)
 	}
 	t, err := time.Parse(timeFormat, at)
@@ -231,7 +233,7 @@ func scan(rows *sql.Rows) (core.AuditEntry, error) {
 		return e, fmt.Errorf("audit: stored time %q: %w", at, err)
 	}
 	e.At, e.Seq, e.HostID, e.ChangeID = t, seq.Int64, host.String, change.String
-	e.ErrorCode, e.Source = code.String, source.String
+	e.ErrorCode, e.Source, e.Object = code.String, source.String, object.String
 	if input.Valid {
 		e.Input = json.RawMessage(input.String)
 	}

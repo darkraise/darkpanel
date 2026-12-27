@@ -69,7 +69,7 @@ func TestRedact(t *testing.T) {
 			}}},
 			`{"entries":[{"action":"core.token.create","actor":"user:01U","at":"2026-10-17T12:00:00Z","changeId":null,` +
 				`"errorCode":null,"hostId":null,"id":"01A","input":{"name":"ci","nested":{"password":"[redacted]"}},` +
-				`"phase":"apply","result":"ok","source":null,"version":1}],"nextBefore":null}`,
+				`"object":null,"phase":"apply","result":"ok","source":null,"version":1}],"nextBefore":null}`,
 		},
 	}
 	for _, c := range cases {

@@ -1171,19 +1171,20 @@ type Journal interface {
 }
 
 // AuditEntry is one row of the audit log (spec section 11), which gives it its
-// ID.
+// ID. Object, which only List fills, is the phrase that applying a change of the
+// controller had to repeat, the name of what it was about.
 type AuditEntry struct {
-	ID, Actor, HostID, Action, Phase, ChangeID, Result, ErrorCode, Source string
-	At                                                                    time.Time
-	Version                                                               int
-	Seq                                                                   int64 // the agent journal sequence, 0 for controller-side rows
-	Input                                                                 json.RawMessage
+	ID, Actor, HostID, Action, Phase, ChangeID, Result, ErrorCode, Source, Object string
+	At                                                                            time.Time
+	Version                                                                       int
+	Seq                                                                           int64 // the agent journal sequence, 0 for controller-side rows
+	Input                                                                         json.RawMessage
 }
 
 // AuditQuery filters core.audit.list.
 type AuditQuery struct {
-	Limit                         int
-	Before, Actor, HostID, Action string
+	Limit                                   int
+	Before, Actor, HostID, Action, ChangeID string
 	// Rows, when not nil, keeps only entries on its hosts, before Limit;
 	// host-less entries go to fleet principals alone.
 	Rows *RowScope

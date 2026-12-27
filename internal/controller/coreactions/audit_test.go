@@ -47,14 +47,14 @@ func TestAuditList(t *testing.T) {
 	want := `{"entries":[
 		{"id":"00000000000000000000000003","at":"2026-10-17T00:00:00Z","actor":"user:u1","hostId":"h1",
 		 "action":"demo.item.add","version":2,"phase":"confirm","changeId":"c2","input":{"password":"[redacted]"},
-		 "result":"ok","errorCode":null,"source":null},
+		 "object":null,"result":"ok","errorCode":null,"source":null},
 		{"id":"00000000000000000000000002","at":"2026-10-17T00:00:00Z","actor":"user:u1","hostId":null,
 		 "action":"core.token.create","version":1,"phase":"apply","changeId":"c1",
 		 "input":{"name":"ci","scope":"read","nested":{"list":[1,{"deep":true}]}},
-		 "result":"ok","errorCode":null,"source":null},
+		 "object":null,"result":"ok","errorCode":null,"source":null},
 		{"id":"00000000000000000000000001","at":"2026-10-17T00:00:00Z","actor":"anonymous","hostId":null,
 		 "action":"core.auth.login","version":1,"phase":"login","changeId":null,"input":{"username":"mallory"},
-		 "result":"error","errorCode":"auth.invalid_credentials","source":"127.0.0.1"}
+		 "object":null,"result":"error","errorCode":"auth.invalid_credentials","source":"127.0.0.1"}
 	],"nextBefore":null}`
 	if !jsonEqual(t, raw, want) {
 		t.Errorf("output = %s\nwant %s", raw, want)
@@ -80,6 +80,7 @@ func TestAuditListFiltersAndPages(t *testing.T) {
 		{"actor", AuditListInput{Actor: "anonymous"}, []string{"00000000000000000000000001"}, ""},
 		{"host", AuditListInput{HostID: "h1"}, []string{"00000000000000000000000003"}, ""},
 		{"action", AuditListInput{Action: "core.token.create"}, []string{"00000000000000000000000002"}, ""},
+		{"change", AuditListInput{ChangeID: "c1"}, []string{"00000000000000000000000002"}, ""},
 		{"first page", AuditListInput{Limit: 2}, []string{"00000000000000000000000003", "00000000000000000000000002"}, "00000000000000000000000002"},
 		{"second page", AuditListInput{Limit: 2, Before: "00000000000000000000000002"}, []string{"00000000000000000000000001"}, ""},
 	} {
@@ -189,6 +190,28 @@ func TestAuditListHidesAdminRecords(t *testing.T) {
 					t.Errorf("%s reads the input of %s on %s as %s, want %s", who, entry, host, got[host+" "+entry], input)
 				}
 			}
+		}
+	}
+}
+
+// The name that a deletion's confirmation repeated is part of the same record.
+func TestAuditListHidesTheObjectOfAdminRecords(t *testing.T) {
+	e := newTestEnv(t, placeModule{})
+	if err := e.audit.Record(context.Background(), core.AuditEntry{Actor: "user:u1", Action: "place.item.set", Version: 2,
+		Phase: "apply", Result: "ok", Object: "here", Input: json.RawMessage(`{"id":"1"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	reader := core.Principal{Actor: "token:t", UserID: "u1", TokenID: "t", Source: "127.0.0.1", Access: core.Access{Fleet: true, All: core.ScopeRead}}
+	for _, c := range []struct {
+		who  core.Principal
+		want string
+	}{{operator, "here"}, {reader, ""}} {
+		var got AuditList
+		if err := e.read(c.who, "core.audit.list", AuditListInput{}, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Entries) != 1 || (c.want == "") != (got.Entries[0].Object == nil) || (c.want != "" && *got.Entries[0].Object != c.want) {
+			t.Errorf("%s reads %+v, want the object %q", c.who.Actor, got.Entries, c.want)
 		}
 	}
 }

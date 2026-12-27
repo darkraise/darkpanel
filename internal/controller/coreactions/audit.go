@@ -19,11 +19,12 @@ const (
 
 // AuditListInput is the input of core.audit.list/v1.
 type AuditListInput struct {
-	Limit  int    `json:"limit,omitempty" jsonschema:"minimum=1,maximum=500" jsonschema_description:"Most entries to return, 1 to 500; 100 when omitted."`
-	Before string `json:"before,omitempty" jsonschema_description:"The nextBefore of a previous page: only older entries are returned."`
-	Actor  string `json:"actor,omitempty" jsonschema_description:"Only entries of this actor, such as user:<id> or local:root@<host id>."`
-	HostID string `json:"hostId,omitempty" jsonschema_description:"Only entries of agent actions on this host."`
-	Action string `json:"action,omitempty" jsonschema_description:"Only entries of this action, such as core.token.create."`
+	Limit    int    `json:"limit,omitempty" jsonschema:"minimum=1,maximum=500" jsonschema_description:"Most entries to return, 1 to 500; 100 when omitted."`
+	Before   string `json:"before,omitempty" jsonschema_description:"The nextBefore of a previous page: only older entries are returned."`
+	Actor    string `json:"actor,omitempty" jsonschema_description:"Only entries of this actor, such as user:<id> or local:root@<host id>."`
+	HostID   string `json:"hostId,omitempty" jsonschema_description:"Only entries of agent actions on this host."`
+	Action   string `json:"action,omitempty" jsonschema_description:"Only entries of this action, such as core.token.create."`
+	ChangeID string `json:"changeId,omitempty" jsonschema_description:"Only entries of this change."`
 }
 
 // AuditList is the output of core.audit.list/v1.
@@ -43,6 +44,7 @@ type AuditEntry struct {
 	Phase     string     `json:"phase" jsonschema_description:"apply, confirm, revert, recover, interrupt, login or logout."`
 	ChangeID  *string    `json:"changeId" jsonschema:"nullable" jsonschema_description:"The change; null for logins and logouts."`
 	Input     AuditInput `json:"input" jsonschema_description:"The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."`
+	Object    *string    `json:"object" jsonschema:"nullable" jsonschema_description:"The name of what the change was about, where applying it had to repeat that name, such as a deletion on the controller; null otherwise."`
 	Result    string     `json:"result" jsonschema_description:"ok or error."`
 	ErrorCode *string    `json:"errorCode" jsonschema:"nullable" jsonschema_description:"The error code of a failed event; null when it succeeded."`
 	Source    *string    `json:"source" jsonschema:"nullable" jsonschema_description:"The client address, or socket; null when it was not recorded."`
@@ -95,7 +97,7 @@ func (h auditList) Read(ctx context.Context, env core.Env, in AuditListInput) (A
 		limit = DefaultAuditLimit
 	}
 	entries, next, err := h.m.d.Audit.List(ctx, core.AuditQuery{
-		Limit: min(limit, MaxAuditLimit), Before: in.Before, Actor: in.Actor, HostID: in.HostID, Action: in.Action,
+		Limit: min(limit, MaxAuditLimit), Before: in.Before, Actor: in.Actor, HostID: in.HostID, Action: in.Action, ChangeID: in.ChangeID,
 		Rows: env.Principal.HostAccess().RowScope(),
 	})
 	if err != nil {
@@ -108,11 +110,11 @@ func (h auditList) Read(ctx context.Context, env core.Env, in AuditListInput) (A
 			continue
 		}
 		if len(e.Input) > 0 && h.m.adminRecords[e.Action] && !access.On(e.HostID).Allows(core.ScopeAdmin) {
-			e.Input = json.RawMessage(`"` + secret.Redacted + `"`)
+			e.Input, e.Object = json.RawMessage(`"`+secret.Redacted+`"`), ""
 		}
 		out.Entries = append(out.Entries, AuditEntry{
 			ID: e.ID, At: e.At, Actor: e.Actor, HostID: nonEmpty(e.HostID), Action: e.Action, Version: e.Version,
-			Phase: e.Phase, ChangeID: nonEmpty(e.ChangeID), Input: AuditInput(e.Input), Result: e.Result,
+			Phase: e.Phase, ChangeID: nonEmpty(e.ChangeID), Input: AuditInput(e.Input), Object: nonEmpty(e.Object), Result: e.Result,
 			ErrorCode: nonEmpty(e.ErrorCode), Source: nonEmpty(e.Source),
 		})
 	}

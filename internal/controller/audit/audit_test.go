@@ -295,6 +295,41 @@ func TestListFiltersAndPages(t *testing.T) {
 	}
 }
 
+// A deletion takes an id. Its entry is named by what its confirmation repeated, unless
+// it is a host's, whose change ids only that host vouches for.
+func TestListNamesWhatAChangeWasAbout(t *testing.T) {
+	s, db, _ := newTestStore(t)
+	ctx := context.Background()
+	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash, diff_json,
+			guards_json, confirmation, created_at, expires_at) VALUES ('p1', '', 'kv.item.drop', 1, 'user:a', '', '', '[]', '[]', 'nas', '', '')`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state,
+			input_json, created_at, updated_at) VALUES ('c1', 'p1', '', 'kv.item.drop', 1, 'irreversible', '', 'user:a', 'completed', '{}', '', '')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []core.AuditEntry{{ChangeID: "c1"}, {ChangeID: "c1", HostID: "h1"}, {ChangeID: "c2"}, {}} {
+		e.Actor, e.Action, e.Version, e.Phase, e.Result = "user:a", "kv.item.drop", 1, "apply", "ok"
+		if err := s.Record(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, _ := list(t, s, core.AuditQuery{})
+	named := []string{}
+	for _, e := range all {
+		named = append(named, e.Object)
+	}
+	if want := []string{"", "", "", "nas"}; !reflect.DeepEqual(named, want) {
+		t.Errorf("objects, newest first, = %q, want %q", named, want)
+	}
+	if of, _ := list(t, s, core.AuditQuery{ChangeID: "c1"}); len(of) != 2 {
+		t.Errorf("the change has %d entries, want 2", len(of))
+	}
+}
+
 // A host writes the time of its entries. It must decide neither what is listed
 // above another host's entry, nor whether a page has been read already.
 func TestTheLogIsInTheOrderItWasWritten(t *testing.T) {

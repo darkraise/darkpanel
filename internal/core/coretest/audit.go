@@ -111,7 +111,8 @@ func (a *MemAudit) List(_ context.Context, q core.AuditQuery) ([]core.AuditEntry
 		case q.Before != "" && e.ID >= q.Before,
 			q.Actor != "" && e.Actor != q.Actor,
 			q.HostID != "" && e.HostID != q.HostID,
-			q.Action != "" && e.Action != q.Action:
+			q.Action != "" && e.Action != q.Action,
+			q.ChangeID != "" && e.ChangeID != q.ChangeID:
 			continue
 		}
 		if len(out) == limit {
