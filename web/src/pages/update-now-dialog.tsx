@@ -10,6 +10,7 @@ import { ROLLOUTS_QUERY_KEY, changeError, changeInProgress } from "@/api/client"
 import type { Channel, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { useReturnFocus } from "@/lib/return-focus"
+import { isOlder, useControllerVersion } from "@/lib/versions"
 
 const RELEASES = "https://github.com/Darkraise/darkpanel/releases"
 
@@ -91,11 +92,14 @@ export function UpdateNowButton({
   host,
   label = "Update now",
   size,
+  quiet,
   disabled,
 }: {
   host: Host
   label?: string
   size?: "sm"
+  // Not the main thing to do where it stands.
+  quiet?: boolean
   disabled?: boolean
 }) {
   const client = useQueryClient()
@@ -104,6 +108,13 @@ export function UpdateNowButton({
   const [errors, setErrors] = useState<{ version?: string }>({})
   const [started, setStarted] = useState(false)
   const opener = useReturnFocus(phase !== "closed")
+  const own = useControllerVersion()
+
+  // The version that an agent behind its controller most likely needs.
+  function open() {
+    if (own !== null && host.agentVersion !== null && SEMVER.test(own) && isOlder(host.agentVersion, own)) setRelease({ version: own, channel: own.includes("-") ? "beta" : "stable" })
+    setPhase("form")
+  }
 
   if (host.state !== "enrolled") return null
 
@@ -125,7 +136,7 @@ export function UpdateNowButton({
 
   return (
     <>
-      <Button ref={opener} size={size} disabled={disabled} onClick={() => setPhase("form")}>
+      <Button ref={opener} size={size} variant={quiet ? "outline" : undefined} disabled={disabled} onClick={open}>
         {label}
       </Button>
       {started && (

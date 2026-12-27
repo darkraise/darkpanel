@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
-import { ROLLOUTS_QUERY_KEY } from "@/api/client"
+import { HOSTS_QUERY_KEY, ROLLOUTS_QUERY_KEY } from "@/api/client"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
 import { UpdateNowButton, releaseError } from "./update-now-dialog"
 
@@ -102,4 +102,25 @@ test("UX-7: a failed update neither links to the rollout nor refreshes", async (
   await within(dialog).findByText("Failed")
   expect(screen.queryByRole("link", { name: "Follow the rollout" })).toBeNull()
   expect(invalidate).not.toHaveBeenCalled()
+})
+
+test("the form starts with the controller's version for an agent behind it, and empty for any other", async () => {
+  stubFetch({})
+  const own = makeHost({ id: "h0", isLocal: true, agentVersion: "1.0.0-rc.12.1" })
+  const user = userEvent.setup()
+  const { client } = renderWithProviders(
+    <>
+      <UpdateNowButton host={makeHost({ id: "h1", name: "old", agentVersion: "1.0.0-rc.11" })} label="Update old" />
+      <UpdateNowButton host={makeHost({ id: "h2", name: "same", agentVersion: "1.0.0-rc.12.1" })} label="Update same" />
+    </>,
+  )
+  act(() => client.setQueryData(HOSTS_QUERY_KEY, { hosts: [own] }))
+  for (const [name, version, beta] of [["Update old", "1.0.0-rc.12.1", "true"], ["Update same", "", "false"]] as const) {
+    await user.click(screen.getByRole("button", { name }))
+    expect((screen.getByLabelText<HTMLInputElement>("Version")).value).toBe(version)
+    expect(screen.getByRole("radio", { name: "Beta" }).getAttribute("aria-checked")).toBe(beta)
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    const discard = screen.queryByRole("button", { name: /^Discard/ })
+    if (discard !== null) await user.click(discard)
+  }
 })

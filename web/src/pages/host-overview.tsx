@@ -20,6 +20,7 @@ import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
 import { absence, tailscaleState } from "@/lib/not-installed"
 import { focusableScroller } from "@/lib/table"
+import { isOlder, useControllerVersion } from "@/lib/versions"
 import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
@@ -343,20 +344,29 @@ function dialled({ controllerAddress, state, isLocal }: Host): string | null {
 function AgentTile({ host }: { host: Host }) {
   const admin = useCanOnHost("admin")
   const dials = admin ? dialled(host) : null
+  const own = useControllerVersion()
+  const behind = own !== null && host.agentVersion !== null && isOlder(host.agentVersion, own)
   return (
     <Tile
       title="Agent"
-      status={!host.supported && host.agentVersion !== null ? { status: "error", label: "Unsupported" } : undefined}
+      status={
+        !host.supported && host.agentVersion !== null
+          ? { status: "error", label: "Unsupported" }
+          : behind
+            ? { status: "warn", label: "Older than the controller" }
+            : undefined
+      }
       actions={
         admin && (
           <>
-            <UpdateNowButton host={host} label="Update agent" size="sm" disabled={!host.online} />
+            <UpdateNowButton host={host} label="Update agent" size="sm" quiet={!behind} disabled={!host.online} />
             <UpdatePolicyButton host={host} label="Change policy" size="sm" />
           </>
         )
       }
     >
       <span className="font-mono text-sm tabular-nums break-all">{host.agentVersion ?? "Not reported"}</span>
+      {!host.isLocal && own !== null && own === host.agentVersion && <span className="text-muted-foreground text-sm">The controller runs the same</span>}
       {host.protocolVersion !== null && <span className="text-muted-foreground text-sm">{`Protocol ${host.protocolVersion}`}</span>}
       {dials !== null && <span className="text-muted-foreground text-sm wrap-anywhere">{dials}</span>}
     </Tile>

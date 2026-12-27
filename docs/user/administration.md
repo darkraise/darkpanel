@@ -390,7 +390,8 @@ of one user gets no live updates and says so. What else is under way when they s
 
 In the web, a host's Overview tab offers "Change policy", whose plan shows the
 stored policy beside the new one, and on an enrolled host "Update agent", which
-updates that one host as a rollout. The tab also shows the host's
+updates that one host as a rollout. For an agent older than the controller the
+form starts with the controller's version. The tab also shows the host's
 update history while the host is online. The Rollouts page lists every rollout
 with its hosts, starts one with "Start rollout" and stops a running one with
 "Cancel rollout". It refreshes every 5 seconds while a rollout is in progress.

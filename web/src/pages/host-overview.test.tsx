@@ -1,6 +1,7 @@
 import { act, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
+import { HOSTS_QUERY_KEY } from "@/api/client"
 import type { Host, ModuleState, Scope } from "@/api/types"
 import { formatTime } from "@/lib/format"
 import { statusQueryKey } from "@/modules/firewall/types"
@@ -254,4 +255,13 @@ test("UI-4: each service tile says when its module is off, unavailable or predat
   await userEvent.click(tailscale.getByRole("button", { name: "Why tailscale is unavailable" }))
   expect((await screen.findAllByText("tailscaled is not installed")).length).toBeGreaterThan(0)
   expect(calls.filter((c) => /\/(docker|firewall|tailscale|system)\//.test(c.path))).toHaveLength(0)
+})
+
+test("the Agent tile says when its agent is behind the controller", async () => {
+  stubFetch({})
+  const { client } = renderWithProviders(<HostOverview host={makeHost({ id: "h1", agentVersion: "1.0.0-rc.11" })} />)
+  const agent = within(screen.getByRole("region", { name: "Agent" }))
+  expect(agent.queryByText("Older than the controller")).toBeNull()
+  act(() => client.setQueryData(HOSTS_QUERY_KEY, { hosts: [makeHost({ id: "h0", isLocal: true, agentVersion: "1.0.0-rc.12" })] }))
+  await agent.findByText("Older than the controller")
 })
