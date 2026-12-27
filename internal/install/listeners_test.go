@@ -44,7 +44,7 @@ func (h *testHost) execStart(t *testing.T) string {
 }
 
 func TestInstallRefusesATakenAddressBeforeItChangesAnything(t *testing.T) {
-	const always = "the controller always needs it, so stop that program or move it to another port"
+	const always = "the controller always serves there, so stop that program or move it to another port"
 	docker := netstat.Process{PID: 812, Comm: "docker-proxy"}
 	tests := []struct {
 		name  string

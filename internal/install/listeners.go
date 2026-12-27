@@ -229,9 +229,9 @@ func (in *installer) tryBind(ctx context.Context, e listen.Endpoint) error {
 	return ln.Close()
 }
 
-// checkAddresses fails when an address without which the controller does not
-// start, or one this run asks for, cannot be bound and it is not the running
-// controller that holds it.
+// checkAddresses fails when an address the controller always serves, or one
+// this run asks for, cannot be bound and it is not the running controller that
+// holds it.
 func (in *installer) checkAddresses(ctx context.Context, webPort uint16) error {
 	list, _, err := in.cfg.Interfaces(listen.TailscaleInterface)
 	if err != nil {
@@ -273,7 +273,7 @@ func (in *installer) checkAddresses(ctx context.Context, webPort uint16) error {
 			problems = append(problems, err.Error())
 		}
 	}
-	const stop = "the controller always needs it, so stop that program or move it to another port"
+	const stop = "the controller always serves there, so stop that program or move it to another port"
 	for _, e := range web {
 		advice := "choose another address or port in --web-listen"
 		switch {
