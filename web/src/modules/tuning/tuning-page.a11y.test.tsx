@@ -20,7 +20,7 @@ const STATES: [string, StubHandler, StubHandler, Scope, () => Promise<void>][] =
     await screen.findByRole("status", { name: "Loading kernel parameters" })
   }],
   ["error", failed, failed, "admin", async () => {
-    await screen.findByText("Couldn't load kernel parameters")
+    await screen.findByText(/^Couldn't load the kernel parameters: /)
   }],
   ["default with locked key and override warning", ok(swapDefault), ok(sysctlDefault), "admin", async () => {
     await screen.findByText("Managed by docker")

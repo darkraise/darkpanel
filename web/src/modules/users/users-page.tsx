@@ -1,7 +1,6 @@
 import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { MoreHorizontal, UserPlus, UserRound } from "lucide-react"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
+import { MoreHorizontal, UserRound } from "lucide-react"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
@@ -17,6 +16,8 @@ import { HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { DeleteItem } from "@/components/delete-item"
+import { ReadState } from "@/components/section"
+import { OpenButton } from "@/components/text-link"
 import { SectionHeader } from "@/components/visual/section-header"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
@@ -284,17 +285,7 @@ export function UsersPage({ hostId }: { hostId: string }) {
 
   let body
   if (accounts.isPending) body = <Loading />
-  else if (accounts.isError)
-    body = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription className="flex flex-col items-start gap-2">
-          <span>Couldn't load users</span>
-          <Button size="sm" variant="outline" onClick={() => void accounts.refetch()}>
-            Retry
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
+  else if (accounts.isError) body = <ReadState what="the users" read={accounts} />
   else
     body = (
       <Table aria-label="Login accounts">
@@ -315,9 +306,9 @@ export function UsersPage({ hostId }: { hostId: string }) {
           {accounts.data.accounts.map((a) => (
             <TableRow key={a.name}>
               <TableCell className="max-w-[14rem] sm:max-w-[20rem]">
-                <Button variant="link" className="h-auto max-w-full justify-start p-0 font-mono text-xs" title={a.name} onClick={() => setSheet(a.name)}>
+                <OpenButton className="max-w-full font-mono text-xs" title={a.name} onClick={() => setSheet(a.name)}>
                   <span className="truncate">{a.name}</span>
-                </Button>
+                </OpenButton>
               </TableCell>
               <TableCell>
                 <div className="flex flex-wrap gap-1">
@@ -347,7 +338,6 @@ export function UsersPage({ hostId }: { hostId: string }) {
         actions={
           admin && (
             <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setAdding(true)}>
-              <UserPlus aria-hidden="true" />
               Add user
             </Button>
           )

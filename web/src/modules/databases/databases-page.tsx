@@ -9,6 +9,7 @@ import { ComposeIssueNote } from "@/components/compose-issue"
 import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, SectionTitle } from "@/components/section"
+import { OpenButton } from "@/components/text-link"
 import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
@@ -92,9 +93,9 @@ function InstancesTable({ instances, operator, admin, noCompose, onOpen, onPick 
             return (
               <TableRow key={i.name} className={STACKED_ROW}>
                 <TableCell data-label="Name" className={STACKED_CELL}>
-                  <Button variant="link" className="h-auto justify-start p-0 font-mono text-xs" onClick={() => onOpen(i.name)}>
+                  <OpenButton className="font-mono text-xs" onClick={() => onOpen(i.name)}>
                     {i.name}
-                  </Button>
+                  </OpenButton>
                 </TableCell>
                 <TableCell data-label="Engine" className={`whitespace-nowrap ${STACKED_CELL}`}>
                   {engineText(i)}

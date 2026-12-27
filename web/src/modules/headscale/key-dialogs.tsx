@@ -91,7 +91,7 @@ export function KeyForm({ server: { hostId, domain }, hidden, onCancel, onReview
         <>
           <ReadState what="the users" read={users} />
           {users.data !== undefined && (
-            <Picker id="hs-key-user" label="User" value={owner} options={names.map((n): [string, string] => [n, n])} error={(submitted && owner === "" ? "Choose a user." : gone) ?? plan.refused.user} onChange={changing(setOwner)} />
+            <Picker id="hs-key-user" label="User" value={owner} options={names.map((n): [string, string] => [n, n])} error={(submitted && owner === "" ? "Choose a user" : gone) ?? plan.refused.user} onChange={changing(setOwner)} />
           )}
         </>
       )}
@@ -153,7 +153,7 @@ export function NewKey({ server, made: { key, error }, onRetry, onClose }: { ser
         <DialogFooter>
           {error !== undefined && (
             <BusyButton variant="outline" busy={busy} onClick={() => void retry()}>
-              Try again
+              Retry
             </BusyButton>
           )}
           <Button onClick={onClose}>Done</Button>

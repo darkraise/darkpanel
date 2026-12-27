@@ -64,7 +64,7 @@ export function PasswordDialog({ made, onRetry, onReset, onClose }: { made: NewP
               </Button>
               {error !== undefined ? (
                 <BusyButton busy={busy} onClick={() => void retry()}>
-                  Try again
+                  Retry
                 </BusyButton>
               ) : (
                 <Button onClick={onReset}>Reset password</Button>

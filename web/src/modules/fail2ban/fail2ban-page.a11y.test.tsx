@@ -15,7 +15,7 @@ const STATES: [string, StubHandler, StubHandler, () => Promise<void>][] = [
     await screen.findByRole("status", { name: "Loading intrusion prevention" })
   }],
   ["error", { status: 500, body: { code: "internal", detail: "boom", status: 500 } }, ok({ bans: [] }), async () => {
-    await screen.findByText("Couldn't load intrusion prevention")
+    await screen.findByText(/^Couldn't load intrusion prevention: /)
   }],
   ["not installed", ok(fail2banNotInstalled), ok({ bans: [] }), async () => {
     await screen.findByRole("button", { name: "Install fail2ban" })

@@ -151,7 +151,7 @@ describe("states", () => {
       [BANS]: { body: { output: { bans: bansWorst } } },
     })
     expect(screen.getByRole("status", { name: "Loading intrusion prevention" })).toBeTruthy()
-    expect(await screen.findByText("Couldn't load intrusion prevention")).toBeTruthy()
+    expect(await screen.findByText(/^Couldn't load intrusion prevention: /)).toBeTruthy()
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
     const table = await screen.findByRole("table", { name: "Banned addresses" })
     expect(within(table).getAllByRole("row")).toHaveLength(501)

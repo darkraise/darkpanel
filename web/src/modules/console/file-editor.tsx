@@ -204,7 +204,7 @@ export function FileEditor({ hostId, path, size, onClose, onDirtyChange, leaving
           </Alert>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={reload}>
-              Try again
+              Retry
             </Button>
             {close}
           </div>

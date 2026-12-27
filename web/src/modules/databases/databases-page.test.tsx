@@ -439,7 +439,7 @@ describe("a password that cannot be shown", () => {
     await applyIt(user)
     const dialog = await passwordOf("app_owner")
     expect(within(dialog).getByText("Couldn't read the password: the controller is busy")).toBeTruthy()
-    await user.click(within(dialog).getByRole("button", { name: "Try again" }))
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }))
     await waitFor(() => expect(valueOf(dialog, "Password")).toBe(instanceCreated.password))
   })
 })

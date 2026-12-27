@@ -230,7 +230,7 @@ describe("forms validate inline", () => {
     let calls = 0
     render({ [LIST]: () => (++calls === 1 ? { status: 500, body: { code: "internal", detail: "boom", status: 500 } } : { body: { output: { accounts: accountsWorst } } }) })
     expect(screen.getByRole("status", { name: "Loading the users" })).toBeTruthy()
-    expect(await screen.findByText("Couldn't load users")).toBeTruthy()
+    expect(await screen.findByText(/^Couldn't load the users: /)).toBeTruthy()
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
     const name = accountsWorst[4]?.name ?? ""
     expect(name).toHaveLength(32)

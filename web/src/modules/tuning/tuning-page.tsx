@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronRight, SlidersHorizontal } from "lucide-react"
-import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
+import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
@@ -12,9 +12,10 @@ import { Progress } from "darkraise-ui/components/progress"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, readAction } from "@/api/client"
+import { readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
@@ -35,20 +36,6 @@ function FieldError({ id, children }: { id: string; children: string }) {
     <p id={id} className="text-sm text-destructive-text">
       {children}
     </p>
-  )
-}
-
-function Failed({ what, error, onRetry }: { what: string; error: unknown; onRetry: () => void }) {
-  return (
-    <Alert variant="destructive" role="alert">
-      <AlertTitle as="h3">{`Couldn't load ${what}`}</AlertTitle>
-      <AlertDescription className="flex flex-col items-start gap-2">
-        {errorMessage(error)}
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-      </AlertDescription>
-    </Alert>
   )
 }
 
@@ -276,7 +263,7 @@ export function TuningPage({ hostId }: { hostId: string }) {
       {swap.isPending ? (
         <Skeleton role="status" aria-label="Loading swap" className="h-32 w-full" />
       ) : swap.isError ? (
-        <Failed what="swap" error={swap.error} onRetry={() => void swap.refetch()} />
+        <ReadState what="swap" read={swap} />
       ) : (
         <SwapCard key={JSON.stringify(swap.data.swaps)} state={swap.data} admin={admin} onChange={setPending} />
       )}
@@ -294,7 +281,7 @@ export function TuningPage({ hostId }: { hostId: string }) {
             ))}
           </div>
         ) : sysctl.isError ? (
-          <Failed what="kernel parameters" error={sysctl.error} onRetry={() => void sysctl.refetch()} />
+          <ReadState what="the kernel parameters" read={sysctl} />
         ) : (
           <>
             {inReach.length > 0 && (

@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { ReadState } from "@/components/section"
 import { NotInstalled } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import type { Status as PillStatus } from "@/components/visual/status"
@@ -133,17 +134,7 @@ function BansTable({ hostId, operate, onUnban }: { hostId: string; operate: bool
   })
   let body
   if (bans.isPending) body = <Skeleton className="h-8 w-full" role="status" aria-label="Loading the bans" />
-  else if (bans.isError)
-    body = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription className="flex flex-col items-start gap-2">
-          <span>Couldn't load the bans</span>
-          <Button size="sm" variant="outline" onClick={() => void bans.refetch()}>
-            Retry
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
+  else if (bans.isError) body = <ReadState what="the bans" read={bans} />
   else if (bans.data.bans.length === 0) body = <p className="text-sm text-muted-foreground">No address is banned</p>
   else
     body = (
@@ -364,17 +355,7 @@ export function Fail2banPage({ hostId }: { hostId: string }) {
 
   let body
   if (status.isPending) body = <Loading />
-  else if (status.isError)
-    body = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription className="flex flex-col items-start gap-2">
-          <span>Couldn't load intrusion prevention</span>
-          <Button size="sm" variant="outline" onClick={() => void status.refetch()}>
-            Retry
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
+  else if (status.isError) body = <ReadState what="intrusion prevention" read={status} />
   else {
     const s = status.data
     body = (
