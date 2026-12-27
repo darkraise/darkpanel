@@ -350,12 +350,12 @@ func lastDump(ctx context.Context, q querier, name string) (string, error) {
 
 // dumpLine is the plan line that tells what a deletion would lose.
 func dumpLine(at string) core.DiffLine {
-	text := "never backed up"
-	if at != "" {
-		text = at
-		if t, err := time.Parse(timeFormat, at); err == nil {
-			text = t.UTC().Format("2006-01-02 15:04 UTC") + "; what it holds can be restored on the Backups tab while its snapshot is kept"
-		}
+	if at == "" {
+		return core.DiffLine{Op: core.DiffWarning, Text: "last successful dump: never backed up"}
+	}
+	text := at
+	if t, err := time.Parse(timeFormat, at); err == nil {
+		text = t.UTC().Format("2006-01-02 15:04 UTC") + "; what it holds can be restored on the Backups tab while its snapshot is kept"
 	}
 	return core.DiffLine{Op: " ", Text: "last successful dump: " + text}
 }

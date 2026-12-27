@@ -374,9 +374,13 @@ type HostDirectory interface {
 	Agent(ctx context.Context, hostID string) (AgentClient, error)
 }
 
+// DiffWarning is the op of a line that says what may be lost or go wrong: the pages show
+// it first, with an icon, and those of an older controller as a plain line.
+const DiffWarning = "!"
+
 // DiffLine is one line of a plan's human-readable diff.
 type DiffLine struct {
-	Op   string `json:"op"` // "+", "-" or " "
+	Op   string `json:"op"` // "+", "-", "~", DiffWarning or " "
 	Text string `json:"text"`
 }
 

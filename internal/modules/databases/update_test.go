@@ -297,7 +297,7 @@ func TestInstanceUpdate(t *testing.T) {
 			if !hasLine(pv.Diff, " ", "the tag "+pgRef, ": shop-db, web-db") {
 				t.Errorf("the plan does not name the other containers of the tag alone: %+v", pv.Diff)
 			}
-			return hasLine(pv.Diff, " ", "no successful dump", "24 h")
+			return hasLine(pv.Diff, core.DiffWarning, "no successful dump", "24 h")
 		}
 		dump := func(age time.Duration) {
 			t.Helper()

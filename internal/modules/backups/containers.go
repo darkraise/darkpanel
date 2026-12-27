@@ -397,7 +397,7 @@ func (m module) containerLines(ctx context.Context, env core.Env, src Sources) [
 	case err != nil:
 		out = append(out, core.DiffLine{Op: " ", Text: silent("Docker did not say which running containers can write to the paths", err)})
 	case len(list) > 0:
-		out = append(out, core.DiffLine{Op: " ", Text: "running containers can write to the paths while a run reads them: " + named(list) +
+		out = append(out, core.DiffLine{Op: core.DiffWarning, Text: "running containers can write to the paths while a run reads them: " + named(list) +
 			"; a copy of the files of a running database may not start, so back up a dump of it instead, or stop its container for the run"})
 	}
 	return out
@@ -455,7 +455,7 @@ func (m module) writeLines(ctx context.Context, volumes []VolumeSource) []core.D
 		}
 	}
 	if written {
-		out = append(out, core.DiffLine{Op: " ", Text: "a copy of the files of a running database may not start: " +
+		out = append(out, core.DiffLine{Op: core.DiffWarning, Text: "a copy of the files of a running database may not start: " +
 			"for its volume, turn on Stop containers while reading, or back up a dump of it instead"})
 	}
 	return out

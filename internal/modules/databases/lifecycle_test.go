@@ -476,7 +476,7 @@ func TestRemoveKeepsVolume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pv.Confirmation != "pg2" || !hasLine(pv.Diff, "-", "volume darkpanel-db-pg2-data") || !hasLine(pv.Diff, " ", "last successful dump: never backed up") {
+	if pv.Confirmation != "pg2" || !hasLine(pv.Diff, "-", "volume darkpanel-db-pg2-data") || !hasLine(pv.Diff, core.DiffWarning, "last successful dump: never backed up") {
 		t.Errorf("plan to delete the volume: phrase %q, diff %+v", pv.Confirmation, pv.Diff)
 	}
 	if !hasLine(pv.Diff, " ", "backup plan nightly dumps this instance") || !hasLine(pv.Diff, " ", "backup plan weekly dumps this instance") {

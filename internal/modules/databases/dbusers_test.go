@@ -551,7 +551,7 @@ func TestDatabaseCreateNoUndo(t *testing.T) {
 	r.answer(facts{Database: 1})
 	pv, err = r.planOf(refDatabaseDrop, DatabaseInput{Name: "pg1", Database: "reports"})
 	if err != nil || pv.Confirmation != "reports" || !hasLine(pv.Diff, "-", "database reports") ||
-		!hasLine(pv.Diff, " ", "last successful dump: never backed up") {
+		!hasLine(pv.Diff, core.DiffWarning, "last successful dump: never backed up") {
 		t.Fatalf("drop plan = %+v, %v; want the typed phrase reports and never backed up", pv, err)
 	}
 	if err := r.db.Write(ctx, func(tx *sql.Tx) error { return RecordDump(ctx, tx, "pg1", rigT0) }); err != nil {

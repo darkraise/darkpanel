@@ -202,6 +202,7 @@ func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (
 	}
 	if at, err := time.Parse(timeFormat, dumped); err != nil || env.Clock.Now().Sub(at) >= dumpFresh {
 		line := dumpLine(dumped)
+		line.Op = core.DiffWarning
 		line.Text = "no successful dump of this instance is younger than 24 h (" + line.Text + "); back it up before updating"
 		diff = append(diff, line)
 	}
