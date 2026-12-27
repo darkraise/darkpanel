@@ -9,10 +9,12 @@ import type { LogEvent } from "./types"
 const MAX_LINES = 1000
 const TAILS = ["50", "200", String(MAX_LINES)]
 
-function lineText(text: string): string {
-  if (text.endsWith("\r\n")) return text.slice(0, -2)
-  return text.endsWith("\n") ? text.slice(0, -1) : text
-}
+// What a program writes for the colours, the links and the title of a terminal: the
+// sequences that start with ESC [ or ESC ], and those of two characters.
+// eslint-disable-next-line no-control-regex -- they are control characters
+const ESCAPES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_])/g
+
+const lineText = (text: string) => text.replace(/\r?\n$/, "").replace(ESCAPES, "")
 
 function LogFeed({
   hostId,

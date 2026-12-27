@@ -58,6 +58,15 @@ test("unticking Follow reads the tail once: it reopens the stream without follow
   expect(screen.getByRole("checkbox", { name: "Follow" }).getAttribute("aria-checked")).toBe("false")
 })
 
+test("leaves out what a terminal would take for colours, links and titles", () => {
+  lpRender()
+  act(() => {
+    lpSource(0).emit("data", { stream: "stdout", text: "a \x1b[1;31mred\x1b[0m word [31m\r\n" })
+    lpSource(0).emit("data", { stream: "stdout", text: "\x1b]0;title\x07\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\\x1b[K\n" })
+  })
+  expect(lpLines()).toEqual(["a red word [31m", "link"])
+})
+
 test("says so once older lines have left the page", () => {
   lpRender()
   const emit = (from: number, to: number) =>
