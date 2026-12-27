@@ -57,7 +57,7 @@ const STATES: [string, StubHandler, Scope, () => Promise<void>][] = [
   }],
   ["output", ok(jobsDefault), "admin", async () => {
     await menu("View output")
-    await screen.findByRole("region", { name: "Output of darkpanel-job-db-backup.service" })
+    await screen.findByRole("dialog", { name: "Output of db-backup" })
   }],
 ]
 

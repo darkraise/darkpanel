@@ -41,7 +41,8 @@ darkpanel module enable --host-id <host-id> --module-id jobs
 
 The **Jobs** tab lists the **Darkpanel jobs** with their **Name**,
 **Schedule** in words, such as "Every day at 03:00", **User**, **Last
-result**, such as "Failed (exit 2)", and **Next run**, or **Disabled**. With
+result**, such as "Failed (exit 2)" with how long ago the run began, and **Next
+run**, or **Disabled**. The header counts the jobs whose last run failed. With
 no job yet it shows **No Darkpanel jobs yet** and **Add job**.
 
 A run that fails or times out shows only here, in **Last result**; Darkpanel
@@ -52,16 +53,18 @@ A command of several lines needs `set -e` to fail with any of them (see
 **Add job** opens the form: **Name**, **Description**, **Schedule**, **User**,
 **Command**, **Timeout (seconds)**, **Catch up a run missed while the host was
 off** and **Random delay (seconds)**. As you type a schedule, the form shows
-its **Next runs**, or the error systemd gives for it. Dates on the page are in
+its **Next runs**, or which forms work. Dates on the page are in
 your browser's time zone; where the host has another one, the page names both. **Review change** shows
 the plan, which says each field that an edit changes, before and after; of the
 command, which can hold secrets, it says only the length. When the job was changed
 since you opened the form, the form says so and does not go on until you load it
 again.
 
-Each job's actions menu has **Run now**, which starts it and shows
-**Started**, or says that it is still running, **View output**, which opens the journal of its service, **Edit**,
-**Enable** or **Disable**, and **Delete**.
+Each job's actions menu has **Run now**, which starts it, or says that it is
+still running, **View output**, **Edit**, **Enable** or **Disable**, and
+**Delete**. After **Run now** the dialog shows how the run goes and how it
+ended, with a button to its output. **View output** opens the journal of the
+job's service from its last run on; **Since** shows the runs before it.
 
 **Delete** also ends a run that is in progress, so it helps with a job that
 hangs: its command is asked to end, and killed after 10 seconds. The plan says
@@ -106,8 +109,11 @@ darkpanel services journal query --host web-1 --unit darkpanel-job-db-backup.ser
 
 - **Name** (`slug`): lower-case letters, digits and hyphens, at most 40,
   starting with a letter or digit.
-- **Schedule**: a systemd calendar expression, such as `daily` or
-  `*-*-* 03:00:00`, checked with `systemd-analyze calendar`. It is read in the
+- **Schedule**: a systemd calendar expression, such as `02:30`, `Mon 04:00`,
+  `daily` or `*-*-* 03:00:00`, checked with `systemd-analyze calendar`. The web
+  UI also takes the five fields of cron, such as `0 2 * * 1-5`, and saves them
+  as such an expression; a form without an equal, such as one with a day of the
+  month and a day of the week, it refuses. The schedule is read in the
   host's time zone; for another one, add its name at the end, such as
   `*-*-* 03:00:00 UTC` or `*-*-* 03:00:00 Europe/Berlin`.
 - **User**: root or a login user, as above.

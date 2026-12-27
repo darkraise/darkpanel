@@ -12,6 +12,7 @@ import { errorMessage, readAction } from "@/api/client"
 import { useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
 import type { Account } from "@/modules/users/keys"
+import { fromCron, SCHEDULE_EXAMPLES, scheduleProblem } from "./schedule"
 import { jobList, sameDefinition, SLUG_PATTERN, type Job } from "./jobs"
 
 // JobInput is the input of jobs.job.create and jobs.job.update.
@@ -83,7 +84,10 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
     [slug, description, schedule, user, command, timeoutText, delay, catchUp],
   )
 
-  const settled = useSettled(schedule.trim(), 400)
+  // What the host is asked for: a schedule of cron as systemd writes it, null where there is none.
+  const cron = fromCron(schedule)
+  const calendar = cron === null ? schedule.trim() : cron.calendar
+  const settled = useSettled(calendar ?? "", 400)
   const check = useQuery({ ...scheduleCheck(hostId, settled), enabled: settled !== "" })
   const zone = zoneNote(check.data?.timeZone)
   const accounts = useQuery({
@@ -96,21 +100,28 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
 
   const errors = {
     slug: job !== undefined ? null : slug === "" ? "Enter a name" : SLUG_PATTERN.test(slug) ? null : "Use lower case letters, digits and hyphens, at most 40",
-    schedule: schedule.trim() === "" ? "Enter a schedule" : check.isError && settled === schedule.trim() ? errorMessage(check.error) : null,
+    schedule:
+      calendar === null
+        ? "This cron form cannot be read here. Use one such as Mon..Fri 04:00"
+        : calendar === ""
+          ? "Enter a schedule"
+          : check.isError && settled === calendar
+            ? scheduleProblem(errorMessage(check.error))
+            : null,
     command: command.trim() === "" ? "Enter the command to run" : new TextEncoder().encode(command).length > 16384 ? "A command is at most 16 KiB" : null,
     timeout: whole(timeoutText, 60, 86400) === null ? "Use 60 to 86400 seconds" : null,
     delay: whole(delay, 0, 3600) === null ? "Use 0 to 3600 seconds" : null,
   }
   const show = (field: keyof typeof errors, value: string, initial: string) => (submitted || value !== initial ? errors[field] : null)
-  const scheduleError = errors.schedule !== null && (submitted || check.isError) ? errors.schedule : null
+  const scheduleError = errors.schedule !== null && (submitted || check.isError || calendar === null) ? errors.schedule : null
 
   async function submit() {
     setSubmitted(true)
-    if (Object.values(errors).some((v) => v !== null) || busy) return
+    if (Object.values(errors).some((v) => v !== null) || calendar === null || busy) return
     const asked = edition.current
     setBusy(true)
     try {
-      await client.fetchQuery(scheduleCheck(hostId, schedule.trim()))
+      await client.fetchQuery(scheduleCheck(hostId, calendar))
       if (job !== undefined) {
         // Without an answer the plan still says each field that the change replaces.
         const list = await client.fetchQuery(jobList(hostId)).catch(() => undefined)
@@ -129,7 +140,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
     onReview({
       slug,
       description: description.trim(),
-      schedule: schedule.trim(),
+      schedule: calendar,
       user,
       command,
       timeoutSeconds: Number(timeoutText),
@@ -177,16 +188,23 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
           id="job-schedule"
           value={schedule}
           onChange={(e) => setSchedule(e.target.value)}
-          placeholder="*-*-* 03:00:00"
+          placeholder="02:30"
           className="font-mono"
           spellCheck={false}
           aria-invalid={scheduleError !== null}
-          aria-describedby={described("job-schedule", scheduleError, "job-schedule-next")}
+          aria-describedby={described("job-schedule", scheduleError, scheduleError === null ? "job-schedule-note job-schedule-next" : "job-schedule-next")}
         />
-        {scheduleError !== null && <FieldError id="job-schedule-error">{scheduleError}</FieldError>}
+        {scheduleError !== null ? (
+          <FieldError id="job-schedule-error">{scheduleError}</FieldError>
+        ) : (
+          <p id="job-schedule-note" className="text-xs text-muted-foreground">
+            {SCHEDULE_EXAMPLES}
+          </p>
+        )}
         <div id="job-schedule-next" aria-live="polite" className="text-xs text-muted-foreground">
-          {check.data !== undefined && settled === schedule.trim() && !check.isError ? (
+          {check.data !== undefined && settled === calendar && !check.isError && (
             <>
+              {cron !== null && <span className="block">{`Saved as ${calendar}`}</span>}
               <span>Next runs</span>
               <ul aria-label="Next runs" className="list-disc ps-4">
                 {check.data.next.map((t) => (
@@ -195,9 +213,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
               </ul>
               {zone !== null && <span>{zone}</span>}
             </>
-          ) : scheduleError === null ? (
-            <span>A valid schedule shows its next three runs here.</span>
-          ) : null}
+          )}
         </div>
       </div>
       <div className="flex flex-col gap-2">

@@ -4,6 +4,7 @@ import { Toaster } from "darkraise-ui/components/sonner"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
 import { jobsDefault, scheduleNext } from "@/modules/m11-fixtures"
+import { formatTime } from "@/lib/format"
 import { EvtSource } from "@/test/evt-source"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { JobsPage } from "./jobs-page"
@@ -92,7 +93,7 @@ describe("jobs flows", () => {
     expect(screen.getByText("Use lower case letters, digits and hyphens, at most 40")).toBeTruthy()
     await user.clear(screen.getByLabelText("Name"))
     await user.type(screen.getByLabelText("Name"), "nightly")
-    await user.type(screen.getByLabelText("Schedule"), "daily")
+    await user.type(screen.getByLabelText("Schedule"), "0 2 * * 1-5")
     const command = screen.getByLabelText("Command")
     const note = document.getElementById(command.getAttribute("aria-describedby") ?? "")
     expect(note?.textContent).toBe("The last command decides the result. With set -e first, a failing one ends the job.")
@@ -107,7 +108,7 @@ describe("jobs flows", () => {
     await user.click(screen.getByRole("button", { name: "Review change" }))
     await screen.findByRole("button", { name: "Apply" })
     expect(plans).toEqual([
-      { input: { slug: "nightly", description: "", schedule: "daily", user: "root", command: "echo hi", timeoutSeconds: 600, catchUp: true, randomDelaySeconds: 0 } },
+      { input: { slug: "nightly", description: "", schedule: "Mon..Fri *-*-* 02:00:00", user: "root", command: "echo hi", timeoutSeconds: 600, catchUp: true, randomDelaySeconds: 0 } },
     ])
   })
 
@@ -201,7 +202,7 @@ describe("jobs flows", () => {
     expect(plans).toHaveLength(1)
   })
 
-  test("Run now applies jobs.job.run and gives the toast Started", async () => {
+  test("Run now applies jobs.job.run and gives a toast", async () => {
     const plans: unknown[] = []
     render("admin", {
       [`${BASE}/jobs.job.run/v1/plan`]: (c) => {
@@ -212,19 +213,79 @@ describe("jobs flows", () => {
     })
     const user = await pick("db-backup", "Run now")
     await user.click(await screen.findByRole("button", { name: "Apply" }))
-    await waitFor(() => expect(document.querySelector(".dr-toast-title")?.textContent).toBe("Started"))
+    await waitFor(() => expect(document.querySelector(".dr-toast-title")?.textContent).toBe("db-backup started"))
     expect(plans).toEqual([{ input: { slug: "db-backup" } }])
   })
 
-  test("View output opens the journal filtered to the job's unit", async () => {
+  test("Run now goes on to say how the run ended, and leads to its output", async () => {
     EvtSource.instances = []
+    const before = jobsDefault.jobs[0]
+    let job = { ...before }
+    render("admin", {
+      [`${BASE}/jobs.job.list/v1/read`]: () => ok({ ...jobsDefault, jobs: [job] }),
+      [`${BASE}/jobs.job.run/v1/plan`]: { body: makePlan("jobs.job.run", { hostId: "h1" }) },
+      [`${BASE}/jobs.job.run/v1/apply`]: () => {
+        job = { ...job, running: true, lastStart: "2026-11-26T09:41:00Z" }
+        return { body: makeChange("jobs.job.run", { slug: "db-backup" }, { class: "compensable" }) }
+      },
+    })
+    const user = await pick("db-backup", "Run now")
+    await user.click(await screen.findByRole("button", { name: "Apply" }))
+    const dialog = screen.getByRole("dialog")
+    expect(await within(dialog).findByText("Running")).toBeTruthy()
+    job = { ...job, running: false, lastResult: "exit-code", exitStatus: 3 }
+    expect(await within(dialog).findByText("Failed (exit 3)", {}, { timeout: 5000 })).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "View output" }))
+    expect(await screen.findByRole("dialog", { name: "Output of db-backup" })).toBeTruthy()
+    await waitFor(() => expect(follow()?.get("since")).toBe(String(Date.parse("2026-11-26T09:41:00Z") / 1000)))
+  }, 10_000)
+
+  const follow = () => {
+    const url = EvtSource.instances.find((e) => e.url.includes("journal-follow"))?.url
+    return url === undefined ? undefined : new URL(url, "http://localhost").searchParams
+  }
+
+  test("View output opens the job's journal from its last run on, and any time where it never ran", async () => {
+    EvtSource.instances = []
+    render("admin", {}, { ...jobsDefault, jobs: [jobsDefault.jobs[0], { ...jobsDefault.jobs[1], running: false, lastStart: "" }] })
+    const user = await pick("db-backup", "View output")
+    const sheet = await screen.findByRole("dialog", { name: "Output of db-backup" })
+    expect(within(sheet).queryByLabelText("Unit")).toBeNull()
+    await waitFor(() => expect(follow()?.get("unit")).toBe("darkpanel-job-db-backup.service"))
+    expect(follow()?.get("since")).toBe(String(Date.parse("2026-11-26T03:00:04Z") / 1000))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    EvtSource.instances = []
+    await pick("cache-warm", "View output")
+    await waitFor(() => expect(follow()?.get("unit")).toBe("darkpanel-job-cache-warm.service"))
+    expect(follow()?.has("since")).toBe(false)
+  })
+
+  test("the header counts the failed jobs, and each job says when it last ran", async () => {
     render()
-    await pick("db-backup", "View output")
-    const output = await screen.findByRole("region", { name: "Output of darkpanel-job-db-backup.service" })
-    await waitFor(() => expect(document.activeElement).toBe(output))
-    await waitFor(() => expect(EvtSource.instances.some((e) => e.url.includes("journal-follow"))).toBe(true))
-    const follow = new URL(EvtSource.instances.find((e) => e.url.includes("journal-follow"))?.url ?? "", "http://localhost")
-    expect(follow.searchParams.get("unit")).toBe("darkpanel-job-db-backup.service")
+    expect(await screen.findByText("1 failed")).toBeTruthy()
+    expect(screen.getByTitle(formatTime("2026-11-26T03:00:04Z")).textContent).toMatch(/ago$/)
+    expect(screen.getByTitle(formatTime("2026-11-26T09:00:00Z")).textContent).toMatch(/^Started .* ago$/)
+  })
+
+  test("Delete stands last in the menu and ends in a red Delete", async () => {
+    render("admin", { [`${BASE}/jobs.job.delete/v1/plan`]: { body: makePlan("jobs.job.delete", { hostId: "h1" }) } })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for db-backup" }))
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Run now", "View output", "Edit", "Disable", "Delete"])
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }))
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy()
+  })
+
+  test("a schedule that nothing can read is answered with forms that work", async () => {
+    render("admin", { [`${BASE}/jobs.schedule.check/v1/read`]: refused("Failed to parse calendar specification 'every day': Invalid argument") })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Add job" }))
+    await user.type(screen.getByLabelText("Schedule"), "every day")
+    expect(await screen.findByText(/^This is no schedule\. Use a form such as 02:30/, {}, { timeout: 3000 })).toBeTruthy()
+    await user.clear(screen.getByLabelText("Schedule"))
+    await user.type(screen.getByLabelText("Schedule"), "0 0 13 * 5")
+    expect(screen.getByText("This cron form cannot be read here. Use one such as Mon..Fri 04:00")).toBeTruthy()
   })
 
   // The agent leaves the command text out of a viewer's list

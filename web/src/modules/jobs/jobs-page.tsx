@@ -1,24 +1,27 @@
 import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { MoreHorizontal, Plus } from "lucide-react"
+import { CalendarClock, MoreHorizontal, Plus } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { DeleteItem } from "@/components/delete-item"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
-import { formatTime, zoneNote } from "@/lib/format"
+import { formatAgo, formatTime, zoneNote } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
-import { JournalPanel } from "@/modules/services/journal-panel"
+import { JournalSheet } from "@/modules/services/journal-sheet"
 import { useCanOnHost } from "@/session/can"
 import { JobForm, type JobInput } from "./job-form"
-import { jobList, jobUnit, lastResult, scheduleText, type Job, type JobList } from "./jobs"
+import { jobList, jobUnit, lastResult, type Job, type JobList } from "./jobs"
+import { scheduleText } from "./schedule"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 
 // Pending is one change a menu or the form asks for, planned in ChangeDialog.
@@ -27,20 +30,23 @@ interface Pending {
   title: string
   input: Record<string, unknown>
   done: string
+  // The job as it was before a run was asked for.
+  job?: Job
 }
+
+const RUN = "jobs.job.run"
 
 type Pick = Pending | "edit" | "output"
 
 function menuOf(job: Job): [string, Pick][] {
   const s = job.slug
   return [
-    ["Run now", { action: "jobs.job.run", title: `Run ${s} now`, input: { slug: s }, done: "Started" }],
-    ["Edit", "edit"],
+    ["Run now", { action: RUN, title: `Run ${s} now`, input: { slug: s }, done: `${s} started`, job }],
     ["View output", "output"],
+    ["Edit", "edit"],
     job.enabled
       ? ["Disable", { action: "jobs.job.disable", title: `Disable ${s}`, input: { slug: s }, done: `${s} disabled` }]
       : ["Enable", { action: "jobs.job.enable", title: `Enable ${s}`, input: { slug: s }, done: `${s} enabled` }],
-    ["Delete", { action: "jobs.job.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted` }],
   ]
 }
 
@@ -59,6 +65,7 @@ function JobMenu({ job, onPick }: { job: Job; onPick: (j: Job, p: Pick) => void 
             {label}
           </DropdownMenuItem>
         ))}
+        <DeleteItem onSelect={() => pick({ action: "jobs.job.delete", title: `Delete ${job.slug}`, input: { slug: job.slug }, done: `${job.slug} deleted` })}>Delete</DeleteItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -99,7 +106,14 @@ function JobsTable({ jobs, admin, onPick }: { jobs: Job[]; admin: boolean; onPic
                 </TableCell>
                 <TableCell data-label="User" className={STACKED_CELL}>{j.user}</TableCell>
                 <TableCell data-label="Last result" className={STACKED_CELL}>
-                  <StatusPill status={status} label={label} />
+                  <span className="flex flex-col items-start @max-3xl:items-end">
+                    <StatusPill status={status} label={label} />
+                    {(j.lastStart ?? "") !== "" && (
+                      <span className="text-xs text-muted-foreground" title={formatTime(j.lastStart ?? null)}>
+                        {j.running ? `Started ${formatAgo(j.lastStart ?? "").toLowerCase()}` : formatAgo(j.lastStart ?? "")}
+                      </span>
+                    )}
+                  </span>
                 </TableCell>
                 <TableCell data-label="Next run" className={`whitespace-nowrap ${STACKED_CELL}`}>{!j.enabled ? "Disabled" : (j.nextRun ?? "") === "" ? "—" : formatTime(j.nextRun ?? null)}</TableCell>
                 {admin && (
@@ -124,35 +138,58 @@ function OtherTasks({ list }: { list: JobList }) {
         Other scheduled tasks
       </h3>
       <p className="text-xs text-muted-foreground">Timers and cron entries outside Darkpanel; change them in their files.</p>
-      <Table aria-label="Other scheduled tasks" ref={focusableScroller("Other scheduled tasks table")}>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Task</TableHead>
-            <TableHead>Schedule</TableHead>
-            <TableHead>User</TableHead>
-            <TableHead>Source</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {list.timers.map((t) => (
-            <TableRow key={t.name}>
-              <TableCell className="min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{t.name}</TableCell>
-              <TableCell className="whitespace-nowrap">{(t.nextRun ?? "") === "" ? "Not scheduled" : `Next ${formatTime(t.nextRun ?? null)}`}</TableCell>
-              <TableCell>root</TableCell>
-              <TableCell className="min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{t.source}</TableCell>
+      <div className={STACKED_FRAME}>
+        <Table aria-label="Other scheduled tasks" ref={focusableScroller("Other scheduled tasks table")} className={STACKED_TABLE}>
+          <TableHeader className={STACKED_HEAD}>
+            <TableRow>
+              <TableHead>Task</TableHead>
+              <TableHead>Schedule</TableHead>
+              <TableHead>User</TableHead>
+              <TableHead>Source</TableHead>
             </TableRow>
-          ))}
-          {list.cron.map((c, i) => (
-            <TableRow key={`${c.source}-${i}`}>
-              <TableCell className="max-w-[24rem] min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{c.command ?? "Cron entry"}</TableCell>
-              <TableCell className="font-mono text-xs">{c.schedule}</TableCell>
-              <TableCell>{c.user}</TableCell>
-              <TableCell className="min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{c.source}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody className={STACKED_BODY}>
+            {list.timers.map((t) => (
+              <TableRow key={t.name} className={STACKED_ROW}>
+                <TableCell data-label="Task" className={`min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_WIDE_CELL}`}>{t.name}</TableCell>
+                <TableCell data-label="Schedule" className={`whitespace-nowrap ${STACKED_CELL}`}>{(t.nextRun ?? "") === "" ? "Not scheduled" : `Next ${formatTime(t.nextRun ?? null)}`}</TableCell>
+                <TableCell data-label="User" className={STACKED_CELL}>root</TableCell>
+                <TableCell data-label="Source" className={`min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_WIDE_CELL}`}>{t.source}</TableCell>
+              </TableRow>
+            ))}
+            {list.cron.map((c, i) => (
+              <TableRow key={`${c.source}-${i}`} className={STACKED_ROW}>
+                <TableCell data-label="Task" className={`max-w-[24rem] min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_WIDE_CELL}`}>{c.command ?? "Cron entry"}</TableCell>
+                <TableCell data-label="Schedule" className={`font-mono text-xs ${STACKED_CELL}`}>{c.schedule}</TableCell>
+                <TableCell data-label="User" className={STACKED_CELL}>{c.user}</TableCell>
+                <TableCell data-label="Source" className={`min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_WIDE_CELL}`}>{c.source}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </section>
+  )
+}
+
+// RunOutcome follows the run that was started, which goes on after its change is completed.
+function RunOutcome({ hostId, before, onOutput }: { hostId: string; before: Job; onOutput: (job: Job) => void }) {
+  const waits = (list?: JobList) => {
+    const now = list?.jobs.find((j) => j.slug === before.slug)
+    return now !== undefined && (now.running || now.lastStart === before.lastStart)
+  }
+  const list = useQuery({ ...jobList(hostId), refetchInterval: (q) => (waits(q.state.data) ? 2000 : false) })
+  const job = list.data?.jobs.find((j) => j.slug === before.slug)
+  if (job === undefined) return null
+  const [status, label] = waits(list.data) ? (["info", "Running"] as const) : lastResult(job)
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-3">
+      <span className="text-sm">This run</span>
+      <StatusPill status={status} label={label} live />
+      <Button size="sm" variant="outline" className="ms-auto" onClick={() => onOutput(job)}>
+        View output
+      </Button>
+    </div>
   )
 }
 
@@ -171,22 +208,21 @@ function Loading() {
 export function JobsPage({ hostId }: { hostId: string }) {
   const admin = useCanOnHost("admin")
   const client = useQueryClient()
-  const list = useQuery(jobList(hostId))
+  // Nothing tells the page that a run ended.
+  const list = useQuery({ ...jobList(hostId), refetchInterval: (q) => (q.state.data?.jobs.some((j) => j.running) === true ? 5000 : false) })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const zone = zoneNote(list.data?.timeZone)
   const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
   const [form, setForm] = useState<{ job?: Job; round?: number } | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
-  const [output, setOutput] = useState<string | null>(null)
-  const outputRef = useRef<HTMLElement>(null)
-  useFocusFallback(form !== null || pending !== null)
+  // The job as it was when its output was opened: another run does not move the range.
+  const [output, setOutput] = useState<Job | null>(null)
+  useFocusFallback(form !== null || pending !== null || output !== null)
 
   function onPick(job: Job, p: Pick) {
     if (p === "edit") setForm({ job })
-    else if (p === "output") {
-      setOutput(jobUnit(job.slug))
-      window.setTimeout(() => outputRef.current?.focus(), 0)
-    } else setPending(p)
+    else if (p === "output") setOutput(job)
+    else setPending(p)
   }
 
   // Whether the reviewed change applied: only then does the form close.
@@ -201,6 +237,8 @@ export function JobsPage({ hostId }: { hostId: string }) {
     )
   }
 
+  const jobs = list.data?.jobs ?? []
+  const failed = jobs.filter((j) => lastResult(j)[0] === "error").length
   const addButton = (
     <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setForm({})}>
       <Plus aria-hidden="true" />
@@ -209,8 +247,13 @@ export function JobsPage({ hostId }: { hostId: string }) {
   )
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="sr-only">Jobs</h2>
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        icon={CalendarClock}
+        title="Jobs"
+        status={jobs.length === 0 ? undefined : failed > 0 ? { status: "error", label: `${failed} failed` } : { status: "ok", label: "None failed" }}
+        actions={admin && jobs.length > 0 ? addButton : undefined}
+      />
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
@@ -226,27 +269,24 @@ export function JobsPage({ hostId }: { hostId: string }) {
       ) : (
         <>
           {list.data.jobs.length === 0 ? (
-            <EmptyState title="No Darkpanel jobs yet" description="A job runs a command on a schedule as the user you pick." action={admin ? addButton : undefined} />
+            <Empty icon={CalendarClock} title="No Darkpanel jobs yet" description="A job runs a command on a schedule as the user you pick." action={admin ? addButton : undefined} />
           ) : (
-            <>
-              {admin && <div className="flex justify-end">{addButton}</div>}
-              <JobsTable jobs={list.data.jobs} admin={admin} onPick={onPick} />
-            </>
+            <JobsTable jobs={list.data.jobs} admin={admin} onPick={onPick} />
           )}
           <OtherTasks list={list.data} />
           {zone !== null && <p className="text-xs text-muted-foreground">{zone}</p>}
         </>
       )}
       {output !== null && (
-        <section ref={outputRef} tabIndex={-1} aria-label={`Output of ${output}`} className="flex flex-col gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Output</h3>
-            <Button size="sm" variant="outline" onClick={() => setOutput(null)}>
-              Close output
-            </Button>
-          </div>
-          <JournalPanel hostId={hostId} unit={output} onUnitChange={setOutput} />
-        </section>
+        <JournalSheet
+          hostId={hostId}
+          title={`Output of ${output.slug}`}
+          description="What its runs wrote."
+          unit={jobUnit(output.slug)}
+          from={(output.lastStart ?? "") === "" ? undefined : { time: output.lastStart ?? "", label: "The last run" }}
+          range="all"
+          onClose={() => setOutput(null)}
+        />
       )}
       {form !== null && (
         <JobForm
@@ -271,6 +311,18 @@ export function JobsPage({ hostId }: { hostId: string }) {
           title={pending.title}
           target={{ name: pending.action, version: 1, hostId, module: "jobs" }}
           input={pending.input}
+          after={
+            pending.job !== undefined && (
+              <RunOutcome
+                hostId={hostId}
+                before={pending.job}
+                onOutput={(job) => {
+                  setPending(null)
+                  setOutput(job)
+                }}
+              />
+            )
+          }
           onApplied={(c: Change) => {
             void client.invalidateQueries({ queryKey: jobList(hostId).queryKey })
             if (applied(c)) {
