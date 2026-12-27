@@ -31,6 +31,17 @@ test("a refusal that belongs to no field leaves the focus alone, and nothing wai
   expect(document.activeElement).toBe(document.body)
 })
 
+test("a form whose dialog closes, as after a corrected field, gets no focus", () => {
+  vi.useFakeTimers()
+  const f = form()
+  refuse("a")
+  document.body.dataset.state = "closed"
+  focusFirstInvalid(f)
+  vi.advanceTimersByTime(5000)
+  expect(document.activeElement).toBe(document.body)
+  delete document.body.dataset.state
+})
+
 test("a form that is gone is not looked at again", () => {
   vi.useFakeTimers()
   const f = form()

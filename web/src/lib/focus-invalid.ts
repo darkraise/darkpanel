@@ -8,7 +8,8 @@ const LOOK_MS = 10
 // aria-describedby, so a screen reader reads the problem with the field.
 export function focusFirstInvalid(form: HTMLElement) {
   const look = (left: number) => {
-    if (!form.isConnected) return
+    // A dialog stands on for a moment while it closes, and the focus would go with it.
+    if (!form.isConnected || form.closest("[data-state=closed]") !== null) return
     const field = form.querySelector<HTMLElement>('[aria-invalid="true"]')
     if (field !== null) field.focus()
     else if (left > 0) window.setTimeout(look, LOOK_MS, left - LOOK_MS)
