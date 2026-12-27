@@ -33,7 +33,12 @@ test("shows the summary as labelled, human-readable values", async () => {
   screen.getByRole("group", { name: "Uptime: 3 d 4 h" })
   screen.getByLabelText(`Booted: ${formatTime("2026-10-16T03:55:00Z")}`)
   screen.getByText("AMD EPYC 7763 (4 logical CPUs)")
-  screen.getByRole("group", { name: "Load average: 0.50 / 0.25 / 0.10" })
+  screen.getByRole("group", { name: "Load average: 0.50" })
+  screen.getByText("5 min 0.25")
+  screen.getByText("15 min 0.10")
+  // A name that only screen readers get leaves the values unexplained.
+  screen.getByText("Kernel")
+  expect(screen.getAllByText("Memory")).toHaveLength(1)
   screen.getByRole("img", { name: "Memory: 8 of 16 GiB (50%)" })
   screen.getByText("No swap")
   screen.getByRole("img", { name: "Disk: 50 of 100 GiB (50%)" })

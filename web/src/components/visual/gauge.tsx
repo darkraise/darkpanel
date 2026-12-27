@@ -3,7 +3,8 @@ import { figureLabel, percent } from "./figures"
 const R = 40
 const ARC = 2 * Math.PI * R * 0.75
 
-export function Gauge({ value, max, label, unit, pct = percent(value, max) }: { value: number; max: number; label: string; unit?: string; pct?: number }) {
+// The label is shown unless titled says that what stands around the gauge names it already.
+export function Gauge({ value, max, label, unit, titled, pct = percent(value, max) }: { value: number; max: number; label: string; unit?: string; titled?: boolean; pct?: number }) {
   return (
     <div role="img" aria-label={figureLabel(label, value, max, unit, pct)} className="flex flex-col items-center gap-1">
       <div className="relative size-24">
@@ -22,7 +23,7 @@ export function Gauge({ value, max, label, unit, pct = percent(value, max) }: { 
         </svg>
         <span className="absolute inset-0 flex items-center justify-center font-mono text-lg font-semibold tabular-nums">{pct}%</span>
       </div>
-      <span className="text-muted-foreground text-sm">{label}</span>
+      {!titled && <span className="text-muted-foreground text-sm">{label}</span>}
       <span className="font-mono text-xs tabular-nums">{`${value} / ${max}${unit ? ` ${unit}` : ""}`}</span>
     </div>
   )
