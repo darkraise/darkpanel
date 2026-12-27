@@ -267,6 +267,68 @@ func TestPLApplyReportsAFailureInsideTheStream(t *testing.T) {
 	}
 }
 
+// silentRegistry is an Engine whose registry stops answering after its first
+// words, of which there may be none; waits tells when the pull waits for more.
+type silentRegistry struct {
+	*fakeDocker
+	words []dockerapi.PullMessage
+	waits chan struct{}
+	ctx   context.Context
+}
+
+func (d *silentRegistry) PullImage(ctx context.Context, _ string, _ dockerapi.RegistryAuth) (pullStream, error) {
+	d.ctx = ctx
+	if len(d.words) == 0 {
+		_, err := d.Next()
+		return nil, err
+	}
+	return d, nil
+}
+
+func (d *silentRegistry) Next() (dockerapi.PullMessage, error) {
+	if len(d.words) > 0 {
+		m := d.words[0]
+		d.words = d.words[1:]
+		return m, nil
+	}
+	d.waits <- struct{}{}
+	<-d.ctx.Done()
+	return dockerapi.PullMessage{}, d.ctx.Err()
+}
+
+func (d *silentRegistry) Close() error { return nil }
+
+func TestPullGivesUpOnASilentRegistry(t *testing.T) {
+	for name, tt := range map[string]struct {
+		words []dockerapi.PullMessage
+		after time.Duration
+	}{
+		"no answer":     {nil, answerTimeout},
+		"in the middle": {[]dockerapi.PullMessage{{Status: "Pulling from library/busybox"}, {Status: "Downloading"}}, silenceTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, k := icHost(t)
+			d := &silentRegistry{fakeDocker: h.docker, words: tt.words, waits: make(chan struct{})}
+			k.d.docker = d
+			ended := make(chan error, 1)
+			go func() {
+				_, err := k.imagePull(newPullHub(h.clock)).Handler.Apply(context.Background(), h.env("chg1"), plInput(plRef))
+				ended <- err
+			}()
+			<-d.waits
+			h.clock.Advance(tt.after - time.Second)
+			if err := d.ctx.Err(); err != nil {
+				t.Fatalf("the pull ended a second early: %v", err)
+			}
+			h.clock.Advance(time.Second)
+			err := <-ended
+			if got := plCode(t, err); got != errcode.DockerRegistryUnreachable || !strings.Contains(errcode.From(err).Detail, "Docker Hub sent nothing for too long") {
+				t.Errorf("Apply = %v", err)
+			}
+		})
+	}
+}
+
 // lateRefusals is an Engine that has begun its answer when the registry refuses.
 type lateRefusals struct{ *fakeDocker }
 

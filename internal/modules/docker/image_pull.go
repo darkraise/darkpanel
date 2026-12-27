@@ -21,6 +21,16 @@ import (
 // pullApplyTimeout bounds one pull, which downloads every layer it lacks.
 const pullApplyTimeout = 30 * time.Minute
 
+// A pull holds the host's Docker lock, so one that gets nowhere ends early: at
+// answerTimeout without a first word of the Engine's, which has it from the
+// registry, and at silenceTimeout without another one.
+const (
+	answerTimeout  = time.Minute
+	silenceTimeout = 2 * time.Minute
+)
+
+var errSilent = errors.New("docker: the registry is silent")
+
 func (k dk) imagePull(h *pullHub) core.ActionDef {
 	return core.DefineMutating[ImagePullInput, PulledImage](core.ActionSpec{
 		Name: ID + ".image.pull", Summary: "Pull an image from its registry.", Version: 1,
@@ -109,6 +119,7 @@ func (h imagePullHandler) Apply(ctx context.Context, env core.Env, in ImagePullI
 	}
 	defer h.hub.finish(env.ChangeID)
 	publish := func(e PullEvent) { h.hub.publish(env.ChangeID, e) }
+	silent := false
 	registry, repeated := registryauth.Name(registryauth.Of(in.Image)), false
 	err := h.k.signIns(env).Ask(ctx, in.Image, func(auth dockerapi.RegistryAuth) error {
 		switch {
@@ -119,8 +130,13 @@ func (h imagePullHandler) Apply(ctx context.Context, env core.Env, in ImagePullI
 			publish(PullEvent{Status: registry + " accepts the sign-in again; pulling with it"})
 		}
 		repeated = true
-		return h.pull(ctx, in.Image, auth, publish)
+		err := h.pull(ctx, env.Clock, in.Image, auth, publish)
+		silent = errors.Is(err, errSilent)
+		return err
 	})
+	if silent && ctx.Err() == nil {
+		err = errcode.New(errcode.DockerRegistryUnreachable, registry+" sent nothing for too long, so the pull was given up; try again later")
+	}
 	if err != nil {
 		err = engineError("image", in.Image, err)
 		// Whoever may see the host follows the pull.
@@ -136,11 +152,21 @@ func (h imagePullHandler) Apply(ctx context.Context, env core.Env, in ImagePullI
 }
 
 // pull has the Engine pull ref with auth and publishes its progress. Its error is
-// the registry's, which is for Ask alone.
-func (h imagePullHandler) pull(ctx context.Context, ref string, auth dockerapi.RegistryAuth, publish func(PullEvent)) error {
+// the registry's, which is for Ask alone, or errSilent.
+func (h imagePullHandler) pull(ctx context.Context, clock core.Clock, ref string, auth dockerapi.RegistryAuth, publish func(PullEvent)) error {
+	ctx, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	timer := clock.AfterFunc(answerTimeout, func() { giveUp(errSilent) })
+	defer func() { timer.Stop() }()
+	failed := func(err error) error {
+		if errors.Is(context.Cause(ctx), errSilent) {
+			return errSilent
+		}
+		return err
+	}
 	s, err := h.k.d.docker.PullImage(ctx, ref, auth)
 	if err != nil {
-		return err
+		return failed(err)
 	}
 	defer func() { _ = s.Close() }()
 	for {
@@ -149,8 +175,10 @@ func (h imagePullHandler) pull(ctx context.Context, ref string, auth dockerapi.R
 			return nil
 		}
 		if err != nil {
-			return err
+			return failed(err)
 		}
+		timer.Stop()
+		timer = clock.AfterFunc(silenceTimeout, func() { giveUp(errSilent) })
 		publish(pullEventOf(m))
 	}
 }

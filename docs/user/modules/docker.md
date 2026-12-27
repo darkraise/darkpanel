@@ -245,7 +245,7 @@ of the Docker actions has a revert timer.
 | `docker.container.stop` | `darkpanel docker container stop` | Undone by an inverse | `operate` | Stops a container. Undo starts it, only if it was running before. |
 | `docker.container.restart` | `darkpanel docker container restart` | Undone by an inverse | `operate` | Restarts a container, and after it the running ones that use its network. Undo starts it if the restart left it stopped; the restart itself is not reversed. |
 | `docker.container.remove` | `darkpanel docker container remove` | Irreversible | `operate` | Removes a container. You type its name. |
-| `docker.image.pull` | `darkpanel docker image pull` | Undone by an inverse | `operate` | Pulls an image from its registry. Undo does nothing: a pulled or re-pointed tag stays. |
+| `docker.image.pull` | `darkpanel docker image pull` | Undone by an inverse | `operate` | Pulls an image from its registry. It ends when the registry does not answer for a minute, or when nothing arrives for two. Undo does nothing: a pulled or re-pointed tag stays. |
 | `docker.image.remove` | `darkpanel docker image remove` | Irreversible | `operate` | Removes an image or one of its tags. You type the image reference. |
 | `docker.image.prune` | `darkpanel docker image prune` | Irreversible | `operate` | Removes the dangling images no container uses. You type `prune`. |
 | `docker.network.create` | `darkpanel docker network create` | Undone by an inverse | `operate` | Creates a network. A `bridge` takes no subnet in which the host has an address, a route or a gateway: the host would lose that network. Undo removes it, if no container uses it. |
@@ -371,8 +371,9 @@ again itself, although Docker shows it as running all the time. So:
 A paused container is not restarted, and its line in the plan says so.
 
 `docker.container.remove` takes `force` to remove a running container and
-`volumes` to remove its anonymous volumes. The pull of an image can take long.
-Its progress is the stream `darkpanel docker pull --change-id <id> --follow`.
+`volumes` to remove its anonymous volumes. The pull of an image can take long, and
+until it has ended other Docker changes on the host are refused with
+`lock.held`. Its progress is the stream `darkpanel docker pull --change-id <id> --follow`.
 
 `docker.image.prune` lists in its plan exactly the images it will remove and
 the bytes it will reclaim, and the apply removes exactly that list. Only
