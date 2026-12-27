@@ -658,7 +658,7 @@ func TestM12ForgetThatDidNothing(t *testing.T) {
 	}{
 		"a backup plan uses the repository": {errcode.New(errcode.BackupsRepoInUse, "the plans nightly use the repository"), 409, true},
 		"the agent is starting":             {errcode.New(errcode.Recovering, "recovery is still starting"), 409, true},
-		"the answer is lost":                {context.Canceled, 500, false},
+		"the answer is lost":                {context.Canceled, 503, false},
 		"the host says that it failed":      {nil, 200, false},
 	} {
 		t.Run(name, func(t *testing.T) {
