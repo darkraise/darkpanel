@@ -58,11 +58,25 @@ test("unticking Follow reads the tail once: it reopens the stream without follow
   expect(screen.getByRole("checkbox", { name: "Follow" }).getAttribute("aria-checked")).toBe("false")
 })
 
+test("says so once older lines have left the page", () => {
+  lpRender()
+  const emit = (from: number, to: number) =>
+    act(() => {
+      for (let n = from; n <= to; n++) lpSource(0).emit("data", { stream: "stdout", text: `line ${n}\n` })
+    })
+  emit(1, 1000)
+  expect(screen.queryByText(/^Only the last 1000 lines/)).toBeNull()
+  emit(1001, 1001)
+  expect(screen.getByText(/^Only the last 1000 lines/)).toBeTruthy()
+  expect(lpLines()).toHaveLength(1000)
+  expect(lpLines()[0]).toBe("line 2")
+})
+
 test("choosing another tail reopens the stream with it", async () => {
   lpRender()
-  await userEvent.setup().selectOptions(screen.getByLabelText("Tail"), "all")
+  await userEvent.setup().selectOptions(screen.getByLabelText("Tail"), "1000")
   expect(EvtSource.instances).toHaveLength(2)
-  expect(lpParams(lpSource(1)).query).toEqual({ container: "web", live: "true", tail: "all" })
+  expect(lpParams(lpSource(1)).query).toEqual({ container: "web", live: "true", tail: "1000" })
 })
 
 test.each([

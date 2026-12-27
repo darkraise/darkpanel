@@ -320,7 +320,8 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
   start it anew without that option. For a service of a Compose project, set
   `restart: unless-stopped` in the Compose file and run `up`; for a
   [stack](stacks.md), commit that to its repository and deploy it;
-- its logs, with a follow option. `docker.container.logs` reads the last
+- its logs, with a follow option. The page keeps the last 1000 lines and says so
+  when there were more. `docker.container.logs` reads the last
   lines: `tail` from 1 to 5000, 200 by default, `since` as an RFC 3339 time, and
   `timestamps`. Following uses the stream command
   `darkpanel docker logs --container <name> --follow`, with the same `since` and

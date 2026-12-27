@@ -6,7 +6,8 @@ import { streamUrl, useStream } from "./stream"
 import { DOCKER_MODULE } from "./types"
 import type { LogEvent } from "./types"
 
-const TAILS = ["50", "200", "1000", "all"]
+const MAX_LINES = 1000
+const TAILS = ["50", "200", String(MAX_LINES)]
 
 function lineText(text: string): string {
   if (text.endsWith("\r\n")) return text.slice(0, -2)
@@ -28,7 +29,7 @@ function LogFeed({
 }) {
   const params: Record<string, string> = { container: containerId, tail }
   if (follow) params.live = "true"
-  const { events, end } = useStream<LogEvent>(streamUrl(hostId, DOCKER_MODULE, "logs", params))
+  const { events, dropped, end } = useStream<LogEvent>(streamUrl(hostId, DOCKER_MODULE, "logs", params), MAX_LINES)
   const box = useRef<HTMLDivElement>(null)
   // Whoever scrolls up reads on undisturbed until they are back at the end.
   const pinned = useRef(true)
@@ -39,6 +40,7 @@ function LogFeed({
 
   return (
     <>
+      {dropped && <p className="text-xs text-muted-foreground">{`Only the last ${MAX_LINES} lines are kept here. On the host, docker logs has them all.`}</p>}
       <div
         ref={box}
         onScroll={(e) => {
