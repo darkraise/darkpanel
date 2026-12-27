@@ -159,7 +159,7 @@ func (e *listsEnv) exec(q string, args ...any) {
 
 func (e *listsEnv) nextID() string {
 	e.seq++
-	return fmt.Sprintf("c%06d", e.seq)
+	return fmt.Sprintf("01J%023d", e.seq)
 }
 
 // agent answers Hello as id and lists id's changes as an agent's engine does.
