@@ -252,7 +252,7 @@ of the Docker actions has a revert timer.
 | `docker.network.connect` | `darkpanel docker network connect` | Undone by an inverse | `operate` | Connects a container to a network. Undo disconnects it, only if this change connected it. |
 | `docker.network.disconnect` | `darkpanel docker network disconnect` | Undone by an inverse | `operate` | Disconnects a container from a network. Undo reconnects it with its old endpoint settings, only if this change disconnected it. |
 | `docker.network.remove` | `darkpanel docker network remove` | Irreversible | `operate` | Removes a network. You type its name. |
-| `docker.volume.create` | `darkpanel docker volume create` | Undone by an inverse | `operate` | Creates a volume. Undo removes it, if no container uses it. |
+| `docker.volume.create` | `darkpanel docker volume create` | Undone by an inverse | `operate` | Creates a volume. Undo removes it, if no container uses it and it is empty; remove one with data in it with `docker.volume.remove`. |
 | `docker.volume.remove` | `darkpanel docker volume remove` | Irreversible | `operate` | Removes a volume and the data in it. You type its name. |
 | `docker.compose.up` | `darkpanel docker compose up` | Irreversible | `admin` | Creates or recreates the containers of a project. The plan names each service that it changes, starts, or gives another number of containers. You type the project name. |
 | `docker.compose.down` | `darkpanel docker compose down` | Irreversible | `admin` | Stops and removes the containers of a project. You type the project name. |

@@ -41,6 +41,7 @@ type deps struct {
 	readFile    func(name string) ([]byte, error)                                             // os.ReadFile
 	tryOpen     func(name string) error                                                       // tryOpen
 	readRegular func(name string, limit int64) ([]byte, error)                                // readRegular
+	firstIn     func(dir string) (string, error)                                              // firstIn
 	secrets     func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
 	statsGap    time.Duration                                                                 // between the two samples that a CPU use is worked out from
 	startGap    time.Duration                                                                 // how long a started container has to run before an up or a restart takes it for running
@@ -224,6 +225,23 @@ func readRegular(name string, limit int64) ([]byte, error) {
 	return data, err
 }
 
+// firstIn is the name of an entry of dir, "" for an empty directory.
+func firstIn(dir string) (string, error) {
+	f, err := openFile(dir, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	names, err := f.Readdirnames(1)
+	if errors.Is(err, io.EOF) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return names[0], nil
+}
+
 // productionDK wires the module to the host's Docker daemon and file system.
 func productionDK() dk {
 	socket := dockerapi.DefaultSocket
@@ -238,6 +256,7 @@ func productionDK() dk {
 		readFile:    os.ReadFile,
 		tryOpen:     tryOpen,
 		readRegular: readRegular,
+		firstIn:     firstIn,
 		secrets:     logSecretRegistry.secretsVia(client),
 		statsGap:    time.Second,
 		startGap:    5 * time.Second,

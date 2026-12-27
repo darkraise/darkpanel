@@ -3,6 +3,10 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -168,6 +172,31 @@ func TestObVolumeCreateUndo(t *testing.T) {
 		if _, err := h.docker.InspectVolume(ctx, "data"); err != nil {
 			t.Errorf("the volume was removed: %v", err)
 		}
+	})
+	t.Run("it holds data", func(t *testing.T) {
+		h := newDKHost(t)
+		def, e := apply(t, h)
+		h.files["/var/lib/docker/volumes/data/_data/f"] = dkFile{Mode: 0o644}
+		_, err := def.Handler.Inverse(ctx, h.env("c1"), e)
+		if coded := obRefused(t, err, errcode.DockerInUse); !strings.Contains(coded.Detail, "volume data holds data") || !strings.Contains(coded.Detail, "docker volume remove") {
+			t.Errorf("detail %q does not say why and what to do", coded.Detail)
+		}
+		// Asked before the undo begins, so that the change stays as it was.
+		if err := def.Handler.UndoCheck(ctx, h.env("c1"), h.journal.effects()); errcode.From(err).Code != errcode.DockerInUse {
+			t.Errorf("UndoCheck = %v, want the same refusal", err)
+		}
+		if _, err := h.docker.InspectVolume(ctx, "data"); err != nil {
+			t.Errorf("the volume was removed: %v", err)
+		}
+	})
+	t.Run("another driver keeps it", func(t *testing.T) {
+		h := newDKHost(t)
+		def := h.dk().volumeCreate()
+		if _, err := def.Handler.Apply(ctx, h.env("c1"), json.RawMessage(`{"name":"data","driver":"rexray"}`)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := def.Handler.Inverse(ctx, h.env("c1"), h.journal.effects()[0])
+		_ = obRefused(t, err, errcode.DockerInUse)
 	})
 	t.Run("already gone", func(t *testing.T) {
 		h := newDKHost(t)
@@ -371,4 +400,20 @@ func TestObVolumeDefinitions(t *testing.T) {
 		`{}`: "/name", `{"name":"a","x":1}`: "/x", `{"name":"a","labels":"k"}`: "/labels",
 	})
 	obCheckInputs(t, remove, map[string]string{`{"volume":"a"}`: "", `{}`: "/volume", `{"volume":"a","x":1}`: "/x"})
+}
+
+func TestFirstIn(t *testing.T) {
+	dir := t.TempDir()
+	if name, err := firstIn(dir); err != nil || name != "" {
+		t.Errorf("an empty directory: %q, %v", name, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if name, err := firstIn(dir); err != nil || name != "f" {
+		t.Errorf("a directory with a file: %q, %v", name, err)
+	}
+	if _, err := firstIn(filepath.Join(dir, "none")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("no directory: %v", err)
+	}
 }

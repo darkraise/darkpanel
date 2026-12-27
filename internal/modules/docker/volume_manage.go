@@ -3,7 +3,9 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -38,7 +40,7 @@ func (k dk) volumeCreate() core.ActionDef {
 }
 
 // volumeCreateHandler creates one volume. Its undo removes the volume while
-// no container mounts it.
+// it is empty and no container mounts it.
 type volumeCreateHandler struct{ k dk }
 
 // request builds the create request and its diff, or refuses the input.
@@ -120,18 +122,32 @@ func (h volumeCreateHandler) Observe(ctx context.Context, env core.Env, e core.E
 }
 
 func (h volumeCreateHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
-	return h.k.checkUndo(ctx, env, effects)
+	if err := h.k.checkUndo(ctx, env, effects); err != nil {
+		return err
+	}
+	for _, e := range effects {
+		name, _ := strings.CutPrefix(e.Resource, volumeResource(""))
+		if e.State != core.EffectMade {
+			continue
+		}
+		if v, err := h.k.d.docker.InspectVolume(ctx, name); err == nil {
+			if err := h.k.volumeEmpty(v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Inverse removes the created volume, never forced. A volume already gone is
-// the state the undo wants; one a container mounted since is left alone and
-// refused.
+// the state the undo wants; one that a container mounts or that holds data by
+// now is left alone and refused.
 func (h volumeCreateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	name, ok := strings.CutPrefix(e.Resource, volumeResource(""))
 	if !ok || name == "" || strings.HasPrefix(name, "?") {
 		return core.InverseResult{}, fmt.Errorf("docker: %q is not a created volume", e.Resource)
 	}
-	_, err := h.k.d.docker.InspectVolume(ctx, name)
+	v, err := h.k.d.docker.InspectVolume(ctx, name)
 	if dockerapi.IsNotFound(err) {
 		return core.InverseResult{}, nil
 	}
@@ -149,11 +165,30 @@ func (h volumeCreateHandler) Inverse(ctx context.Context, env core.Env, e core.E
 		return core.InverseResult{}, core.Definite(errcode.New(errcode.DockerInUse,
 			"volume "+name+" is used by containers: "+strings.Join(users, ", ")))
 	}
+	if err := h.k.volumeEmpty(v); err != nil {
+		return core.InverseResult{}, err
+	}
 	err = h.k.d.docker.RemoveVolume(ctx, name, false)
 	if err == nil || dockerapi.IsNotFound(err) {
 		return core.InverseResult{}, nil
 	}
 	return core.InverseResult{}, h.k.notUndone(ctx, env, e, engineError("volume", name, err))
+}
+
+// volumeEmpty refuses the undo of a volume that holds data, or that could: what
+// another driver keeps cannot be seen from here.
+func (k dk) volumeEmpty(v dockerapi.Volume) error {
+	const how = "; an undo asks for no confirmation, so remove it with docker volume remove"
+	if v.Driver == "local" {
+		first, err := k.d.firstIn(v.Mountpoint)
+		switch {
+		case errors.Is(err, fs.ErrNotExist), err == nil && first == "":
+			return nil
+		case err == nil:
+			return core.Definite(errcode.New(errcode.DockerInUse, "volume "+v.Name+" holds data"+how))
+		}
+	}
+	return core.Definite(errcode.New(errcode.DockerInUse, "whether volume "+v.Name+" holds data cannot be read"+how))
 }
 
 func (k dk) volumeRemove() core.ActionDef {

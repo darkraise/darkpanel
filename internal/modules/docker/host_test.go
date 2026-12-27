@@ -235,6 +235,14 @@ func (h *dkHost) dk() dk {
 			}
 			return bytes.Clone(f.Data), nil
 		},
+		firstIn: func(dir string) (string, error) {
+			for name := range h.files {
+				if rest, ok := strings.CutPrefix(name, dir+"/"); ok {
+					return rest, nil
+				}
+			}
+			return "", nil
+		},
 		secrets: func(context.Context, core.Env, string) ([][]byte, error) { return h.secrets, nil },
 		held:    func(context.Context, string, ...string) error { return nil },
 		routes: func(f netstat.Family) ([]netstat.Route, error) {
