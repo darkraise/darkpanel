@@ -1,5 +1,5 @@
 import { Suspense, useContext, useState } from "react"
-import { useParams } from "react-router"
+import { Link, useParams } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
@@ -13,6 +13,7 @@ import { CommandBlock } from "@/components/command-block"
 import { Fact } from "@/components/visual/fact"
 import { SectionHeader } from "@/components/visual/section-header"
 import type { ModuleState } from "@/api/types"
+import { isNotInstalled } from "@/lib/not-installed"
 import { FIREWALL_MODULE, exposureQueryKey, type ExposureView } from "@/modules/firewall/types"
 import { moduleRegistry } from "@/modules/registry"
 import type { ContainerRef } from "@/modules/types"
@@ -254,6 +255,15 @@ function Exposure({
     body = <ModulesError error={modulesError} />
   } else if (firewall === undefined || !firewall.enabled) {
     body = <p>The firewall module is not enabled on this host.</p>
+  } else if (isNotInstalled(firewall.reason)) {
+    body = (
+      <p>
+        UFW is not installed.{" "}
+        <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="underline underline-offset-4">
+          Install it on the Firewall page
+        </Link>
+      </p>
+    )
   } else if (!firewall.available) {
     body = <ModuleUnavailable label="Firewall" hostName={hostName} reason={firewall.reason} />
   } else if (ref.ports.length === 0) {

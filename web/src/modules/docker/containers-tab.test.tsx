@@ -69,16 +69,16 @@ test("the table shows each container's project, image, its updates, state, ports
   expect(rows).toHaveLength(3)
   await screen.findByText("Not checked yet")
   const cells = (row: HTMLElement | undefined) => within(row as HTMLElement).getAllByRole("cell").slice(0, 6).map((c) => c.textContent)
-  expect(cells(rows[1])).toEqual(["webshop / web", "nginx:1.27", "Not checked", "running", "8080→80/tcp, 443/tcp", "12.3% · 45.0 MiB / 1.0 GiB"])
-  expect(cells(rows[2])).toEqual(["db", "postgres:17", "Not checked", "exited", "—", "—"])
+  expect(cells(rows[1])).toEqual(["webshop / web", "nginx:1.27", "Not checked", "Running", "8080→80/tcp, 443/tcp", "12.3% · 45.0 MiB / 1.0 GiB"])
+  expect(cells(rows[2])).toEqual(["db", "postgres:17", "Not checked", "Exited", "—", "—"])
   expect(within(rows[1] as HTMLElement).getByRole("link", { name: "web" }).getAttribute("href")).toBe("/hosts/h1/docker/containers/c1")
 })
 
 test("a container that fails its health check is not shown as well", async () => {
   ctRender([dkContainer({ id: "c1", name: "web", health: "unhealthy", status: "Up 8 minutes (unhealthy)" }), dkContainer({ id: "c2", name: "db", health: "healthy" })])
   const table = within(await screen.findByRole("table", { name: "Docker containers" }))
-  expect(table.getByText("unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
-  expect(table.getByText("running").closest("[data-status]")?.getAttribute("data-status")).toBe("ok")
+  expect(table.getByText("Unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
+  expect(table.getByText("Running").closest("[data-status]")?.getAttribute("data-status")).toBe("ok")
 })
 
 test("a running container offers Stop and Restart and a stopped one offers Start, and only a stopped one can be removed", async () => {

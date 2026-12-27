@@ -202,7 +202,7 @@ function Containers({ updates }: { updates: fx.M12ImageUpdates }) {
                   <ImageStateView state={containerState(updates, c.name)} {...offers} />
                 </TableCell>
                 <TableCell data-label="State" className={STACKED_CELL}>
-                  <StatusPill status="ok" label="running" />
+                  <StatusPill status="ok" label="Running" />
                 </TableCell>
                 <TableCell data-label="Ports" className={STACKED_CELL}>
                   {c.name.includes("web") ? "8080→80/tcp" : "—"}
@@ -338,7 +338,7 @@ function FailedDeploy({ change, help = false }: { change: Change; help?: boolean
             <Stepper steps={STEPS} current="apply" failed />
             <div className="flex flex-wrap gap-1">
               <Fact label="Host" value={hostId!} mono />
-              <Fact label="Actor" value={actor} mono />
+              <Fact label="User" value={actor} mono />
               <Fact label="Kind" value="Can be undone" />
               <Fact label="Created" value={formatTime(createdAt)} />
               <Fact label="Updated" value={formatTime(updatedAt)} />

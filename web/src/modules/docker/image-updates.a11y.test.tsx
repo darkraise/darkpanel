@@ -25,7 +25,7 @@ const states: [string, Record<string, StubHandler>, Scope, () => Promise<unknown
   }],
   ["every state", {}, "admin", () => screen.findByText("Unknown: rate limited")],
   ["a filter without a match", { [READ]: { body: { output: imagesCurrent } } }, "admin", async () => {
-    await press("tab", "Unknown")
+    await press("tab", "Unknown or not found")
     await screen.findByText("Every image could be checked")
   }],
   ["the projects", {}, "admin", async () => {

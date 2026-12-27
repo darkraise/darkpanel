@@ -180,7 +180,7 @@ export function projectStates(updates: ImageUpdates, name: string): ImageState[]
 export const projectUpdate = (updates: ImageUpdates, name: string) => updates.projects.find((p) => p.project === name)
 
 // The states a list can be narrowed to.
-export const FILTERS = { all: "All", update_available: "Update available", unknown: "Unknown" } as const
+export const FILTERS = { all: "All", update_available: "Update available", unknown: "Unknown or not found" } as const
 export type Filter = keyof typeof FILTERS
 
 export const matches = (filter: Filter, states: ImageState[]) => filter === "all" || states.some((s) => s.image === filter)

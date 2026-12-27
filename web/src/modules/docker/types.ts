@@ -248,7 +248,7 @@ export function containerStatus(state: string): Status {
 // containerPill is a container's state with what its healthcheck says of it: Docker calls
 // one that fails its check running all the same.
 export function containerPill(state: string, health?: string): { status: Status; label: string } {
-  return state === "running" && health === "unhealthy" ? { status: "warn", label: "unhealthy" } : { status: containerStatus(state), label: state }
+  return state === "running" && health === "unhealthy" ? { status: "warn", label: "Unhealthy" } : { status: containerStatus(state), label: state.charAt(0).toUpperCase() + state.slice(1) }
 }
 
 // hasProcess tells whether Docker counts a container as running: one that it is
@@ -257,10 +257,10 @@ export const hasProcess = (c: { state: string }) => ["running", "restarting", "p
 
 export function containerSegments(containers: { state: string; health?: string }[]): { status: Status; label: string; value: number }[] {
   const count = (pred: (state: string) => boolean) => containers.filter((c) => pred(containerPill(c.state, c.health).label)).length
-  const unhealthy = count((s) => s === "unhealthy")
-  const running = count((s) => s === "running") + unhealthy
-  const restarting = count((s) => s === "restarting")
-  const exited = count((s) => s === "exited" || s === "dead")
+  const unhealthy = count((s) => s === "Unhealthy")
+  const running = count((s) => s === "Running") + unhealthy
+  const restarting = count((s) => s === "Restarting")
+  const exited = count((s) => s === "Exited" || s === "Dead")
   return [
     { status: "ok", label: "Running", value: running - unhealthy },
     ...(unhealthy > 0 ? [{ status: "warn" as const, label: "Unhealthy", value: unhealthy }] : []),

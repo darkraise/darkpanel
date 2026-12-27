@@ -125,7 +125,7 @@ test("a failing health check is named with what it printed", async () => {
   cpRender({ detail: { body: { output: cpDetail({ health: { status: "unhealthy", failingStreak: 7, exitCode: 127, output: "sh: curl: not found" } }) } } })
   expect(await screen.findByText("The last 7 health checks failed, with exit code 127. It printed:")).toBeTruthy()
   expect(screen.getByText("sh: curl: not found")).toBeTruthy()
-  expect(screen.getByText("unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
+  expect(screen.getByText("Unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
   expect(within(screen.getByRole("region", { name: "Inspect" })).getByText("running, unhealthy")).toBeTruthy()
 })
 

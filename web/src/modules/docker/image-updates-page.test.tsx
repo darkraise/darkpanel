@@ -82,7 +82,7 @@ describe("the Containers tab", () => {
     await user.click(screen.getByRole("tab", { name: "Update available" }))
     expect(await names()).toEqual(["darkpanel-db-shop-db", "shop-web-1"])
     expect(within(await table()).getByRole("link", { name: "Update available: go to project shop" })).toBeTruthy()
-    await user.click(screen.getByRole("tab", { name: "Unknown" }))
+    await user.click(screen.getByRole("tab", { name: "Unknown or not found" }))
       expect(await names()).toEqual(["api-1", "cron-1", "legacy-1", "mailer-1", "monitoring-prometheus-1", "payroll-1", "reports-1", "tools-1"])
     expect(screen.getByText(/^Checked /)).toBeTruthy()
   })
@@ -102,7 +102,7 @@ describe("the Containers tab", () => {
     const { user } = setup(imagesCurrent)
     await user.click(await screen.findByRole("tab", { name: "Update available" }))
     expect(screen.getByText("No container has an update")).toBeTruthy()
-    await user.click(screen.getByRole("tab", { name: "Unknown" }))
+    await user.click(screen.getByRole("tab", { name: "Unknown or not found" }))
     expect(screen.getByText("Every image could be checked")).toBeTruthy()
   })
 
@@ -231,12 +231,12 @@ describe("an image that its registry keeps back", () => {
   test("a row that a check takes out of the filtered list leaves the focus in the list", async () => {
     let updates: ImageUpdates = imagesRefused
     const { user, client } = setup(imagesRefused, { routes: { [READ]: () => ok(updates) } })
-    await user.click(await screen.findByRole("tab", { name: "Unknown" }))
+    await user.click(await screen.findByRole("tab", { name: "Unknown or not found" }))
     within(await table()).getByRole("link", { name: "shop-web-1" }).focus()
     updates = { ...imagesRefused, containers: imagesRefused.containers.map((c) => (c.name === "shop-web-1" ? { ...c, status: "current" } : c)) }
     await act(() => client.invalidateQueries({ queryKey: dockerKey("h1", "updates") }))
     expect(await names()).not.toContain("shop-web-1")
-    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Unknown" }))
+    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Unknown or not found" }))
   })
 
   test.each<Scope>(["read", "operate"])("shows its state and no offer with %s", async (scope) => {
