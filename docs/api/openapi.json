@@ -9351,6 +9351,17 @@
           "supported": {
             "description": "Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions.",
             "type": "boolean"
+          },
+          "updatePolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.create.v1.output.UpdatePolicy",
+                "description": "The release channel the host follows and its weekly update window; null for a caller below admin on the host and in the answer of a change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9367,7 +9378,8 @@
           "supported",
           "modules",
           "ingestion",
-          "controllerAddress"
+          "controllerAddress",
+          "updatePolicy"
         ],
         "type": "object"
       },
@@ -9450,6 +9462,72 @@
           "available",
           "reason",
           "checkedAt"
+        ],
+        "type": "object"
+      },
+      "core.host.create.v1.output.UpdatePolicy": {
+        "properties": {
+          "channel": {
+            "description": "Release channel the host follows.",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Host id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.create.v1.output.UpdateSchedule",
+                "description": "Weekly update window; null for on-demand updates only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hostId",
+          "channel",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "core.host.create.v1.output.UpdateSchedule": {
+        "properties": {
+          "days": {
+            "description": "Days the window opens.",
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "time": {
+            "description": "UTC time the window opens, HH:MM.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time"
         ],
         "type": "object"
       },
@@ -9597,6 +9675,17 @@
           "supported": {
             "description": "Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions.",
             "type": "boolean"
+          },
+          "updatePolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.delete.v1.output.UpdatePolicy",
+                "description": "The release channel the host follows and its weekly update window; null for a caller below admin on the host and in the answer of a change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9613,7 +9702,8 @@
           "supported",
           "modules",
           "ingestion",
-          "controllerAddress"
+          "controllerAddress",
+          "updatePolicy"
         ],
         "type": "object"
       },
@@ -9696,6 +9786,72 @@
           "available",
           "reason",
           "checkedAt"
+        ],
+        "type": "object"
+      },
+      "core.host.delete.v1.output.UpdatePolicy": {
+        "properties": {
+          "channel": {
+            "description": "Release channel the host follows.",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Host id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.delete.v1.output.UpdateSchedule",
+                "description": "Weekly update window; null for on-demand updates only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hostId",
+          "channel",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "core.host.delete.v1.output.UpdateSchedule": {
+        "properties": {
+          "days": {
+            "description": "Days the window opens.",
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "time": {
+            "description": "UTC time the window opens, HH:MM.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time"
         ],
         "type": "object"
       },
@@ -9834,6 +9990,17 @@
           "supported": {
             "description": "Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions.",
             "type": "boolean"
+          },
+          "updatePolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.list.v1.output.UpdatePolicy",
+                "description": "The release channel the host follows and its weekly update window; null for a caller below admin on the host and in the answer of a change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9850,7 +10017,8 @@
           "supported",
           "modules",
           "ingestion",
-          "controllerAddress"
+          "controllerAddress",
+          "updatePolicy"
         ],
         "type": "object"
       },
@@ -9948,6 +10116,72 @@
           "available",
           "reason",
           "checkedAt"
+        ],
+        "type": "object"
+      },
+      "core.host.list.v1.output.UpdatePolicy": {
+        "properties": {
+          "channel": {
+            "description": "Release channel the host follows.",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Host id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.list.v1.output.UpdateSchedule",
+                "description": "Weekly update window; null for on-demand updates only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hostId",
+          "channel",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "core.host.list.v1.output.UpdateSchedule": {
+        "properties": {
+          "days": {
+            "description": "Days the window opens.",
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "time": {
+            "description": "UTC time the window opens, HH:MM.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time"
         ],
         "type": "object"
       },
@@ -10095,6 +10329,17 @@
           "supported": {
             "description": "Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions.",
             "type": "boolean"
+          },
+          "updatePolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.revoke.v1.output.UpdatePolicy",
+                "description": "The release channel the host follows and its weekly update window; null for a caller below admin on the host and in the answer of a change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10111,7 +10356,8 @@
           "supported",
           "modules",
           "ingestion",
-          "controllerAddress"
+          "controllerAddress",
+          "updatePolicy"
         ],
         "type": "object"
       },
@@ -10194,6 +10440,72 @@
           "available",
           "reason",
           "checkedAt"
+        ],
+        "type": "object"
+      },
+      "core.host.revoke.v1.output.UpdatePolicy": {
+        "properties": {
+          "channel": {
+            "description": "Release channel the host follows.",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Host id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.revoke.v1.output.UpdateSchedule",
+                "description": "Weekly update window; null for on-demand updates only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hostId",
+          "channel",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "core.host.revoke.v1.output.UpdateSchedule": {
+        "properties": {
+          "days": {
+            "description": "Days the window opens.",
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "time": {
+            "description": "UTC time the window opens, HH:MM.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time"
         ],
         "type": "object"
       },
@@ -10375,6 +10687,17 @@
           "supported": {
             "description": "Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions.",
             "type": "boolean"
+          },
+          "updatePolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.token.v1.output.UpdatePolicy",
+                "description": "The release channel the host follows and its weekly update window; null for a caller below admin on the host and in the answer of a change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10391,7 +10714,8 @@
           "supported",
           "modules",
           "ingestion",
-          "controllerAddress"
+          "controllerAddress",
+          "updatePolicy"
         ],
         "type": "object"
       },
@@ -10474,6 +10798,72 @@
           "available",
           "reason",
           "checkedAt"
+        ],
+        "type": "object"
+      },
+      "core.host.token.v1.output.UpdatePolicy": {
+        "properties": {
+          "channel": {
+            "description": "Release channel the host follows.",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "type": "string"
+          },
+          "hostId": {
+            "description": "Host id.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/core.host.token.v1.output.UpdateSchedule",
+                "description": "Weekly update window; null for on-demand updates only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hostId",
+          "channel",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "core.host.token.v1.output.UpdateSchedule": {
+        "properties": {
+          "days": {
+            "description": "Days the window opens.",
+            "items": {
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "time": {
+            "description": "UTC time the window opens, HH:MM.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time"
         ],
         "type": "object"
       },

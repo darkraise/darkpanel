@@ -259,6 +259,7 @@ Returned in the `output` field of the change that apply returns.
 | `host.scope` | string | no | The caller's scope on the host: read, operate or admin. Values: read, operate, admin. |
 | `host.state` | string | yes | Enrollment state: pending until the agent enrolls, revoked after core.host.revoke. Values: pending, enrolled, revoked. |
 | `host.supported` | boolean | yes | Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions. |
+| `host.updatePolicy` | object or null | yes |  |
 | `token` | string | yes | Single-use enrollment token for darkpanel agent enroll; shown only once. Secret. |
 
 ## core.host.delete v1
@@ -307,6 +308,7 @@ Returned in the `output` field of the change that apply returns.
 | `scope` | string | no | The caller's scope on the host: read, operate or admin. Values: read, operate, admin. |
 | `state` | string | yes | Enrollment state: pending until the agent enrolls, revoked after core.host.revoke. Values: pending, enrolled, revoked. |
 | `supported` | boolean | yes | Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions. |
+| `updatePolicy` | object or null | yes |  |
 
 ## core.host.list v1
 
@@ -352,6 +354,7 @@ Returned in the `output` field of the response.
 | `hosts[].scope` | string | no | The caller's scope on the host: read, operate or admin. Values: read, operate, admin. |
 | `hosts[].state` | string | yes | Enrollment state: pending until the agent enrolls, revoked after core.host.revoke. Values: pending, enrolled, revoked. |
 | `hosts[].supported` | boolean | yes | Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions. |
+| `hosts[].updatePolicy` | object or null | yes |  |
 
 ## core.host.revoke v1
 
@@ -399,6 +402,7 @@ Returned in the `output` field of the change that apply returns.
 | `scope` | string | no | The caller's scope on the host: read, operate or admin. Values: read, operate, admin. |
 | `state` | string | yes | Enrollment state: pending until the agent enrolls, revoked after core.host.revoke. Values: pending, enrolled, revoked. |
 | `supported` | boolean | yes | Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions. |
+| `updatePolicy` | object or null | yes |  |
 
 ## core.host.token v1
 
@@ -450,6 +454,7 @@ Returned in the `output` field of the change that apply returns.
 | `host.scope` | string | no | The caller's scope on the host: read, operate or admin. Values: read, operate, admin. |
 | `host.state` | string | yes | Enrollment state: pending until the agent enrolls, revoked after core.host.revoke. Values: pending, enrolled, revoked. |
 | `host.supported` | boolean | yes | Whether the agent's version is inside the controller's support window; an unsupported agent accepts only update actions. |
+| `host.updatePolicy` | object or null | yes |  |
 | `token` | string | yes | Single-use enrollment token for darkpanel agent enroll; shown only once. Secret. |
 
 ## core.host.update-policy v1
