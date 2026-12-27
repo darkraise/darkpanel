@@ -1,22 +1,27 @@
-import { Suspense, useContext } from "react"
-import { Link, useParams } from "react-router"
+import { Suspense, useContext, useState } from "react"
+import { useParams } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
+import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "darkraise-ui/components/collapsible"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { Box, ChevronRight, Play, RotateCw, Square } from "lucide-react"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction, readResource } from "@/api/client"
 import { CommandBlock } from "@/components/command-block"
 import { Fact } from "@/components/visual/fact"
-import { StatusPill } from "@/components/visual/status-pill"
+import { SectionHeader } from "@/components/visual/section-header"
 import type { ModuleState } from "@/api/types"
 import { FIREWALL_MODULE, exposureQueryKey, type ExposureView } from "@/modules/firewall/types"
 import { moduleRegistry } from "@/modules/registry"
 import type { ContainerRef } from "@/modules/types"
+import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
+import { DockerChange } from "./docker-change"
 import { LogsPanel } from "./logs-panel"
-import { HostScope, scopeAllows } from "@/session/can"
+import { HostScope, scopeAllows, useCanOnHost } from "@/session/can"
 import { StatsPanel } from "./stats-panel"
-import { DOCKER_ACTION_VERSION, containerPill, type ContainerDetail, type ContainerHealth, type DockerPort } from "./types"
+import { DOCKER_ACTION_VERSION, containerPill, hasProcess, type ContainerDetail, type ContainerHealth, type DockerPort } from "./types"
 
 type RefPort = ContainerRef["ports"][number]
 
@@ -50,14 +55,6 @@ function containerRef(hostId: string, detail: ContainerDetail): ContainerRef {
   }
 }
 
-function BackLink() {
-  return (
-    <Link to="../.." relative="path" className="text-sm underline-offset-4 hover:underline">
-      Back to Docker
-    </Link>
-  )
-}
-
 function Definition({ rows }: { rows: [string, string | undefined][] }) {
   return (
     <div role="group" aria-label="Definition" className="flex flex-wrap gap-1">
@@ -86,6 +83,38 @@ function ListSection({ title, items, empty }: { title: string; items: string[]; 
     </section>
   )
 }
+
+// Environment is folded: most of its values are not shown, and it is long.
+function Environment({ env }: { env: ContainerDetail["env"] }) {
+  const [open, setOpen] = useState(false)
+  if (env.length === 0) return <ListSection title="Environment" items={[]} empty="No environment variables." />
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <h3>
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" className="-ms-2 font-medium">
+            <ChevronRight aria-hidden className={`transition-transform ${open ? "rotate-90" : ""}`} />
+            {env.length === 1 ? "1 environment variable" : `${env.length} environment variables`}
+          </Button>
+        </CollapsibleTrigger>
+      </h3>
+      <CollapsibleContent>
+        <ul aria-label="Environment" className="font-mono text-sm">
+          {env.map((v, i) => (
+            <li key={i} className="break-all">{`${v.name}=${v.value}`}</li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+const VERBS = {
+  Start: { icon: Play, action: "docker.container.start" },
+  Stop: { icon: Square, action: "docker.container.stop" },
+  Restart: { icon: RotateCw, action: "docker.container.restart" },
+} as const
+type Verb = keyof typeof VERBS
 
 // StaysDown is for a running container that Docker does not start again with
 // the machine. Darkpanel keeps the containers of its own modules running.
@@ -121,17 +150,17 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
         <section aria-label="Inspect" className="flex flex-col gap-4">
           <Definition
             rows={[
-              ["ID", detail.id],
               ["Image", detail.image],
               ["State", state],
               ["Restart policy", detail.restartPolicy],
               ["Compose project", detail.project],
               ["Compose service", detail.service],
               ["Owner", detail.owner],
+              ["ID", detail.id],
             ]}
           />
           <StaysDown detail={detail} />
-          <ListSection title="Environment" items={detail.env.map((v) => `${v.name}=${v.value}`)} empty="No environment variables." />
+          <Environment env={detail.env} />
           <ListSection
             title="Mounts"
             items={detail.mounts.map((m) => `${m.source} → ${m.destination}${m.rw ? "" : " (read-only)"}`)}
@@ -285,11 +314,16 @@ export function ContainerPage({ hostId }: { hostId: string }) {
   const modules = host?.modules ?? []
   const hostName = host?.name ?? "this host"
 
+  const [asked, setAsked] = useState<Verb | null>(null)
+  const operator = useCanOnHost("operate")
+  useFocusFallback(asked !== null)
+
+  const back = [{ label: "Docker", to: `/hosts/${encodeURIComponent(hostId)}/docker` }]
   if (container.isPending) return <Spinner aria-label="Loading the container" />
   if (container.isError) {
     return (
-      <div className="flex flex-col gap-4">
-        <BackLink />
+      <div className="flex flex-col gap-6">
+        <SectionHeader icon={Box} title="Container" breadcrumbs={back} />
         <Alert variant="destructive" role="alert">
           <AlertDescription>{errorMessage(container.error)}</AlertDescription>
         </Alert>
@@ -309,24 +343,41 @@ export function ContainerPage({ hostId }: { hostId: string }) {
   // Exposure says it of the firewall.
   const unavailable = offers.filter((o) => !o.state.available && o.entry.id !== FIREWALL_MODULE)
 
+  const verbs: Verb[] = hasProcess(detail) ? ["Restart", "Stop"] : ["Start"]
+
   return (
     <div className="flex flex-col gap-6">
-      <BackLink />
-      <div className="flex items-center gap-3">
-        <h2 className="text-xl font-semibold">{ref.name}</h2>
-        <StatusPill {...containerPill(detail.running ? "running" : detail.state, detail.health?.status)} />
-      </div>
+      <SectionHeader
+        icon={Box}
+        title={ref.name}
+        status={containerPill(detail.running ? "running" : detail.state, detail.health?.status)}
+        breadcrumbs={back}
+        actions={
+          // The module that a container belongs to is the only one that changes it.
+          operator && (detail.owner ?? "") === "" ? (
+            verbs.map((verb, i) => {
+              const { icon: Icon } = VERBS[verb]
+              return (
+                <Button key={verb} variant="outline" onClick={() => setAsked(verb)} {...(i === 0 && { [FALLBACK_FOCUS]: "" })}>
+                  <Icon aria-hidden />
+                  {verb}
+                </Button>
+              )
+            })
+          ) : undefined
+        }
+      />
       {detail.health?.status === "unhealthy" && <Unhealthy health={detail.health} />}
       {detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && (
         <Unpublished ports={detail.unpublishedPorts} attached={detail.networks.length > 0} />
       )}
-      <Inspect detail={detail} />
       <Card>
         <CardHeader>
           <CardTitle>Logs</CardTitle>
         </CardHeader>
         <CardContent>
-          <LogsPanel hostId={hostId} containerId={detail.id} />
+          {/* A container that starts again has new streams. */}
+          <LogsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} />
         </CardContent>
       </Card>
       <Card>
@@ -334,9 +385,10 @@ export function ContainerPage({ hostId }: { hostId: string }) {
           <CardTitle>Statistics</CardTitle>
         </CardHeader>
         <CardContent>
-          <StatsPanel hostId={hostId} containerId={detail.id} />
+          <StatsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} />
         </CardContent>
       </Card>
+      <Inspect detail={detail} />
       <Exposure hostId={hostId} hostName={hostName} containerRef={ref} modules={modules} modulesPending={hosts.isPending} modulesError={hosts.error} />
       {hosts.isError ? (
         <Card>
@@ -366,6 +418,9 @@ export function ContainerPage({ hostId }: { hostId: string }) {
             ))}
           </CardContent>
         </Card>
+      )}
+      {asked !== null && (
+        <DockerChange hostId={hostId} action={VERBS[asked].action} title={`${asked} ${ref.name}`} input={{ container: detail.id }} onClose={() => setAsked(null)} />
       )}
     </div>
   )

@@ -114,6 +114,8 @@ test("the page inspects the container named in the address and shows its definit
   expect(cpCalls(calls, CP_INSPECT)[0]?.body).toEqual({ input: { container: "web" } })
   const inspect = screen.getByRole("region", { name: "Inspect" })
   expect(within(inspect).getByText("nginx:1.27")).toBeTruthy()
+  expect(within(inspect).queryByText("API_KEY=[redacted]")).toBeNull()
+  await userEvent.setup().click(within(inspect).getByRole("button", { name: "1 environment variable" }))
   expect(within(inspect).getByText("API_KEY=[redacted]")).toBeTruthy()
   expect(within(inspect).getByText("/srv/web → /usr/share/nginx/html (read-only)")).toBeTruthy()
   expect(within(inspect).getByText("bridge 172.17.0.2")).toBeTruthy()
@@ -166,14 +168,14 @@ test("logs and statistics are given the host and the container's id, not the add
 
 test("the back link leads to the Docker page of the host", async () => {
   cpRender()
-  const link = await screen.findByRole("link", { name: "Back to Docker" })
+  const link = await screen.findByRole("link", { name: "Docker" })
   expect(link.getAttribute("href")).toBe("/hosts/h1/docker")
 })
 
 test("a container the daemon does not know is an error with the way back", async () => {
   cpRender({ detail: { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "no container named web", code: "not_found" } } })
   expect((await screen.findByRole("alert")).textContent).toBe("no container named web")
-  expect(screen.getByRole("link", { name: "Back to Docker" })).toBeTruthy()
+  expect(screen.getByRole("link", { name: "Docker" })).toBeTruthy()
 })
 
 test("the slot renders the actions of enabled modules only, each with a ContainerRef built from the container", async () => {
@@ -317,4 +319,19 @@ test("an unavailable module offers no action and says why once, with the host's 
   cpRender({ host })
   expect(await screen.findByText("ALPHA is unavailable on web-1: alpha is not installed.")).toBeTruthy()
   expect(screen.queryByLabelText("alpha container")).toBeNull()
+})
+
+test("the header has what the container's state and owner leave to do", async () => {
+  const buttons = () => ["Start", "Restart", "Stop"].filter((name) => screen.queryByRole("button", { name }) !== null)
+  cpRender()
+  await screen.findByRole("heading", { name: "web" })
+  expect(buttons()).toEqual(["Restart", "Stop"])
+  cleanup()
+  cpRender({ detail: { body: { output: cpDetail({ running: false, state: "exited" }) } } })
+  await screen.findByRole("heading", { name: "web" })
+  expect(buttons()).toEqual(["Start"])
+  cleanup()
+  cpRender({ detail: { body: { output: cpDetail({ owner: "npm" }) } } })
+  await screen.findByRole("heading", { name: "web" })
+  expect(buttons()).toEqual([])
 })

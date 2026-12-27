@@ -93,5 +93,5 @@ test("the loading state has no axe violations", async () => {
 test("Tab reaches the way back first and the module's action next, each by its name", async () => {
   cpRender()
   await screen.findByRole("button", { name: "Alpha action" })
-  expect(await tabSequence(userEvent.setup(), 2)).toEqual(["Back to Docker", "Alpha action"])
+  expect(await tabSequence(userEvent.setup(), 5)).toEqual(["Docker", "Restart", "Stop", "2 environment variables", "Alpha action"])
 })
