@@ -53,7 +53,7 @@ export function Tile({
         </h3>
         {status && <StatusPill status={status.status} label={status.label} live={status.live} />}
       </CardHeader>
-      <CardContent className="flex min-w-0 flex-col gap-3 p-4 pt-0">
+      <CardContent className="flex min-w-0 flex-col gap-3 p-4 pt-3">
         {children}
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </CardContent>
