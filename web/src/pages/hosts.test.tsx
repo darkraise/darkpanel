@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import type { Host } from "@/api/types"
@@ -21,7 +21,7 @@ const hosts: Host[] = [
   { id: "h2", name: "db-1", scope: "admin", isLocal: false, state: "enrolled", online: false, lastSeenAt: null, agentVersion: "1.0.0", protocolVersion: 1, os: "debian-12", arch: "amd64", supported: true, modules: [], ingestion: null },
 ]
 
-test("lists hosts with the local marker and module icons", async () => {
+test("lists hosts with the local marker", async () => {
   const calls = stubFetch({ [HOSTS]: { body: { output: { hosts } } } })
   renderWithProviders(<HostsPage />, TABLE)
   const link = await screen.findByRole("link", { name: "web-1" })
@@ -31,11 +31,6 @@ test("lists hosts with the local marker and module icons", async () => {
   const cells = within(row)
   expect(cells.getByText("This controller").textContent).toBe("This controller")
   expect(cells.getByText("Online").textContent).toBe("Online")
-  const modules = within(cells.getByRole("list", { name: "Modules" }))
-  modules.getByText("Host information")
-  expect(modules.getByText("Docker (unavailable): docker is not installed").closest("li")?.getAttribute("title")).toBe("Docker (unavailable): docker is not installed")
-  expect(modules.queryByText(/ufw/i)).toBeNull()
-
   const other = screen.getByRole("link", { name: "db-1" }).closest("tr")
   if (other === null) throw new Error("no row")
   expect(within(other).getByText("Offline").textContent).toBe("Offline")
@@ -103,7 +98,7 @@ test("UI-3: the table shows the platform, the enrollment state and memory as on 
   const old = await row("old-1")
   old.getByText("Revoked")
   old.getByText("Unsupported")
-  expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Host", "Status", "System", "Memory", "Modules"])
+  expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Host", "Status", "Attention", "System", "Memory"])
 })
 
 test("UX-9: a worst-case name is truncated in its cell with the full name in its title", async () => {
@@ -125,7 +120,7 @@ test("UX-12: the table scrolls inside its own container", async () => {
 const GiB = 2 ** 30
 const SUMMARY = (id: string) => `GET /api/v1/hosts/${id}/resources/hostinfo/summary`
 
-test("A11: a card per host with online state, memory and disk bars and module icons; the table toggle lives in the URL", async () => {
+test("A11: a card per host with online state, memory and disk bars; the table toggle lives in the URL", async () => {
   stubFetch({
     "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1", name: "web-1", modules: [{ id: "docker", version: 1, enabled: true, available: false, reason: null, checkedAt: null }] }), makeHost({ id: "h2", name: "db-1", online: false, lastSeenAt: "2026-11-19T10:00:00Z" })] } } },
     "GET /api/v1/hosts/h1/resources/hostinfo/summary": { body: { cpu: { model: "QEMU", logicalCount: 4 }, memory: { totalBytes: 8 * GiB, availableBytes: 2 * GiB }, rootFs: { totalBytes: 100 * GiB, availableBytes: 59 * GiB }, swap: { totalBytes: 0, freeBytes: 0 }, load: { one: 1.2, five: 1, fifteen: 0.8 }, uptimeSeconds: 90000, bootTime: "2026-11-18T11:00:00Z" } },
@@ -134,7 +129,6 @@ test("A11: a card per host with online state, memory and disk bars and module ic
   const card = within(await screen.findByRole("article", { name: "web-1" }))
   await card.findByRole("img", { name: /^Memory: 6 of 8/ })
   card.getByRole("img", { name: /^Disk: 41 of 100/ })
-  card.getByText("Docker (unavailable)")
   within(screen.getByRole("article", { name: "db-1" })).getByText(/Last seen/)
   await userEvent.click(screen.getByRole("radio", { name: "Table" }))
   expect(screen.getByTestId("location").textContent).toContain("view=table")
@@ -198,4 +192,78 @@ test("A51: 50 slow hosts render frames at once, keep 6 reads in flight, and time
   await vi.advanceTimersByTimeAsync(200)
   expect(screen.getAllByRole("img", { name: /Host information unavailable/ }).length).toBeGreaterThanOrEqual(6)
   vi.useRealTimers()
+})
+
+const module = (id: string) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null })
+const RULES = "POST /api/v1/actions/metrics.alert.list/v1/read"
+const MONITORS = "POST /api/v1/actions/monitors.alert.list/v1/read"
+const REPORTS = "POST /api/v1/actions/baseline.report.list/v1/read"
+const quiet = { [RULES]: { body: { output: { alerts: [] } } }, [MONITORS]: { body: { output: { alerts: [] } } }, [REPORTS]: { body: { output: { hosts: [] } } } }
+
+test("a card names what needs attention, the errors first, and leads to it", async () => {
+  const counts = { critical: 0, high: 3, medium: 4, low: 0, accepted: 0, unknown: 0, passed: 9, notApplicable: 0 }
+  const alert = { ruleId: "r1", ruleName: "Disk almost full", metric: "disk", severity: "critical", hostId: "h1", hostName: "web-1", subject: "/srv", since: "2026-11-11T08:00:00Z", value: 97 }
+  const down = { kind: "down", monitorId: "m1", title: "Shop is down", detail: "", severity: "critical", hostId: "", hostName: "", state: "firing", since: "2026-11-11T08:00:00Z", monitors: 1 }
+  const calls = stubFetch({
+    [HOSTS]: { body: { output: { hosts: [makeHost({ id: "h1", name: "web-1", modules: ["system", "docker", "backups", "jobs"].map(module) }), makeHost({ id: "h2", name: "web-2", modules: [] })] } } },
+    [RULES]: { body: { output: { alerts: [{ ...alert, state: "firing" }, { ...alert, ruleName: "Busy", state: "resolved" }] } } },
+    [MONITORS]: { body: { output: { alerts: [down] } } },
+    [REPORTS]: { body: { output: { hosts: [{ hostId: "h1", hostName: "web-1", state: "checked", counts }] } } },
+    "GET /api/v1/hosts/h1/resources/system/docker": { body: { running: true } },
+    "GET /api/v1/hosts/h1/resources/system/updates": { body: { upgradable: [{ name: "a", security: true }, { name: "b", security: false }] } },
+    "GET /api/v1/hosts/h1/resources/docker/containers": { body: { containers: [{ id: "c1", name: "shop", state: "running", health: "unhealthy" }, { id: "c2", name: "db", state: "running", health: "healthy" }] } },
+    "POST /api/v1/hosts/h1/actions/backups.plan.list/v1/read": { body: { output: { plans: [{ slug: "nightly", enabled: true, running: false, lastRunState: "failed" }, { slug: "off", enabled: false, running: false, lastRunState: "failed" }] } } },
+    "POST /api/v1/hosts/h1/actions/jobs.job.list/v1/read": { body: { output: { jobs: [{ slug: "a", enabled: true, running: false, lastResult: "exit-code" }, { slug: "b", enabled: true, running: false, lastResult: "timeout" }, { slug: "c", enabled: true, running: false, lastResult: "success" }] } } },
+  })
+  renderWithProviders(<HostsPage />)
+  const card = within(await screen.findByRole("article", { name: "web-1" }))
+  await waitFor(() =>
+    expect(within(card.getByRole("list", { name: "Needs attention" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Disk almost full on /srv", "/alerts"],
+      ["Backup nightly failed", "/hosts/h1/backups"],
+      ["2 jobs failed", "/hosts/h1/jobs"],
+      ["1 security update", "/hosts/h1/system/updates"],
+      ["3 high security findings", "/hosts/h1/baseline"],
+      ["shop is unhealthy", "/hosts/h1/docker/containers/c1"],
+    ]),
+  )
+  // What belongs to no host stands above the cards.
+  expect(screen.getByRole("link", { name: "Shop is down" }).getAttribute("href")).toBe("/monitors/m1")
+  await within(screen.getByRole("article", { name: "web-2" })).findByText("Nothing needs attention")
+  // Two hosts, and one answer each for what the controller knows of all.
+  expect(calls.filter((c) => /metrics\.alert|monitors\.alert|baseline/.test(c.path))).toHaveLength(3)
+})
+
+test("a host whose Docker is stopped is not asked for its containers, which would start it", async () => {
+  const calls = stubFetch({
+    ...quiet,
+    [HOSTS]: { body: { output: { hosts: [makeHost({ modules: ["system", "docker"].map(module) })] } } },
+    "GET /api/v1/hosts/h1/resources/system/docker": { body: { running: false } },
+    "GET /api/v1/hosts/h1/resources/system/updates": { body: { upgradable: [] } },
+  })
+  renderWithProviders(<HostsPage />)
+  await screen.findByText("Nothing needs attention")
+  expect(calls.some((c) => c.path.endsWith("/docker/containers"))).toBe(false)
+})
+
+test.each([
+  ["whose Docker does not say whether it runs", ["system", "docker"]],
+  ["without the module that would know", ["docker"]],
+])("a host %s is not asked for its containers either, and says so", async (_, modules) => {
+  const calls = stubFetch({
+    ...quiet,
+    [HOSTS]: { body: { output: { hosts: [makeHost({ modules: modules.map(module) })] } } },
+    "GET /api/v1/hosts/h1/resources/system/docker": { body: { state: "distro" } },
+    "GET /api/v1/hosts/h1/resources/system/updates": { body: { upgradable: [] } },
+  })
+  renderWithProviders(<HostsPage />)
+  await screen.findByText("Could not check: containers")
+  expect(calls.some((c) => c.path.endsWith("/docker/containers"))).toBe(false)
+})
+
+test("all is not called well while something could not be asked for", async () => {
+  stubFetch({ ...quiet, [HOSTS]: { body: { output: { hosts: [makeHost({ modules: [module("jobs")] })] } } } })
+  renderWithProviders(<HostsPage />)
+  await screen.findByText("Could not check: jobs")
+  expect(screen.queryByText("Nothing needs attention")).toBeNull()
 })

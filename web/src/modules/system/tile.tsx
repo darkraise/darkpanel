@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react"
+import { Link } from "react-router"
 import type { LucideIcon } from "lucide-react"
 import { RotateCcw } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -20,10 +21,11 @@ export function LastSeen({ host, testId }: { host: Host; testId?: string }) {
 }
 
 // Tile is one System overview tile: a region named by its title, a status
-// pill, a body and a row of actions. A greyed tile belongs to an offline host.
+// pill, a body and a row of actions. With to its title leads to the page that says more. A greyed tile belongs to an offline host.
 export function Tile({
   icon: Icon,
   title,
+  to,
   status,
   greyed,
   loading,
@@ -32,6 +34,7 @@ export function Tile({
 }: {
   icon?: LucideIcon
   title: string
+  to?: string
   status?: { status: Status; label: string; live?: boolean }
   greyed?: boolean
   loading?: boolean // a busy card, named as a region once its content is there
@@ -49,7 +52,13 @@ export function Tile({
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 p-4 pb-2">
         <h3 id={id} className="flex items-center gap-2 text-sm font-medium">
           {Icon && <Icon aria-hidden className="text-muted-foreground size-4" />}
-          {title}
+          {to === undefined ? (
+            title
+          ) : (
+            <Link to={to} className="rounded-sm py-0.5 underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {title}
+            </Link>
+          )}
         </h3>
         {status && <StatusPill status={status.status} label={status.label} live={status.live} />}
       </CardHeader>

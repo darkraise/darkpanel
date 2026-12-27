@@ -1,14 +1,15 @@
 import { useId, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Clock, Cpu, ShieldCheck, ShieldOff } from "lucide-react"
+import { Clock, Cpu, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import type { Host, UpdateStatus } from "@/api/types"
+import { Attention } from "@/components/visual/attention"
+import { Empty } from "@/components/visual/empty"
 import { amount } from "@/components/visual/figures"
 import { Gauge } from "@/components/visual/gauge"
 import { InfoTip } from "@/components/visual/info-tip"
@@ -16,8 +17,10 @@ import { StatTile } from "@/components/visual/stat-tile"
 import type { Status } from "@/components/visual/status"
 import { StatusDonut } from "@/components/visual/status-donut"
 import { StatusDot } from "@/components/visual/status-dot"
+import { hostPath } from "@/lib/alerts"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
+import { useNeeds } from "@/lib/needs"
 import { absence, tailscaleState } from "@/lib/not-installed"
 import { focusableScroller } from "@/lib/table"
 import { isOlder, useControllerVersion } from "@/lib/versions"
@@ -118,10 +121,10 @@ function FigureRow({ host }: { host: Host }) {
   const load = !host.online || s === undefined || (!whole && s.cpu.logicalCount <= 0) ? DASH : (whole ? s.load.one : s.load.one / s.cpu.logicalCount).toFixed(2)
   return (
     <div className={ROW}>
-      {gauge("Memory", ({ memory: m }) => <Gauge {...amount(m.totalBytes - m.availableBytes, m.totalBytes)} label="Memory" />)}
-      {gauge("Disk", ({ rootFs: d }) => <Gauge {...amount(d.totalBytes - d.availableBytes, d.totalBytes)} label="Disk" />)}
+      {gauge("Memory", ({ memory: m }) => <Gauge {...amount(m.totalBytes - m.availableBytes, m.totalBytes)} label="Memory" titled />)}
+      {gauge("Disk", ({ rootFs: d }) => <Gauge {...amount(d.totalBytes - d.availableBytes, d.totalBytes)} label="Disk" titled />)}
       {gauge("Swap", ({ swap: w }) =>
-        w.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge {...amount(w.totalBytes - w.freeBytes, w.totalBytes)} label="Swap" />,
+        w.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge {...amount(w.totalBytes - w.freeBytes, w.totalBytes)} label="Swap" titled />,
       )}
       <div className="flex flex-col gap-4">
         <StatTile icon={Cpu} figure={load} caption={whole ? "Load of the whole machine" : "Load per core"} />
@@ -147,6 +150,7 @@ function gate(host: Host, id: string): ModuleGate {
 function GatedTile({
   host,
   module,
+  page = module,
   title,
   absent,
   status,
@@ -156,6 +160,8 @@ function GatedTile({
 }: {
   host: Host
   module: string
+  // Where its title leads, below the host's address.
+  page?: string
   title: string
   absent?: ReactNode
   status?: { status: Status; label: string }
@@ -182,7 +188,7 @@ function GatedTile({
     pill = status
   }
   return (
-    <Tile title={title} status={pill} greyed={!host.online}>
+    <Tile title={title} to={g.kind === "on" || g.kind === "unavailable" ? `${hostPath(host.id)}/${page}` : undefined} status={pill} greyed={!host.online}>
       {body}
     </Tile>
   )
@@ -197,10 +203,12 @@ function UpdatesTile({ host }: { host: Host }) {
   const updates = useQuery({ queryKey: ["resource", host.id, "system.updates"], queryFn: () => readResource<Updates>(host.id, "system", "updates"), enabled })
   const reboot = useQuery({ queryKey: ["resource", host.id, "system.reboot"], queryFn: () => readResource<RebootState>(host.id, "system", "reboot"), enabled })
   const u = updates.data
+  const security = u?.upgradable.filter((p) => p.security).length ?? 0
   return (
     <GatedTile
       host={host}
       module="system"
+      page="system/updates"
       title="Updates"
       absent={
         <div className="flex flex-col items-start gap-1 text-sm">
@@ -208,7 +216,7 @@ function UpdatesTile({ host }: { host: Host }) {
           <span className="text-muted-foreground">This agent predates package management.</span>
         </div>
       }
-      status={reboot.data?.required ? { status: "warn", label: "Reboot needed" } : undefined}
+      status={reboot.data?.required ? { status: "warn", label: "Reboot needed" } : security > 0 ? { status: "warn", label: "Security updates" } : undefined}
       read={{ pending: updates.isPending, error: updates.error, known: u !== undefined }}
     >
       {u !== undefined && (
@@ -217,7 +225,7 @@ function UpdatesTile({ host }: { host: Host }) {
             <span className="font-mono text-2xl font-semibold tabular-nums">{u.upgradable.length}</span> <span className="text-muted-foreground text-sm">pending</span>
           </span>
           <span>
-            <span className="font-mono text-2xl font-semibold tabular-nums">{u.upgradable.filter((p) => p.security).length}</span>{" "}
+            <span className="font-mono text-2xl font-semibold tabular-nums">{security}</span>{" "}
             <span className="text-muted-foreground text-sm">security</span>
           </span>
         </div>
@@ -386,7 +394,7 @@ function UpdateHistory({ hostId }: { hostId: string }) {
       </Alert>
     )
   }
-  if (status.data.transactions.length === 0) return <EmptyState title="No updates yet" />
+  if (status.data.transactions.length === 0) return <Empty icon={RefreshCw} title="No updates yet" />
   return (
     <div className="@container">
       <div className="hidden overflow-x-auto @min-[40rem]:block">
@@ -443,6 +451,7 @@ export function HostOverview({ host }: { host: Host }) {
     <div className="flex flex-col gap-4">
       {/* The tiles are h3s under the page's h1; this keeps the levels from skipping one. */}
       <h2 className="sr-only">Overview</h2>
+      <Attention {...useNeeds(host)} reads={host.state === "enrolled" && host.online} />
       <FigureRow host={host} />
       <div className={ROW}>
         <UpdatesTile host={host} />

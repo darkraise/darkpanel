@@ -6,74 +6,25 @@ import { Button } from "darkraise-ui/components/button"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { errorMessage, readResource } from "@/api/client"
 import type { Host } from "@/api/types"
+import { Attention } from "@/components/visual/attention"
 import { InfoTip } from "@/components/visual/info-tip"
-import { ModuleIcon } from "@/components/visual/module-icon"
 import { ResourceCard } from "@/components/visual/resource-card"
 import { StatusDot } from "@/components/visual/status-dot"
 import { StatusPill } from "@/components/visual/status-pill"
 import { amount } from "@/components/visual/figures"
 import { UsageBar } from "@/components/visual/usage-bar"
 import { formatTime } from "@/lib/format"
+import { lane } from "@/lib/lane"
+import { useNeeds } from "@/lib/needs"
 import type { Summary } from "@/modules/hostinfo/summary-page"
-import { moduleFace } from "@/modules/registry"
 import { hostStatus } from "./host-status"
 
 type Usage = Pick<Summary, "memory" | "rootFs">
 
-const MAX_IN_FLIGHT = 6
-const READ_TIMEOUT_MS = 5000
-
-class SummaryTimeout extends Error {
-  constructor() {
-    super("The host information read timed out after 5 seconds.")
-  }
-}
-
-// A fleet of slow agents must not open one request per card at once: summary
-// reads share six slots across the page, and a slot is freed when its read
-// settles, times out or is cancelled.
-let active = 0
-const waiting: (() => void)[] = []
-
-function acquire(): Promise<void> {
-  if (active < MAX_IN_FLIGHT) {
-    active++
-    return Promise.resolve()
-  }
-  return new Promise((resolve) => waiting.push(resolve))
-}
-
-function release() {
-  const next = waiting.shift()
-  if (next === undefined) active--
-  else next()
-}
-
-function readUsage(hostId: string, outer: AbortSignal): Promise<Usage> {
-  return acquire().then(
-    () =>
-      new Promise<Usage>((resolve, reject) => {
-        const ctl = new AbortController()
-        let done = false
-        const settle = (finish: () => void) => {
-          if (done) return
-          done = true
-          clearTimeout(timer)
-          outer.removeEventListener("abort", onAbort)
-          release()
-          finish()
-        }
-        const onAbort = () => settle(() => (ctl.abort(), reject(outer.reason)))
-        const timer = setTimeout(() => settle(() => (ctl.abort(), reject(new SummaryTimeout()))), READ_TIMEOUT_MS)
-        if (outer.aborted) return onAbort()
-        outer.addEventListener("abort", onAbort)
-        readResource<Usage>(hostId, "hostinfo", "summary", ctl.signal).then(
-          (usage) => settle(() => resolve(usage)),
-          (err: unknown) => settle(() => reject(err)),
-        )
-      }),
-  )
-}
+// A fleet of slow agents must not open one request per card at once: summary reads share
+// six slots across the page. What a host has to work out waits in a lane of its own.
+const usageLane = lane(6, 5000, "The host information read timed out after 5 seconds.")
+const needsLane = lane(3, 20_000, "The read timed out after 20 seconds.")
 
 // BytesBar is a bar of bytes used of a total.
 function BytesBar({ used, total, label }: { used: number; total: number; label: string }) {
@@ -84,7 +35,7 @@ function BytesBar({ used, total, label }: { used: number; total: number; label: 
 function useUsage(hostId: string) {
   return useQuery({
     queryKey: ["resource", hostId, "hostinfo.summary"],
-    queryFn: ({ signal }) => readUsage(hostId, signal),
+    queryFn: ({ signal }) => usageLane((s) => readResource<Usage>(hostId, "hostinfo", "summary", s), signal),
     staleTime: 30_000,
     refetchInterval: 60_000,
     retry: false,
@@ -145,29 +96,8 @@ export function MemoryCell({ host }: { host: Host }) {
   return <LiveMemory hostId={host.id} />
 }
 
-export function ModuleIcons({ host }: { host: Host }) {
-  const enabled = host.modules.filter((m) => m.enabled)
-  if (enabled.length === 0) return null
-  return (
-    <ul aria-label="Modules" className="flex flex-wrap gap-2">
-      {enabled.map((m) => {
-        const { label } = moduleFace(m.id)
-        const name = m.available ? label : `${label} (unavailable)`
-        const full = m.available || m.reason === null ? name : `${name}: ${m.reason}`
-        return (
-          <li key={m.id} title={full}>
-            {/* The list item's text names the module, and the reason it is
-                unavailable, so the icon's own label stays out of the
-                accessibility tree and no reason is reachable only by hover. */}
-            <span aria-hidden>
-              <ModuleIcon module={m.id} dimmed={!m.available} />
-            </span>
-            <span className="sr-only">{full}</span>
-          </li>
-        )
-      })}
-    </ul>
-  )
+export function HostNeeds({ host }: { host: Host }) {
+  return <Attention {...useNeeds(host, needsLane)} reads={host.state === "enrolled" && host.online} />
 }
 
 export function HostCard({ host }: { host: Host }) {
@@ -198,6 +128,7 @@ export function HostCard({ host }: { host: Host }) {
               </span>
             )}
           </div>
+          <HostNeeds host={host} />
           {reads ? (
             <UsageFigures hostId={host.id} />
           ) : (
@@ -207,8 +138,6 @@ export function HostCard({ host }: { host: Host }) {
           )}
         </>
       }
-    >
-      <ModuleIcons host={host} />
-    </ResourceCard>
+    />
   )
 }

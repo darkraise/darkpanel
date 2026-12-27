@@ -789,6 +789,7 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
   "tuning.sysctl.get": () => m11.sysctlDefault,
   ...M12_READS,
   "monitors.monitor.list": (worstCase) => (worstCase ? monitors.lists.worst : monitors.lists.default),
+  "metrics.alert.list": () => ({ alerts: [] }),
   "monitors.alert.list": (worstCase) => (worstCase ? monitors.alerts.worst : monitors.alerts.none),
   "monitors.suggestion.list": (worstCase) => (worstCase ? monitors.suggestions.worst : monitors.suggestions.default),
   "baseline.report.get": (worstCase, applied) => ({ ...(worstCase ? baseline.reportWorst : applied.baseline === "admin" ? baseline.reportDefault : baseline.reportMember), hostId: HOST_ID }),

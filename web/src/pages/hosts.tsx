@@ -4,22 +4,24 @@ import { RotateCcw, Server } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { ToggleGroup, ToggleGroupItem } from "darkraise-ui/components/toggle-group"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts } from "@/api/client"
 import { NoHosts } from "@/components/no-hosts"
+import { NeedList } from "@/components/visual/attention"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
+import { useFleetNeeds } from "@/lib/needs"
 import { usePageTitle } from "@/lib/page-title"
 import { useSeenHosts } from "@/lib/seen-hosts"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { CreateHostDialog } from "./create-host-dialog"
-import { HostCard, MemoryCell, ModuleIcons } from "./host-card"
+import { HostCard, HostNeeds, MemoryCell } from "./host-card"
 import { hostStatus } from "./host-status"
 
 type View = "cards" | "table"
@@ -45,14 +47,7 @@ function HostsBody({ view }: { view: View }) {
     )
   }
   if (hosts.data.hosts.length === 0) {
-    // darkraise-ui's EmptyState title is an h3, so a hidden h2 keeps the
-    // heading levels under the page's h1 from skipping one.
-    return (
-      <>
-        <h2 className="sr-only">Host list</h2>
-        <EmptyState icon={<Server aria-hidden />} title="No hosts yet" description="Add host enrolls the first server." />
-      </>
-    )
+    return <Empty icon={Server} title="No hosts yet" description="Add host enrolls the first server." heading="Host list" />
   }
   if (view === "cards") {
     return (
@@ -72,9 +67,9 @@ function HostsBody({ view }: { view: View }) {
           <TableRow>
             <TableHead>Host</TableHead>
             <TableHead>Status</TableHead>
+            <TableHead>Attention</TableHead>
             <TableHead>System</TableHead>
             <TableHead>Memory</TableHead>
-            <TableHead>Modules</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -111,12 +106,12 @@ function HostsBody({ view }: { view: View }) {
                   )}
                 </div>
               </TableCell>
+              <TableCell className="min-w-56 whitespace-normal">
+                <HostNeeds host={h} />
+              </TableCell>
               <TableCell>{h.os === null || h.arch === null ? "—" : `${h.os} · ${h.arch}`}</TableCell>
               <TableCell className="min-w-40">
                 <MemoryCell host={h} />
-              </TableCell>
-              <TableCell>
-                <ModuleIcons host={h} />
               </TableCell>
             </TableRow>
           ))}
@@ -124,6 +119,13 @@ function HostsBody({ view }: { view: View }) {
       </Table>
     </div>
   )
+}
+
+// FleetNeeds is what fires for no host, and so stands on no card.
+function FleetNeeds() {
+  const { hosts } = useSeenHosts()
+  const needs = useFleetNeeds(hosts.some((h) => h.state === "enrolled"))
+  return needs.length === 0 ? null : <NeedList needs={needs} />
 }
 
 export function HostsPage() {
@@ -144,21 +146,23 @@ export function HostsPage() {
     )
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <SectionHeader
         level={1}
         icon={Server}
         title="Hosts"
         actions={
           <>
-            <ToggleGroup type="single" value={view} onValueChange={choose} aria-label="View">
-              <ToggleGroupItem value="cards">Cards</ToggleGroupItem>
-              <ToggleGroupItem value="table">Table</ToggleGroupItem>
-            </ToggleGroup>
+            <SegmentGroup value={view} onValueChange={choose} aria-label="View" variant="outline">
+              <SegmentGroupIndicator />
+              <SegmentGroupItem value="cards">Cards</SegmentGroupItem>
+              <SegmentGroupItem value="table">Table</SegmentGroupItem>
+            </SegmentGroup>
             {admin && <CreateHostDialog />}
           </>
         }
       />
+      <FleetNeeds />
       <HostsBody view={view} />
     </div>
   )

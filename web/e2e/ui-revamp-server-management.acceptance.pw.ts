@@ -176,14 +176,14 @@ test("A5: no page or console reports a CSP violation under the controller's poli
 // ---------------------------------------------------------------------------
 // UI-3, UI-4: hosts list and host overview
 
-test("A11: the hosts list shows a card per host with online state, memory and disk bars and module icons; the table toggle persists in the URL", async ({ page }) => {
+test("A11: the hosts list shows a card per host with online state, memory and disk bars and what needs attention; the table toggle persists in the URL", async ({ page }) => {
   await open(page, "/")
   const online = page.getByRole("article", { name: HOST })
   await expect(online).toBeVisible()
   await expect(online.getByText("Online")).toBeVisible()
   await expect(online.getByRole("img", { name: /^Memory:/ })).toBeVisible()
   await expect(online.getByRole("img", { name: /^Disk:/ })).toBeVisible()
-  await expect(online.getByRole("list", { name: "Modules" })).toContainText(/Host information[\s\S]*System[\s\S]*Firewall[\s\S]*Docker/)
+  await expect(online.getByRole("list", { name: "Needs attention" }).getByRole("link", { name: /security update/ })).toHaveAttribute("href", `/hosts/${HOST_ID}/system/updates`)
   const offline = page.getByRole("article", { name: "db-1" })
   await expect(offline).toBeVisible()
   await expect(offline.getByText("Offline")).toBeVisible()

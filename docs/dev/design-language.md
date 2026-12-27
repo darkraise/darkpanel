@@ -37,7 +37,7 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `StatusDot` | A state as an icon, named for screen readers | `status`, `label` |
 | `StatusPill` | A state as an icon and a visible label; `live` announces changes | `status`, `label`, `icon?`, `live?` |
 | `StatTile` | A summary figure with an icon and caption | `icon`, `figure`, `caption`, `children?` |
-| `Gauge` | A radial view of a value against its limit | `value`, `max`, `label`, `unit?` |
+| `Gauge` | A radial view of a value against its limit | `value`, `max`, `label`, `unit?`, `titled?` where the card around it has the name already |
 | `UsageBar` | A segmented bar showing used of total, with the figures | `used`, `total`, `label`, `unit?` |
 | `StatusDonut` | The share of each state, such as Docker containers or rollout outcomes | `segments: {status, label, value}[]`, `label` |
 | `DayStrip` | A bar for each day in UTC that tells days up, with downtime, not measured and paused apart by height and colour; its name counts them | `days: {day, up, down, unmeasured, paused}[]`, `label` |
@@ -48,6 +48,7 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `Empty` | The state without content: an icon, one line and one action; `heading` is a hidden `h2` for a page that has none | `icon`, `title`, `description?`, `action?`, `heading?` |
 | `NotInstalled` | `Empty` in place of the page of a program that the host lacks, such as "Tailscale is not installed" | `icon`, `name`, `description?`, `action?`, `heading?` |
 | `ModuleIcon` | The icon of a module or resource kind; `dimmed` marks an unavailable module | `module`, `dimmed?` |
+| `Attention` | What needs attention on a host, each a link to where it is dealt with, from `useNeeds` (`web/src/lib/needs.ts`); one calm line when nothing does | the answer of `useNeeds`, `reads` |
 | `Fact` | A labelled value as an outline badge; `secret` keeps the value out of `aria-label`, `to` makes it a link | `label`, `value`, `mono?`, `secret?`, `to?` |
 | `SkeletonTiles` | The loading state of a row of tiles | `count`, `label?` |
 
@@ -67,6 +68,10 @@ monospace face, so columns of numbers line up.
   status. A row of tiles summarises the page, and detail follows below.
 - Tiles flow on a 12-column grid: 4 per row at 1440 px, 2 at 768 px and 1 at
   375 px.
+- What needs attention comes before what is merely true: security updates, open
+  findings, failed backups and jobs, unhealthy containers and alerts stand above
+  the gauges, and nowhere is all called well while something could not be asked.
+- A tile that sums up a page leads to it by its title (`to`).
 - No page scrolls horizontally at 375 × 812.
 
 ## Navigation

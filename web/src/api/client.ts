@@ -235,8 +235,8 @@ function actionPath(name: string, version: number, op: "plan" | "apply" | "read"
   return hostId === undefined ? `/api/v1${tail}` : `/api/v1/hosts/${encodeURIComponent(hostId)}${tail}`
 }
 
-export async function readAction<O>(name: string, version: number, input: object = {}, hostId?: string): Promise<O> {
-  const res = await request<{ output: O }>("POST", actionPath(name, version, "read", hostId), { input })
+export async function readAction<O>(name: string, version: number, input: object = {}, hostId?: string, signal?: AbortSignal): Promise<O> {
+  const res = await request<{ output: O }>("POST", actionPath(name, version, "read", hostId), { input }, signal)
   return res.output
 }
 

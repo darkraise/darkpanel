@@ -109,7 +109,7 @@ test("UX-2: an offline host's history is not read", async () => {
   const calls = stubFetch({})
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", online: false })} />)
   screen.getByText("The update history is unavailable while the host is offline.")
-  expect(calls).toHaveLength(0)
+  expect(calls.filter((c) => c.path.includes("/hosts/h1/"))).toHaveLength(0)
 })
 
 test("UX-2: a failed history read shows its message in the card", async () => {
@@ -168,7 +168,7 @@ test("UX-9: offline, firewall and Tailscale values read earlier stay under Last 
   const tailscale = within(screen.getByRole("region", { name: "Tailscale" }))
   tailscale.getByText("Unknown")
   tailscale.getByText("100.64.0.2")
-  expect(calls).toHaveLength(0)
+  expect(calls.filter((c) => c.path.includes("/hosts/h1/"))).toHaveLength(0)
 })
 
 test("UX-9: a failed host information read puts the error icon and its reason in each figure tile", async () => {
@@ -255,6 +255,16 @@ test("UI-4: each service tile says when its module is off, unavailable or predat
   await userEvent.click(tailscale.getByRole("button", { name: "Why tailscale is unavailable" }))
   expect((await screen.findAllByText("tailscaled is not installed")).length).toBeGreaterThan(0)
   expect(calls.filter((c) => /\/(docker|firewall|tailscale|system)\//.test(c.path))).toHaveLength(0)
+})
+
+test("a tile leads to the page it sums up, and one of a module that is off leads nowhere", async () => {
+  stubFetch({ "GET /api/v1/hosts/h1/resources/system/updates": { body: { upgradable: [{ name: "a", security: true }, { name: "b", security: false }] } } })
+  renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("system"), on("docker"), on("firewall", { enabled: false })] })} />)
+  const updates = within(screen.getByRole("region", { name: "Updates" }))
+  expect(updates.getByRole("link", { name: "Updates" }).getAttribute("href")).toBe("/hosts/h1/system/updates")
+  await updates.findByText("Security updates")
+  expect(within(screen.getByRole("region", { name: "Docker" })).getByRole("link", { name: "Docker" }).getAttribute("href")).toBe("/hosts/h1/docker")
+  expect(within(screen.getByRole("region", { name: "Firewall" })).queryByRole("link")).toBeNull()
 })
 
 test("the Agent tile says when its agent is behind the controller", async () => {

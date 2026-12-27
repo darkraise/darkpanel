@@ -220,10 +220,14 @@ networks it leaves, and the devices that go with it because they have no other
 host.
 
 In the web, the Hosts page lists every host with its status, platform, memory
-and modules, and marks pending, revoked and unsupported hosts. A host's Overview
-tab shows the version of its agent and holds its removal actions: "New
-enrollment token" and "Delete host" on a pending or revoked host, and "Revoke
-host" on any host not yet revoked. The local host shows none of them.
+and what needs attention: security updates, critical and high findings of the
+security check, unhealthy containers, failed backups and jobs, and firing
+alerts. Each leads to the page that deals with it, and a host without any says
+"Nothing needs attention". It also marks pending, revoked and unsupported
+hosts. A host's Overview tab begins with the same list, shows the version of
+its agent and holds its removal actions: "New enrollment token" and "Delete
+host" on a pending or revoked host, and "Revoke host" on any host not yet
+revoked. The local host shows none of them.
 
 ## Modules on a host
 
