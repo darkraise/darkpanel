@@ -3,13 +3,15 @@ import { useQuery } from "@tanstack/react-query"
 import { Database, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ComposeIssueNote } from "@/components/compose-issue"
+import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, SectionTitle } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { takeChangeOutput } from "@/lib/change-output"
 import { formatAgo, formatBytes } from "@/lib/format"
@@ -17,7 +19,7 @@ import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/retu
 import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
-import { databasesKey, engineText, healthStatus, isUp, onHost, removeNeedsCompose, startNeedsCompose, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
+import { databasesKey, engineText, healthStatus, instancesStatus, isUp, onHost, removeNeedsCompose, startNeedsCompose, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
 import { AddDatabaseForm, AddUserForm, AutoUpdateForm, CreateForm, RemoveForm } from "./forms"
 import { InstanceSheet } from "./instance-sheet"
 import { PasswordDialog, SuperuserDialog, type NewPassword } from "./password-dialog"
@@ -51,11 +53,14 @@ function InstanceMenu({ instance, admin, noCompose, onPick }: { instance: Instan
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
-        {items.map(([label, item, needsCompose]) => (
-          <DropdownMenuItem key={label} disabled={noCompose && needsCompose === true} onSelect={() => pick(item)}>
-            {label}
-          </DropdownMenuItem>
-        ))}
+        {items.map(([label, item, needsCompose]) => {
+          const Item = item === "remove" ? DeleteItem : DropdownMenuItem
+          return (
+            <Item key={label} disabled={noCompose && needsCompose === true} onSelect={() => pick(item)}>
+              {label}
+            </Item>
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -238,12 +243,9 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
     body = (
       <>
         {instances.length === 0 ? (
-          <EmptyState icon={<Database aria-hidden />} title="No database instances yet" description="An instance is a PostgreSQL or MySQL container Darkpanel manages." action={admin ? add : undefined} />
+          <Empty icon={Database} title="No database instances yet" description="An instance is a PostgreSQL or MySQL container Darkpanel manages." action={admin ? add : undefined} />
         ) : (
-          <>
-            {admin && <div className="flex justify-end">{add}</div>}
-            <InstancesTable instances={instances} operator={operator} admin={admin} noCompose={composeIssue !== undefined} onOpen={setSheet} onPick={pick} />
-          </>
+          <InstancesTable instances={instances} operator={operator} admin={admin} noCompose={composeIssue !== undefined} onOpen={setSheet} onPick={pick} />
         )}
         {keptVolumes.length > 0 && <KeptVolumes volumes={keptVolumes} onDelete={admin ? (v) => setReview(deleteVolumeOf(v.name)) : undefined} />}
       </>
@@ -253,9 +255,14 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
   const frame = { hostId, hidden: review !== null, onCancel: () => setForm(null), onReview: setReview }
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="sr-only" tabIndex={-1} {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
-        Databases
-      </h2>
+      <div role="group" aria-label="Databases" tabIndex={-1} className="rounded-md outline-none" {...(opened === undefined && { [FALLBACK_FOCUS]: "" })}>
+        <SectionHeader
+          icon={Database}
+          title="Databases"
+          status={instancesStatus(list.data?.instances ?? [])}
+          actions={admin && (list.data?.instances.length ?? 0) > 0 ? add : undefined}
+        />
+      </div>
       <ReadState what="the database instances" read={list} />
       <ComposeIssueNote issue={composeIssue} />
       {body}

@@ -103,6 +103,15 @@ export function healthStatus(i: Instance): [Status, string] | null {
   return status === undefined ? null : [status, capital(i.health)]
 }
 
+// instancesStatus is how the instances of a host stand together.
+export function instancesStatus(instances: Instance[]): { status: Status; label: string } | undefined {
+  if (instances.length === 0) return undefined
+  const running = instances.filter((i) => i.state === "running").length
+  if (running < instances.length) return { status: "warn", label: `${running} of ${instances.length} running` }
+  const unhealthy = instances.filter((i) => i.health === "unhealthy").length
+  return unhealthy > 0 ? { status: "warn", label: `${unhealthy} unhealthy` } : { status: "ok", label: "Running" }
+}
+
 export function stateText(i: Instance): string {
   if (i.state === "missing") return "no container"
   if (!isUp(i)) return "stopped"

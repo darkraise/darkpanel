@@ -164,7 +164,7 @@ test("the focus stays in the sheet and on the page when what had it is gone", as
   await expect(page.getByRole("button", { name: "Actions for analytics", includeHidden: true })).toHaveCount(0)
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toHaveCount(0)
-  await expect(page.getByRole("heading", { name: "Databases", exact: true })).toBeFocused()
+  await expect(page.getByRole("group", { name: "Databases", exact: true })).toBeFocused()
 })
 
 for (const vp of VIEWPORTS) {
