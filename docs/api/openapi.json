@@ -17536,9 +17536,14 @@
           "hashChanged": {
             "type": "boolean"
           },
+          "lastChange": {
+            "description": "The id of the change that lastRun is about.",
+            "type": "string"
+          },
           "lastRun": {
             "oneOf": [
               {
+                "description": "When a Compose action of Darkpanel last changed the project, an update or an undo included.",
                 "format": "date-time",
                 "type": "string"
               },

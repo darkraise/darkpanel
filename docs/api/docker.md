@@ -923,6 +923,7 @@ Returned in the `output` field of the response.
 | `projects[].filesIssue` | string | no | Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database. |
 | `projects[].firstSeen` | string (date-time) | yes |  |
 | `projects[].hashChanged` | boolean | yes |  |
+| `projects[].lastChange` | string | no | The id of the change that lastRun is about. |
 | `projects[].lastRun` | string (date-time) or null | no |  |
 | `projects[].name` | string | yes |  |
 | `projects[].profiles` | array of string | yes |  |

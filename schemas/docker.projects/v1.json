@@ -57,12 +57,17 @@
             "oneOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "description": "When a Compose action of Darkpanel last changed the project, an update or an undo included."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "lastChange": {
+            "type": "string",
+            "description": "The id of the change that lastRun is about."
           },
           "filesIssue": {
             "type": "string",
