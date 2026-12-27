@@ -12,6 +12,7 @@ import { ComposeIssueNote } from "@/components/compose-issue"
 import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, Truncated } from "@/components/section"
+import { OpenButton } from "@/components/text-link"
 import { UpdatesWait } from "@/components/updates-wait"
 import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
@@ -98,9 +99,9 @@ function StacksTable({ stacks, operator, admin, noCompose, isDeploying, isChecki
             <TableRow key={s.name} className={STACKED_ROW}>
               <TableCell data-label="Name" className={STACKED_CELL}>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @max-3xl:justify-end">
-                  <Button variant="link" className="h-auto justify-start p-0 font-mono text-xs" onClick={() => onOpen(s.name)}>
+                  <OpenButton className="font-mono text-xs" onClick={() => onOpen(s.name)}>
                     <Truncated text={s.name} width="22ch" />
-                  </Button>
+                  </OpenButton>
                   {s.trusted && <StatusPill status="warn" label="Trusted with root" />}
                 </div>
               </TableCell>

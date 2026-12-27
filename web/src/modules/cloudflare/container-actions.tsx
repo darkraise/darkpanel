@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Spinner } from "darkraise-ui/components/spinner"
+import { TEXT_LINK } from "@/components/text-link"
 import { errorMessage, readAction, readResource } from "@/api/client"
 import { DOCKER_ACTION_VERSION, DOCKER_MODULE, dockerKey, type ContainerDetail, type DockerNetwork } from "@/modules/docker/types"
 import type { ContainerRef } from "@/modules/types"
@@ -43,7 +44,7 @@ export function ExposeAction({ container, onDone }: { container: ContainerRef; o
     return (
       <>
         <p>No Cloudflare tunnel exists yet. Create a tunnel first.</p>
-        <Link to="/cloudflare/tunnels">Open the tunnels page</Link>
+        <Link to="/cloudflare/tunnels" className={TEXT_LINK}>Open the tunnels page</Link>
       </>
     )
   }
@@ -54,7 +55,7 @@ export function ExposeAction({ container, onDone }: { container: ContainerRef; o
     return (
       <>
         <p>No Cloudflare connector runs on this host. Deploy one first.</p>
-        <Link to="/cloudflare/connectors">Open the connectors page</Link>
+        <Link to="/cloudflare/connectors" className={TEXT_LINK}>Open the connectors page</Link>
       </>
     )
   }

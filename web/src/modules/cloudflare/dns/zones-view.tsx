@@ -49,7 +49,7 @@ export function ZonesView({ zones }: { zones: Zone[] }) {
             {zones.map((zone) => (
               <TableRow key={zone.id} className={STACKED_ROW}>
                 <TableCell data-label="Domain" className={`font-medium whitespace-normal ${STACKED_CELL}`}>
-                  <Link to={`/cloudflare/dns/${encodeURIComponent(zone.id)}`} className="min-w-0 wrap-anywhere underline-offset-4 hover:underline">
+                  <Link to={`/cloudflare/dns/${encodeURIComponent(zone.id)}`} className="min-w-0 wrap-anywhere underline underline-offset-4">
                     {zone.name}
                   </Link>
                 </TableCell>

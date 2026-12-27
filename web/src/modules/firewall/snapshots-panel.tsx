@@ -170,7 +170,7 @@ export function SnapshotsPanel({ hostId }: { hostId: string }) {
                 {s.changeId === undefined || s.changeId === "" ? (
                   "—"
                 ) : (
-                  <Link to={`/changes/${encodeURIComponent(s.changeId)}`} title={s.changeId} className="font-mono underline-offset-4 hover:underline">
+                  <Link to={`/changes/${encodeURIComponent(s.changeId)}`} title={s.changeId} className="font-mono underline underline-offset-4">
                     {changes.data?.changes.find((c) => c.id === s.changeId)?.action ?? s.changeId}
                   </Link>
                 )}

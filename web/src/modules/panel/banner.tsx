@@ -26,7 +26,7 @@ export function PanelExposureBanner() {
       <AlertDescription>{`Panel exposed via ${exposure.via} at ${exposure.hostname}`}</AlertDescription>
       {exposure.state === "revoked" && <AlertDescription>The listener is revoked, but the removal has not finished.</AlertDescription>}
       {exposure.state === "needs_repair" && <AlertDescription>The exposure needs repair. Remove it again to finish.</AlertDescription>}
-      <Link to={`/hosts/${encodeURIComponent(exposure.hostId)}/panel`} className="text-sm underline-offset-4 hover:underline">
+      <Link to={`/hosts/${encodeURIComponent(exposure.hostId)}/panel`} className="text-sm underline underline-offset-4">
         Remove the panel exposure
       </Link>
     </Alert>

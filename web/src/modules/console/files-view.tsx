@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { errorMessage } from "@/api/client"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
 import { DeleteItem } from "@/components/delete-item"
+import { OpenButton } from "@/components/text-link"
 import { formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { FileEditor } from "./file-editor"
@@ -116,9 +117,9 @@ function EntryName({ entry, onOpen }: { entry: FileInfo; onOpen: () => void }) {
     <span className="flex items-start gap-1.5">
       <Icon aria-hidden="true" className="size-3.5 shrink-0 translate-y-0.5 text-muted-foreground" />
       {opens ? (
-        <Button variant="link" size="sm" className="h-auto whitespace-normal wrap-anywhere p-0 text-start font-mono text-xs" onClick={onOpen}>
+        <OpenButton className="whitespace-normal wrap-anywhere font-mono text-xs" onClick={onOpen}>
           {shownName(entry)}
-        </Button>
+        </OpenButton>
       ) : (
         shownName(entry)
       )}
@@ -503,7 +504,7 @@ export function FilesView({ hostId }: { hostId: string }) {
           <AlertDescription className="flex flex-col items-start gap-2">
             {errorMessage(list.error)}
             <Button size="sm" variant="outline" onClick={() => void list.refetch()}>
-              Try again
+              Retry
             </Button>
           </AlertDescription>
         </Alert>

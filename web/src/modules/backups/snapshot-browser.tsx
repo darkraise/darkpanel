@@ -173,7 +173,7 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
                 <TableRow key={e.name} className={STACKED_ROW}>
                   <TableCell data-label="Name" className={`max-w-[40ch] min-w-40 whitespace-normal wrap-anywhere ${STACKED_CELL}`}>
                     {e.type === "dir" ? (
-                      <Link to={{ search: search(childOf(path, e.name)) }} state={state} className="inline-flex items-start gap-1.5 font-mono text-xs underline-offset-4 hover:underline">
+                      <Link to={{ search: search(childOf(path, e.name)) }} state={state} className="inline-flex items-start gap-1.5 font-mono text-xs underline underline-offset-4">
                         <Folder aria-hidden className="size-3.5 shrink-0 translate-y-0.5 text-muted-foreground" />
                         {`${e.name}/`}
                       </Link>

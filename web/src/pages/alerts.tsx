@@ -14,6 +14,7 @@ import type { AlertList, AlertRule, AlertRuleList, AlertSeverity, ChannelList } 
 import { ChangeDialog } from "@/components/change-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
+import { TEXT_LINK } from "@/components/text-link"
 import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -65,7 +66,6 @@ function Loading({ label }: { label: string }) {
   )
 }
 
-const LINK = "underline-offset-4 hover:underline"
 
 function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[]; when: string }) {
   return (
@@ -91,7 +91,7 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[
                   {a.hostId === "" ? (
                     "—"
                   ) : (
-                    <Link to={hostPath(a.hostId)} className={LINK}>
+                    <Link to={hostPath(a.hostId)} className={TEXT_LINK}>
                       {a.hostName}
                     </Link>
                   )}
@@ -102,7 +102,7 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[
                   {a.to === undefined ? (
                     a.title
                   ) : (
-                    <Link to={a.to} className={LINK}>
+                    <Link to={a.to} className={TEXT_LINK}>
                       {a.title}
                     </Link>
                   )}

@@ -80,7 +80,7 @@ function ChangeProgress({ state, error }: Change) {
 
 function ChangeLink({ id }: { id: string }) {
   return (
-    <Link to={`/changes/${encodeURIComponent(id)}`} className="font-mono underline-offset-4 hover:underline">
+    <Link to={`/changes/${encodeURIComponent(id)}`} className="font-mono underline underline-offset-4">
       {id}
     </Link>
   )

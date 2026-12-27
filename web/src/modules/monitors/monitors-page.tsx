@@ -169,7 +169,7 @@ function Row({ monitor: m, admin, menu, busy, onCheck, onAsk }: RowProps) {
   return (
     <TableRow className={STACKED_ROW}>
       <TableCell className="@max-3xl:h-auto @max-3xl:p-0">
-        <Link to={encodeURIComponent(m.id)} className={`block font-medium underline-offset-4 hover:underline ${MONITOR}`}>
+        <Link to={encodeURIComponent(m.id)} className={`block font-medium underline underline-offset-4 ${MONITOR}`}>
           {m.name}
         </Link>
         <span className={SMALL}>

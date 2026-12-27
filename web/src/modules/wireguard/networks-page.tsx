@@ -37,7 +37,7 @@ function NetworksTable({ networks }: { networks: Network[] }) {
           {networks.map((n) => (
             <TableRow key={n.name} className={STACKED_ROW}>
               <TableCell data-label="Network" className={`font-medium ${STACKED_CELL}`}>
-                <Link to={networkPath(n.name)} className="underline-offset-4 hover:underline">
+                <Link to={networkPath(n.name)} className="underline underline-offset-4">
                   {n.name}
                 </Link>
               </TableCell>

@@ -3,6 +3,7 @@ import { CircleCheck, CircleHelp, Clock } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
+import { OpenButton } from "@/components/text-link"
 import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatDay } from "@/lib/format"
@@ -49,9 +50,9 @@ function Lines({ label, columns, lines, onOpen }: LinesProps) {
                 </TableCell>
               ) : (
                 <TableCell className={TITLE_CELL}>
-                  <Button variant="link" className="h-auto justify-start p-0 text-start whitespace-normal wrap-anywhere" onClick={() => onOpen(item)}>
+                  <OpenButton className="whitespace-normal wrap-anywhere" onClick={() => onOpen(item)}>
                     {title}
-                  </Button>
+                  </OpenButton>
                 </TableCell>
               )}
               {cells.map((cell, i) => (

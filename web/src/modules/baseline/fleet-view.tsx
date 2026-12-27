@@ -145,7 +145,7 @@ function Hosts({ rows, offline, now }: { rows: Row[]; offline: string[]; now?: n
                 <TableCell className="font-medium whitespace-normal @max-3xl:col-span-4 @max-3xl:h-auto @max-3xl:p-0">
                   <div className={NAME}>
                     {/* These have no tab. */}
-                    <Link to={state === "old_agent" || state === "pending" ? page : `${page}/baseline`} className="underline-offset-4 hover:underline">
+                    <Link to={state === "old_agent" || state === "pending" ? page : `${page}/baseline`} className="underline underline-offset-4">
                       {hostName}
                     </Link>
                   </div>

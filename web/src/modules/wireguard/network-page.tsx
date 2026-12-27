@@ -9,6 +9,7 @@ import { ApiError } from "@/api/client"
 import { PageNotFound } from "@/components/page-not-found"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, ShowMore, Truncated } from "@/components/section"
+import { OpenButton } from "@/components/text-link"
 import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
 import { InfoTip } from "@/components/visual/info-tip"
@@ -95,9 +96,9 @@ function HostsTable({ network, members, onOpen, onReview }: { network: Network; 
           {members.map((m) => (
             <TableRow key={m.hostId} className={STACKED_ROW}>
               <TableCell data-label="Host" className={`font-medium ${STACKED_CELL}`}>
-                <Button variant="link" className="h-auto justify-start p-0" onClick={() => onOpen({ kind: "sheet", hostId: m.hostId })}>
+                <OpenButton onClick={() => onOpen({ kind: "sheet", hostId: m.hostId })}>
                   <Truncated text={m.host} width="24ch" />
-                </Button>
+                </OpenButton>
               </TableCell>
               <TableCell data-label="Tunnel address" className={STACKED_CELL}>
                 <span className="font-mono text-xs">{m.address}</span>
