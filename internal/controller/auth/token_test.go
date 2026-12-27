@@ -68,6 +68,9 @@ func TestCreateTokenRefusals(t *testing.T) {
 		{"ci", core.ScopeRead, -1, "/expiresInDays"},
 		{"ci", "root", 1, "/scope"},
 		{"", core.ScopeRead, 1, "/name"},
+		{"  ", core.ScopeRead, 1, "/name"},
+		{"ci\x1b[31m", core.ScopeRead, 1, "/name"},
+		{"ci\n", core.ScopeRead, 1, "/name"},
 		{strings.Repeat("n", 65), core.ScopeRead, 1, "/name"},
 	} {
 		_, _, err := s.CreateToken(ctx, u.ID, tt.name, tt.scope, tt.days)

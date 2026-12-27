@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/oklog/ulid/v2"
@@ -106,6 +107,9 @@ func parseNullTime(s sql.NullString) (*time.Time, error) {
 func (s *Service) CreateToken(ctx context.Context, userID, name string, scope core.Scope, days int) (TokenInfo, string, error) {
 	if n := utf8.RuneCountInString(name); n < 1 || n > MaxTokenName {
 		return TokenInfo{}, "", invalidField("/name", fmt.Sprintf("must be 1 to %d characters", MaxTokenName))
+	}
+	if strings.TrimSpace(name) == "" || strings.ContainsFunc(name, unicode.IsControl) {
+		return TokenInfo{}, "", invalidField("/name", "must hold more than blanks, and no control characters")
 	}
 	if scope != core.ScopeRead && scope != core.ScopeOperate && scope != core.ScopeAdmin {
 		return TokenInfo{}, "", invalidField("/scope", "must be read, operate or admin")
