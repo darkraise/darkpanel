@@ -54,7 +54,7 @@ test("lists tokens with their state and the create button", async () => {
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("API tokens")
 })
 
-test("revoking needs the typed confirmation phrase", async () => {
+test("revoking needs the typed name, and sends the plan's phrase", async () => {
   let listCalls = 0
   const calls = stubFetch({
     [LIST]: () => {
@@ -70,14 +70,14 @@ test("revoking needs the typed confirmation phrase", async () => {
   await user.click(within(rowOf("ci")).getByRole("button", { name: "Revoke token ci" }))
 
   const dialog = screen.getByRole("dialog")
-  const phrase = await within(dialog).findByLabelText("Type tok1 to confirm")
+  const phrase = await within(dialog).findByLabelText("Type ci to confirm")
   const confirm = within(dialog).getByRole("button", { name: "Revoke" })
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { id: "tok1" } })
   expect(confirm.hasAttribute("disabled")).toBe(true)
 
-  await user.type(phrase, "tok")
+  await user.type(phrase, "c")
   expect(confirm.hasAttribute("disabled")).toBe(true)
-  await user.type(phrase, "1")
+  await user.type(phrase, "i")
   expect(confirm.hasAttribute("disabled")).toBe(false)
   await user.click(confirm)
 
@@ -97,7 +97,7 @@ test("a failed revocation keeps the dialog open with the error", async () => {
   await screen.findByText("ci")
   await user.click(within(rowOf("ci")).getByRole("button", { name: "Revoke token ci" }))
   const dialog = screen.getByRole("dialog")
-  await user.type(await within(dialog).findByLabelText("Type tok1 to confirm"), "tok1")
+  await user.type(await within(dialog).findByLabelText("Type ci to confirm"), "ci")
   await user.click(within(dialog).getByRole("button", { name: "Revoke" }))
   expect((await within(dialog).findByText("the plan expired; plan again")).textContent).toBe("the plan expired; plan again")
 })
@@ -120,16 +120,16 @@ test("an expired plan is replaced by a fresh one and the typed phrase is cleared
   await screen.findByText("ci")
   await user.click(within(rowOf("ci")).getByRole("button", { name: "Revoke token ci" }))
   const dialog = screen.getByRole("dialog")
-  const phrase = await within(dialog).findByLabelText("Type tok1 to confirm")
-  await user.type(phrase, "tok1")
+  const phrase = await within(dialog).findByLabelText("Type ci to confirm")
+  await user.type(phrase, "ci")
   await user.click(within(dialog).getByRole("button", { name: "Revoke" }))
 
   await within(dialog).findByText("the plan expired; plan again")
   await waitFor(() => expect(plans).toBe(2))
-  await waitFor(() => expect((within(dialog).getByLabelText("Type tok1 to confirm") as HTMLInputElement).value).toBe(""))
-  expect(document.activeElement, "Revoke waits for the phrase again").toBe(within(dialog).getByLabelText("Type tok1 to confirm"))
+  await waitFor(() => expect((within(dialog).getByLabelText("Type ci to confirm") as HTMLInputElement).value).toBe(""))
+  expect(document.activeElement, "Revoke waits for the phrase again").toBe(within(dialog).getByLabelText("Type ci to confirm"))
 
-  await user.type(within(dialog).getByLabelText("Type tok1 to confirm"), "tok1")
+  await user.type(within(dialog).getByLabelText("Type ci to confirm"), "ci")
   await user.click(within(dialog).getByRole("button", { name: "Revoke" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(calls.filter((c) => c.path.endsWith("/apply")).map((c) => (c.body as { planId: string }).planId)).toEqual(["p1", "p2"])
@@ -153,7 +153,7 @@ test("Escape does not close the dialog while a revocation is in flight", async (
   await screen.findByText("ci")
   await user.click(within(rowOf("ci")).getByRole("button", { name: "Revoke token ci" }))
   const dialog = screen.getByRole("dialog")
-  await user.type(await within(dialog).findByLabelText("Type tok1 to confirm"), "tok1")
+  await user.type(await within(dialog).findByLabelText("Type ci to confirm"), "ci")
   await user.click(within(dialog).getByRole("button", { name: "Revoke" }))
 
   await user.keyboard("{Escape}")

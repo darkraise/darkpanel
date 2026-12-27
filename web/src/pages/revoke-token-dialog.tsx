@@ -25,6 +25,8 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
     staleTime: Infinity,
     gcTime: 0,
   })
+  // The plan asks for the token's id, which no page shows. Its name says to the person
+  // which one it is, and the dialog is that of one token.
   const [typed, setTyped] = useState("")
   const phrase = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
@@ -44,7 +46,7 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
     setBusy(true)
     setError(null)
     try {
-      const change = await applyPlan(plan.data, plan.data.confirmation === null ? undefined : typed)
+      const change = await applyPlan(plan.data, plan.data.confirmation ?? undefined)
       const failure = changeError(change)
       if (failure !== null) {
         setError(failure)
@@ -78,7 +80,7 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
           {plan.data.confirmation !== null && (
             <div className="flex flex-col gap-2">
               <Label htmlFor="revoke-confirmation">
-                Type <code className="font-mono">{plan.data.confirmation}</code> to confirm
+                Type <code className="font-mono">{token.name}</code> to confirm
               </Label>
               <Input
                 ref={phrase}
@@ -100,7 +102,7 @@ function RevokeForm({ token, busy, setBusy, onDone }: RevokeFormProps) {
               type="submit"
               variant="destructive"
               busy={busy || plan.isFetching}
-              disabled={plan.data.confirmation !== null && typed !== plan.data.confirmation}
+              disabled={plan.data.confirmation !== null && typed !== token.name}
             >
               Revoke
             </BusyButton>

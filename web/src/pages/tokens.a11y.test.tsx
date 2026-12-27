@@ -62,7 +62,7 @@ test("the revoke dialog passes axe and gives the focus back to its button", asyn
   await screen.findByText("ci")
   await user.click(screen.getByRole("button", { name: "Revoke token ci" }))
   const dialog = await screen.findByRole("dialog")
-  await within(dialog).findByLabelText("Type tok1 to confirm")
+  await within(dialog).findByLabelText("Type ci to confirm")
   await expectNoAxeViolations(dialog)
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
