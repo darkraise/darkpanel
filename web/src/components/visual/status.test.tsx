@@ -1,11 +1,13 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
 import { expect, test } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { StatusDot } from "./status-dot"
 import { StatusPill } from "./status-pill"
 import { StatTile } from "./stat-tile"
 import { Fact } from "./fact"
+import { NotInstalled } from "./empty"
 import { InfoTip } from "./info-tip"
 import { SectionHeader } from "./section-header"
 import { ModuleIcon } from "./module-icon"
@@ -59,4 +61,23 @@ test("X3: a secret fact keeps its value out of every attribute", () => {
   const { container } = render(<Fact label="Password" value="s3cret-value" mono secret />)
   expect(container.textContent).toContain("s3cret-value")
   for (const el of container.querySelectorAll("*")) for (const a of el.attributes) expect(a.value).not.toContain("s3cret-value")
+})
+
+test("a page's header holds the way back, its title, status, line and actions", async () => {
+  const { container } = render(
+    <MemoryRouter>
+      <SectionHeader level={1} icon={Server} title="Jobs" status={{ status: "ok", label: "3 on" }} description="Commands that run on a schedule." breadcrumbs={[{ label: "Hosts", to: "/" }, { label: "web-1", to: "/hosts/h1" }]} actions={<button type="button">Add job</button>} />
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole("heading", { level: 1, name: "Jobs" })).toBeTruthy()
+  expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Hosts", "/"], ["web-1", "/hosts/h1"]])
+  for (const text of ["3 on", "Commands that run on a schedule.", "Add job"]) expect(screen.getByText(text)).toBeTruthy()
+  await expectNoAxeViolations(container)
+})
+
+test("a missing program is told in one way, below a heading that keeps the order", async () => {
+  const { container } = render(<><h1>web-1</h1><NotInstalled icon={Server} name="Tailscale" heading="Tailscale" description="It joins this host to a tailnet." action={<button type="button">Install Tailscale</button>} /></>)
+  expect(screen.getByRole("heading", { level: 3, name: "Tailscale is not installed" })).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Install Tailscale" })).toBeTruthy()
+  await expectNoAxeViolations(container)
 })
