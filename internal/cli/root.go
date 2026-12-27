@@ -134,6 +134,12 @@ func NewRoot(opts Options) (*cobra.Command, error) {
 		return nil, fmt.Errorf("cli: %w", err)
 	}
 	a.wrapEnrollment(root)
+	root.InitDefaultCompletionCmd()
+	for _, c := range root.Commands() {
+		if c.Name() == "completion" {
+			c.Args, c.RunE = nil, runGroup
+		}
+	}
 	describeGroups(root)
 	nameUnknownCommands(root)
 	markRuns(root)

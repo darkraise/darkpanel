@@ -553,3 +553,12 @@ func TestEmptyHostAndChangeIDAreRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletionOfAnUnknownShell(t *testing.T) {
+	if out, errOut, code := (cliEnv{}).run(t, "completion", "powershel"); code != ExitUsage || out != "" || !strings.Contains(errOut, `unknown command "powershel" for "darkpanel completion"`) {
+		t.Errorf("exit %d, out %q, err %q", code, out, errOut)
+	}
+	if out, errOut, code := (cliEnv{}).run(t, "completion", "bash"); code != ExitOK || !strings.Contains(out, "darkpanel") {
+		t.Errorf("bash: exit %d, err %q", code, errOut)
+	}
+}

@@ -30,7 +30,7 @@ func TestServiceTree(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", line, err)
 		}
-		if n := countCommands(root); n > 40 {
+		if n := countCommands(root); n > 50 {
 			t.Errorf("%s: a tree of %d commands, want the hand-written ones alone", line, n)
 		}
 		got, _, err := root.Find(args)
