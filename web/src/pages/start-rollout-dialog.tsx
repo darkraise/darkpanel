@@ -89,7 +89,7 @@ export function StartRolloutFlow({ onClose }: { onClose: () => void }) {
     <>
       <FormDialog
         title="Start a rollout"
-        description="Hosts update one at a time."
+        description="It updates Darkpanel on the hosts you choose, one at a time."
         hidden={phase !== "form"}
         onCancel={onClose}
         onSubmit={submit}

@@ -59,11 +59,11 @@ test("UX-9, UX-11: no host chosen is refused and focus moves to the first host",
   expect(calls.filter((c) => c.path.endsWith("/plan"))).toHaveLength(0)
 })
 
-test("UX-8, UX-9: the Rollouts page offers Start rollout in its header and its empty state", async () => {
+test("UX-8, UX-9: the Rollouts page offers Start rollout once, in its empty state", async () => {
   stubFetch({ [ROLLOUTS]: { body: { output: { rollouts: [] } } }, [HOSTS]: { body: { output: { hosts: fleet } } } })
   renderWithProviders(<RolloutsPage />)
   await screen.findByText("No rollouts yet")
-  expect(screen.getAllByRole("button", { name: "Start rollout" })).toHaveLength(2)
+  expect(screen.getAllByRole("button", { name: "Start rollout" })).toHaveLength(1)
 })
 
 test("UX-11: Escape closes the form and returns focus to Start rollout", async () => {
@@ -151,8 +151,7 @@ test("UX-9, UX-11: a rollout started from the empty state keeps its result and r
   renderWithProviders(<RolloutsPage />)
   const user = userEvent.setup()
   await screen.findByText("No rollouts yet")
-  const [header, empty] = screen.getAllByRole("button", { name: "Start rollout" })
-  if (header === undefined || empty === undefined) throw new Error("two Start rollout buttons expected")
+  const empty = screen.getByRole("button", { name: "Start rollout" })
   await waitFor(() => expect(empty.hasAttribute("disabled")).toBe(false))
   await user.click(empty)
   await user.click(await screen.findByRole("checkbox", { name: "web-1" }))
@@ -165,5 +164,5 @@ test("UX-9, UX-11: a rollout started from the empty state keeps its result and r
   within(screen.getByRole("dialog")).getByText("Completed")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  await waitFor(() => expect(document.activeElement).toBe(header))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Start rollout" })))
 })

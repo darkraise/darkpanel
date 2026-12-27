@@ -1,11 +1,10 @@
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { PageHeader } from "darkraise-ui/layout"
+import { RefreshCw } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Progress } from "darkraise-ui/components/progress"
 import { Spinner } from "darkraise-ui/components/spinner"
@@ -16,7 +15,9 @@ import type { Rollout } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusDonut } from "@/components/visual/status-donut"
 import { StatusDot } from "@/components/visual/status-dot"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -202,26 +203,27 @@ function RolloutCard({ rollout, names }: { rollout: Rollout; names: Map<string, 
   )
 }
 
-function RolloutsBody({ startAction }: { startAction: ReactNode }) {
-  const { none, ready } = useSeenHosts()
-  const rollouts = useQuery({
+function useRollouts(enabled: boolean) {
+  return useQuery({
     queryKey: ROLLOUTS_QUERY_KEY,
     queryFn: listRollouts,
-    enabled: ready,
+    enabled,
     refetchInterval: (query) => (query.state.data?.rollouts.some((r) => ACTIVE.has(r.state)) ? 5000 : false),
   })
+}
+
+function RolloutsBody({ startAction }: { startAction: ReactNode }) {
+  const { none, ready } = useSeenHosts()
+  const rollouts = useRollouts(ready)
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   if (none) return <NoHosts />
   const state = <ReadState what="the rollouts" read={rollouts} loading={<Spinner aria-label="Loading the rollouts" />} />
   if (rollouts.data === undefined) return state
   if (rollouts.data.rollouts.length === 0) {
-    // darkraise-ui's EmptyState title is an h3, so a hidden h2 keeps the
-    // heading levels under the page's h1 from skipping one.
     return (
       <>
         {state}
-        <h2 className="sr-only">Rollout list</h2>
-        <EmptyState title="No rollouts yet" action={startAction} />
+        <Empty icon={RefreshCw} heading="Rollout list" title="No rollouts yet" description="A rollout brings a new version of Darkpanel to the hosts you choose." action={startAction} />
       </>
     )
   }
@@ -241,12 +243,13 @@ function RolloutsBody({ startAction }: { startAction: ReactNode }) {
   )
 }
 
-// The page owns the one start flow both buttons open, above the switch from
-// the empty state to the list, so the refresh after the first rollout starts
-// cannot unmount it; focus falls back to the header's button.
+// The page owns the start flow, above the switch from the empty state to the
+// list, so the refresh after the first rollout starts cannot unmount it. That
+// moves the one button to the header, which then takes the focus.
 export function RolloutsPage() {
   usePageTitle("Rollouts")
   const admin = isAdmin(useSession().session)
+  const empty = useRollouts(false).data?.rollouts.length === 0
   const [starting, setStarting] = useState(false)
   const header = useRef<HTMLButtonElement>(null)
   const openerRef = useReturnFocus(starting, header)
@@ -255,19 +258,16 @@ export function RolloutsPage() {
     setStarting(true)
   }
   return (
-    <>
-      <PageHeader
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        level={1}
+        icon={RefreshCw}
         title="Rollouts"
-        actions={
-          admin && (
-            <div className="flex flex-wrap gap-2">
-              <StartRolloutTrigger ref={header} onOpen={start} />
-            </div>
-          )
-        }
+        description="Update Darkpanel on your hosts, one at a time."
+        actions={admin && !empty && <StartRolloutTrigger ref={header} onOpen={start} />}
       />
       <RolloutsBody startAction={admin ? <StartRolloutTrigger onOpen={start} /> : undefined} />
       {starting && <StartRolloutFlow onClose={() => setStarting(false)} />}
-    </>
+    </div>
   )
 }
