@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { onlineManager } from "@tanstack/react-query"
 import { Route, Routes } from "react-router"
@@ -67,7 +67,7 @@ async function openUserMenu(user: ReturnType<typeof userEvent.setup>) {
 
 async function logOut(user: ReturnType<typeof userEvent.setup>) {
   await openUserMenu(user)
-  await user.click(await screen.findByRole("menuitem", { name: "Log out" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Sign out" }))
 }
 
 test("the sidebar brand reads Darkpanel", async () => {
@@ -185,6 +185,60 @@ test("the user menu names the user and their role", async () => {
   expect((await screen.findByText("Role: admin")).textContent).toBe("Role: admin")
 })
 
+test("the drawer closes over the page chosen in it, also over the one that is open", async () => {
+  const user = userEvent.setup()
+  renderShell({ body: bound })
+  await screen.findByText("Hosts content")
+  for (const [name, shows] of [["Audit log", "Audit content"], ["Audit log", "Audit content"]] as const) {
+    await user.click(screen.getByRole("button", { name: "Open menu" }))
+    await user.click(within(await screen.findByRole("dialog", { name: "Navigation" })).getByRole("link", { name }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByText(shows)).toBeTruthy()
+  }
+})
+
+test("a page chosen in the drawer takes the focus", async () => {
+  const user = userEvent.setup()
+  renderShell({ body: bound })
+  await screen.findByText("Hosts content")
+  await user.click(screen.getByRole("button", { name: "Open menu" }))
+  await user.click(within(await screen.findByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit log" }))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")))
+})
+
+test("the search tells equal entries apart and finds a page by what is on it", async () => {
+  const user = userEvent.setup()
+  const modules = ["system", "wireguard", "jobs"].map((id) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null }))
+  renderShell({ body: bound }, "/", { status: 204 }, [{ ...webHost, modules }])
+  await screen.findAllByRole("link", { name: "web-1" })
+  await user.keyboard("{Control>}k{/Control}")
+  const field = await screen.findByRole("combobox", { name: "Go to a page" })
+  const found = () => screen.queryAllByRole("option").map((o) => [...o.querySelectorAll("span")].map((s) => s.textContent))
+  for (const [text, places] of [
+    ["wireguard", [["WireGuard", "web-1"], ["WireGuard", "Network"]]],
+    ["web-1 wire", [["WireGuard", "web-1"]]],
+    ["cron", [["Jobs", "web-1"]]],
+    ["oidc", [["Sign-in", "Settings"]]],
+    ["nothing like it", []],
+    ["updates", [["System", "web-1"]]],
+  ] as const) {
+    await user.clear(field)
+    await user.type(field, text)
+    expect(found()).toEqual(places)
+  }
+  await user.keyboard("{Enter}")
+  await screen.findByText("Host content")
+  expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/system")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+})
+
+test("the search opens from the top bar, which a phone has in place of the sidebar", async () => {
+  renderShell({ body: bound })
+  await screen.findByText("Hosts content")
+  await userEvent.setup().click(within(screen.getByRole("banner")).getByRole("button", { name: "Search" }))
+  expect(await screen.findByRole("dialog", { name: "Search" })).toBeTruthy()
+})
+
 test("logging out ends the session and returns to the login page", async () => {
   const calls = renderShell({ body: bound })
   await screen.findByText("Hosts content")
@@ -210,7 +264,7 @@ test("a failed logout keeps the session and says why", async () => {
   renderShell({ body: bound }, "/", problem(500, "internal", "Internal error"))
   await screen.findByText("Hosts content")
   await logOut(userEvent.setup())
-  expect((await screen.findByText("Logout failed: Internal error")).textContent).toBe("Logout failed: Internal error")
+  expect((await screen.findByText("Signing out failed: Internal error")).textContent).toBe("Signing out failed: Internal error")
   expect(screen.getByText("Hosts content").textContent).toBe("Hosts content")
   expect(screen.getByTestId("location").textContent).toBe("/")
 })

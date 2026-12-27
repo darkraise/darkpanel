@@ -69,6 +69,15 @@ monospace face, so columns of numbers line up.
   375 px.
 - No page scrolls horizontally at 375 × 812.
 
+## Navigation
+
+- `Frame` (`web/src/components/frame.tsx`) is the sidebar, the top bar and, on a
+  phone, the drawer. The drawer closes when a page is chosen.
+- The search lists the pages of the navigation. Each row names its host or its
+  group, so no two look alike. A new page gets the words that people look for on
+  it in `WORDS` of `web/src/shell.tsx`.
+- The way back from a page below another one is `breadcrumbs` of its header.
+
 ## Forms and changes
 
 - A form in a dialog is a `FormDialog` (`web/src/components/form-frame.tsx`). Its

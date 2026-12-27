@@ -4,12 +4,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Activity, Archive, Bell, BellRing, Boxes, History, KeyRound, Laptop, LogIn, RefreshCw, Server, ShieldCheck, Users } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Toaster } from "darkraise-ui/components/sonner"
-import { SidebarLayout, type NavGroup, type NavItem } from "darkraise-ui/layout"
+import type { NavGroup, NavItem } from "darkraise-ui/layout"
 import { HOSTS_QUERY_KEY, errorMessage, getListenerState, listHosts } from "@/api/client"
 import { connectEvents } from "@/api/events"
 import type { Host } from "@/api/types"
+import { Frame } from "@/components/frame"
 import { LostConnection } from "@/components/lost-connection"
 import { PageBoundary } from "@/components/page-boundary"
+import type { Place } from "@/components/search-dialog"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
@@ -68,6 +70,63 @@ function navigation(hosts: Host[], admin: boolean): NavGroup[] {
   ]
 }
 
+// What else finds a page: what people look for on it. By the address, or by the module of a
+// page of a host.
+const WORDS: Record<string, string> = {
+  hostinfo: "cpu memory disk uptime",
+  system: "updates packages apt upgrade reboot",
+  baseline: "checks hardening",
+  firewall: "ufw ports rules",
+  docker: "containers images volumes",
+  databases: "postgresql mysql mariadb sql",
+  stacks: "compose git deploy",
+  tailscale: "vpn",
+  wireguard: "vpn",
+  npm: "npm proxy domains certificates https",
+  services: "systemd logs journal restart",
+  users: "accounts keys",
+  fail2ban: "fail2ban bans",
+  console: "terminal shell",
+  jobs: "cron timer schedule",
+  backups: "restore restic",
+  tuning: "sysctl kernel",
+  "/alerts": "rules",
+  "/monitors": "uptime websites ping",
+  "/audit": "changes undo history logs",
+  "/rollouts": "update darkpanel agents version",
+  "/tailnet": "tailscale vpn",
+  "/derp": "relay",
+  "/headscale": "vpn tailscale",
+  "/cloudflare": "tunnel dns domains",
+  "/wireguard": "vpn",
+  "/settings/users": "members roles invite",
+  "/settings/sign-in": "oidc sso login",
+  "/settings/notifications": "email ntfy telegram discord webhook",
+  "/settings/backup-destinations": "s3 sftp restore",
+  "/settings/tokens": "cli",
+  "/settings/devices": "tailscale",
+}
+
+// placesOf lists the pages of the navigation for the search. Each page of a host names its
+// host and each other one its group, so that two of the same name can be told apart.
+function placesOf(nav: NavGroup[]): Place[] {
+  return nav.flatMap(({ label: group, items }) =>
+    items.flatMap((item) => [
+      { label: item.label, where: group, icon: item.icon, words: WORDS[item.href], open: item.href },
+      ...(item.children ?? []).flatMap((host) => [
+        { label: host.label, where: "Host", icon: item.icon, open: host.href },
+        ...(host.children ?? []).map((page) => ({
+          label: page.label,
+          where: host.label,
+          icon: page.icon,
+          words: WORDS[page.href.slice(host.href.length + 1)],
+          open: page.href,
+        })),
+      ]),
+    ]),
+  )
+}
+
 // ListenerNotice says where the controller listens; without a Tailscale
 // address it serves loopback only, and the footer says so (spec section 13).
 // The chip carries the state; the controller's own message sits in the tip.
@@ -106,19 +165,18 @@ export function Shell() {
     try {
       await logout()
     } catch (err) {
-      setLogoutError(`Logout failed: ${errorMessage(err)}`)
+      setLogoutError(`Signing out failed: ${errorMessage(err)}`)
     }
   }
 
+  const nav = navigation(none ? [] : (hosts.data?.hosts ?? []), admin)
   return (
-    <SidebarLayout
-      nav={navigation(none ? [] : (hosts.data?.hosts ?? []), admin)}
-      showThemeSwitcher
-      showLayoutSwitcher={false}
-      notificationSlot={null}
+    <Frame
+      nav={nav}
+      places={placesOf(nav)}
       user={session === null ? undefined : { name: session.user.username, email: `Role: ${session.user.role}` }}
       onLogout={() => void logOut()}
-      navFooter={
+      footer={
         <>
           {hosts.isError && !none && (
             <p role="status" className="px-3 py-2 text-xs text-destructive-text">
@@ -145,6 +203,6 @@ export function Shell() {
         <Outlet />
       </PageBoundary>
       <Toaster />
-    </SidebarLayout>
+    </Frame>
   )
 }
