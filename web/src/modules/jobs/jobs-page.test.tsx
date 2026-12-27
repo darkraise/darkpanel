@@ -111,6 +111,27 @@ describe("jobs flows", () => {
     ])
   })
 
+  test("Review change goes on by itself when the schedule was typed last", async () => {
+    let answer = () => {}
+    const asked = new Promise<void>((resolve) => (answer = resolve))
+    render("admin", {
+      [`${BASE}/jobs.schedule.check/v1/read`]: async () => {
+        await asked
+        return ok(scheduleNext)
+      },
+      [`${BASE}/jobs.job.create/v1/plan`]: { body: makePlan("jobs.job.create", { hostId: "h1" }) },
+    })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Add job" }))
+    await user.type(screen.getByLabelText("Name"), "nightly")
+    await user.type(screen.getByLabelText("Command"), "echo hi")
+    await user.type(screen.getByLabelText("Schedule"), "daily")
+    await user.click(screen.getByRole("button", { name: "Review change" }))
+    expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("true")
+    answer()
+    await screen.findByRole("button", { name: "Apply" })
+  })
+
   test("Run now applies jobs.job.run and gives the toast Started", async () => {
     const plans: unknown[] = []
     render("admin", {

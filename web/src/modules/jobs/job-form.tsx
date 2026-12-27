@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -8,6 +8,7 @@ import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { errorMessage, readAction } from "@/api/client"
+import { BusyButton } from "@/components/busy-button"
 import { useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
@@ -45,6 +46,16 @@ export interface JobFormProps {
   onReview: (input: JobInput) => void
 }
 
+// scheduleCheck asks the host for a schedule's next runs; an answer serves the field and
+// the button.
+const scheduleCheck = (hostId: string, schedule: string) =>
+  queryOptions({
+    queryKey: ["resource", hostId, "jobs.schedule.check", schedule],
+    queryFn: () => readAction<{ next: string[]; timeZone?: string }>("jobs.schedule.check", 1, { schedule }, hostId),
+    retry: false,
+    staleTime: 60_000,
+  })
+
 // JobForm asks a job's fields (UI-7, UX-10); the schedule shows the agent's
 // next three runs, or its error, as it is typed.
 export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onReview }: JobFormProps) {
@@ -58,14 +69,11 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   const [delay, setDelay] = useState(String(job?.randomDelaySeconds ?? 0))
   const [catchUp, setCatchUp] = useState(job?.catchUp ?? false)
   const [submitted, setSubmitted] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const client = useQueryClient()
 
   const settled = useSettled(schedule.trim(), 400)
-  const check = useQuery({
-    queryKey: ["resource", hostId, "jobs.schedule.check", settled],
-    queryFn: () => readAction<{ next: string[]; timeZone?: string }>("jobs.schedule.check", 1, { schedule: settled }, hostId),
-    enabled: settled !== "",
-    retry: false,
-  })
+  const check = useQuery({ ...scheduleCheck(hostId, settled), enabled: settled !== "" })
   const zone = zoneNote(check.data?.timeZone)
   const accounts = useQuery({
     queryKey: ["resource", hostId, "users.user.list"],
@@ -84,12 +92,19 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   }
   const show = (field: keyof typeof errors, value: string, initial: string) => (submitted || value !== initial ? errors[field] : null)
   const scheduleError = errors.schedule !== null && (submitted || check.isError) ? errors.schedule : null
-  const pendingCheck = schedule.trim() !== "" && (settled !== schedule.trim() || check.isFetching)
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault()
     setSubmitted(true)
-    if (Object.values(errors).some((v) => v !== null) || pendingCheck || check.data === undefined) return
+    if (Object.values(errors).some((v) => v !== null) || busy) return
+    setBusy(true)
+    try {
+      await client.fetchQuery(scheduleCheck(hostId, schedule.trim()))
+    } catch {
+      return // The field shows the host's error.
+    } finally {
+      setBusy(false)
+    }
     onReview({
       slug,
       description: description.trim(),
@@ -111,7 +126,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   return (
     <Dialog open={!hidden} onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4" noValidate>
           <DialogHeader>
             <DialogTitle className="break-all">{job === undefined ? `Add a job on ${hostName}` : `Edit ${job.slug}`}</DialogTitle>
             <DialogDescription>Runs a command on a schedule as the user you pick.</DialogDescription>
@@ -229,7 +244,9 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
             <Button type="button" variant="outline" onClick={onCancel}>
               Cancel
             </Button>
-            <Button ref={reviewButton} type="submit">Review change</Button>
+            <BusyButton ref={reviewButton} type="submit" busy={busy}>
+              Review change
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>
