@@ -222,6 +222,9 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 		if c, err = a.connect(cmd); err != nil {
 			return err
 		}
+		if def.Spec.StepUp && c.token != "" {
+			return needsStepUp(cmd)
+		}
 	}
 	input, err := collectInput(cmd, fields, a.term, checkKnown(def))
 	if err != nil {
@@ -241,6 +244,20 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 		return err
 	}
 	return a.applyAndShow(cmd, apiCalls(c, def, host), input, secrets)
+}
+
+// needsStepUp refuses what the API refuses every token, before a secret is asked
+// for that it could not use.
+func needsStepUp(cmd *cobra.Command) error {
+	return ExitWith(ExitAuth, fmt.Errorf("%s %s (%s)", cmd.CommandPath(), stepUpAdvice(cmd), errcode.StepUpUnavailable))
+}
+
+func stepUpAdvice(cmd *cobra.Command) string {
+	advice := "needs an authenticator code, which an API token cannot give; use the web UI"
+	if cmd.Annotations[annotationLocal] != "" {
+		advice += ", or run it as root on the host itself with --local"
+	}
+	return advice
 }
 
 // applyAndShow runs the mutating flow over calls and shows the change: with

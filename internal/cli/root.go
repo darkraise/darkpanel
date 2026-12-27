@@ -295,6 +295,9 @@ func (a *app) actionCommand(e entry) (*cobra.Command, error) {
 	case def.Spec.Side == core.SideAgent:
 		cmd.Annotations[annotationLocal] = "true"
 	}
+	if def.Spec.StepUp && !def.Spec.BreakGlass {
+		cmd.Long = def.Spec.Summary + "\n\nThis " + stepUpAdvice(cmd)
+	}
 	addInputFlags(cmd, fields)
 	addConnFlags(cmd, def.Spec.BreakGlass, def.Spec.Side == core.SideAgent)
 	cmd.Flags().Bool("json", false, "print the raw JSON output")

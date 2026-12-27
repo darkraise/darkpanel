@@ -422,15 +422,15 @@ type lrOutput struct {
 
 // lrModule is module "lr": an agent-side LongRunning action whose output
 // holds two secrets, as databases.instance.create's does.
-type lrModule struct{}
+type lrModule struct{ stepUp bool }
 
-func (lrModule) Manifest() core.Manifest {
+func (m lrModule) Manifest() core.Manifest {
 	return core.Manifest{
 		ID: "lr", Version: 1, DefaultEnabled: true,
 		Actions: []core.ActionDef{
 			core.DefineMutating(core.ActionSpec{
 				Name: "lr.db.create", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent, Summary: "Create an lr database.",
-				LockKeys: []string{"lr"}, ApplyTimeout: 5 * time.Minute, LongRunning: true, ForwardOnly: true, Converges: true,
+				LockKeys: []string{"lr"}, ApplyTimeout: 5 * time.Minute, LongRunning: true, ForwardOnly: true, Converges: true, StepUp: m.stepUp,
 			}, fixtureHandler[lrInput, lrOutput]{}),
 		},
 	}
@@ -651,5 +651,22 @@ func TestAnAnswerThatCannotBeWrittenNamesTheChange(t *testing.T) {
 		if !errors.Is(err, syscall.ENOSPC) || !strings.Contains(err.Error(), "change c1 is completed, but") {
 			t.Errorf("json %v: %v", asJSON, err)
 		}
+	}
+}
+
+// A token can never run an action that needs a step-up, so nothing is asked for
+// and nothing is sent.
+func TestAStepUpActionIsRefusedBeforeItsInput(t *testing.T) {
+	reg, err := core.NewRegistry(lrModule{stepUp: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := cliEnv{env: tokenEnv, reg: reg, terminal: true}
+	out, errOut, code := cli.run(t, "lr", "db", "create", "--name", "pg1", "--url", newFakeAPI(t, testToken))
+	if code != ExitAuth || out != "" || !strings.Contains(errOut, "an API token cannot give") || !strings.Contains(errOut, "as root on the host itself with --local") {
+		t.Errorf("exit %d, out %q, err %q", code, out, errOut)
+	}
+	if out, _, _ := cli.run(t, "lr", "db", "create", "--help"); !strings.Contains(out, "needs an authenticator code") {
+		t.Errorf("the help does not say it:\n%s", out)
 	}
 }
