@@ -66,7 +66,7 @@ create. Each command below is the generated command of one action, and the
 darkpanel tuning sysctl get --host web-1
 darkpanel tuning sysctl apply --host web-1 --input sysctl.json --confirm-timeout 120
 darkpanel change confirm <change-id>
-darkpanel tuning swap create --host web-1 --size-mi-b 2048
+darkpanel tuning swap create --host web-1 --size-mib 2048
 ```
 
 `tuning sysctl apply` takes its values in a JSON document with `--input`. The

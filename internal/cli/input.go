@@ -176,10 +176,11 @@ func embedsGuarded(t reflect.Type) bool {
 	return false
 }
 
-// kebab turns a JSON name such as expiresInDays into expires-in-days.
+// kebab turns a JSON name such as expiresInDays into expires-in-days. The units
+// MiB and GiB are one word.
 func kebab(name string) string {
 	var b strings.Builder
-	runes := []rune(name)
+	runes := []rune(strings.NewReplacer("MiB", "Mib", "GiB", "Gib").Replace(name))
 	for i, r := range runes {
 		switch {
 		case r == '_':

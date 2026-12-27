@@ -177,7 +177,7 @@ func TestCollectInputUsageErrors(t *testing.T) {
 }
 
 func TestKebab(t *testing.T) {
-	for in, want := range map[string]string{"name": "name", "hostId": "host-id", "expiresInDays": "expires-in-days",
+	for in, want := range map[string]string{"name": "name", "memoryMiB": "memory-mib", "hostId": "host-id", "expiresInDays": "expires-in-days",
 		"apiKey": "api-key", "ipv6Addr": "ipv6-addr", "snake_case": "snake-case", "URL": "url"} {
 		if got := kebab(in); got != want {
 			t.Errorf("kebab(%q) = %q, want %q", in, got, want)
