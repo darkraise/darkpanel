@@ -1,8 +1,8 @@
 import { Ban, Clock, ShieldCheck, TriangleAlert } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { BusyButton } from "@/components/busy-button"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
@@ -69,11 +69,11 @@ const REVOKED = "This host is revoked. It is not checked any more."
 
 function NoReport({ report }: { report: Report }) {
   const { state, checking, failed } = report
-  if (state === "revoked") return <EmptyState icon={<Ban aria-hidden />} title="Never checked" description={REVOKED} />
-  if (failed !== null) return <EmptyState icon={<TriangleAlert aria-hidden />} title="The first check failed" description={failureText(report, failed)} />
+  if (state === "revoked") return <Empty icon={Ban} title="Never checked" description={REVOKED} />
+  if (failed !== null) return <Empty icon={TriangleAlert} title="The first check failed" description={failureText(report, failed)} />
   // Once it is on its way, the header says how far it is.
   const next = checking === "" ? "The first check starts as soon as the host is connected." : undefined
-  return <EmptyState icon={<Clock aria-hidden />} title="Not checked yet" description={next} />
+  return <Empty icon={Clock} title="Not checked yet" description={next} />
 }
 
 // ReportBody is what the last check of the host found, or why there is none.

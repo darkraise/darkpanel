@@ -2,6 +2,9 @@ import type { DiffLine } from "@/api/types"
 
 // The firewall module's id and the version of every firewall action.
 export const FIREWALL_MODULE = "firewall"
+
+// backToFirewall is the way back from the pages below that of the firewall.
+export const backToFirewall = (hostId: string) => [{ label: "Firewall", to: `/hosts/${encodeURIComponent(hostId)}/firewall` }]
 export const FIREWALL_ACTION_VERSION = 1
 
 // A rule of the firewall's model, as model.Rule encodes it (spec 2.2).

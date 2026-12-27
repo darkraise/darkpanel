@@ -2,11 +2,11 @@ import { useId, useRef, useState } from "react"
 import { Link } from "react-router"
 import { CircleHelp, Clock, RotateCw, SearchX, Server, ShieldAlert } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatTile } from "@/components/visual/stat-tile"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -36,27 +36,23 @@ export function FleetLoading() {
   )
 }
 
-// The title of an empty state is an h3: without this one the levels under the h1 of
-// the page would skip one.
-const LIST_HEADING = <h2 className="sr-only">Host list</h2>
+const LIST_HEADING = "Host list"
 
 export function NoHosts({ admin }: { admin: boolean }) {
   return (
-    <>
-      {LIST_HEADING}
-      <EmptyState
-        icon={<Server aria-hidden />}
-        title="No hosts yet"
-        description={admin ? undefined : "An admin can give you access to hosts."}
-        action={
-          admin ? (
-            <Button asChild>
-              <Link to="/">Add host</Link>
-            </Button>
-          ) : undefined
-        }
-      />
-    </>
+    <Empty
+      icon={Server}
+      title="No hosts yet"
+      heading={LIST_HEADING}
+      description={admin ? undefined : "An admin can give you access to hosts."}
+      action={
+        admin ? (
+          <Button asChild>
+            <Link to="/">Add host</Link>
+          </Button>
+        ) : undefined
+      }
+    />
   )
 }
 
@@ -218,25 +214,23 @@ export function FleetView({ rows, offline, now, filter, onFilter }: FleetViewPro
           </>
         )}
         {shown.length === 0 ? (
-          <>
-            {LIST_HEADING}
-            <EmptyState
-              icon={<SearchX aria-hidden />}
-              title={`No host matches “${filter.trim()}”`}
-              action={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    // The button goes, and the focus would go with it.
-                    field.current?.focus()
-                    onFilter("")
-                  }}
-                >
-                  Clear filter
-                </Button>
-              }
-            />
-          </>
+          <Empty
+            icon={SearchX}
+            title={`No host matches “${filter.trim()}”`}
+            heading={LIST_HEADING}
+            action={
+              <Button
+                variant="outline"
+                onClick={() => {
+                  // The button goes, and the focus would go with it.
+                  field.current?.focus()
+                  onFilter("")
+                }}
+              >
+                Clear filter
+              </Button>
+            }
+          />
         ) : (
           <Hosts rows={shown} offline={offline} now={now} />
         )}

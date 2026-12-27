@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { MoreHorizontal, UserPlus } from "lucide-react"
+import { MoreHorizontal, UserPlus, UserRound } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
@@ -16,6 +16,8 @@ import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { DeleteItem } from "@/components/delete-item"
+import { SectionHeader } from "@/components/visual/section-header"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
 import { useCanOnHost } from "@/session/can"
@@ -199,7 +201,6 @@ function menuOf(a: Account): [string, Pick][] {
     a.locked
       ? ["Unlock", { action: "users.user.unlock", title: `Unlock ${n}`, input: { name: n }, done: `${n} unlocked` }]
       : ["Lock", { action: "users.user.lock", title: `Lock ${n}`, input: { name: n }, done: `${n} locked` }],
-    ["Delete", { action: "users.user.delete", title: `Delete ${n}`, input: { name: n }, done: `${n} deleted` }],
   )
   return items
 }
@@ -221,6 +222,13 @@ function AccountMenu({ account, onPick }: { account: Account; onPick: (a: Accoun
             {label}
           </DropdownMenuItem>
         ))}
+        {account.uid !== 0 && (
+          <DeleteItem
+            onSelect={() => pick({ action: "users.user.delete", title: `Delete ${account.name}`, input: { name: account.name }, done: `${account.name} deleted` })}
+          >
+            Delete
+          </DeleteItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -332,15 +340,19 @@ export function UsersPage({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="sr-only">Users and SSH</h2>
-      {admin && (
-        <div className="flex justify-end">
-          <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setAdding(true)}>
-            <UserPlus aria-hidden="true" />
-            Add user
-          </Button>
-        </div>
-      )}
+      <SectionHeader
+        icon={UserRound}
+        title="Users and SSH"
+        description="Accounts that can sign in on this host, and its SSH daemon."
+        actions={
+          admin && (
+            <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setAdding(true)}>
+              <UserPlus aria-hidden="true" />
+              Add user
+            </Button>
+          )
+        }
+      />
       <div className="overflow-x-auto">{body}</div>
       <SshdCard hostId={hostId} hostName={hostName} admin={admin} />
       {adding && (

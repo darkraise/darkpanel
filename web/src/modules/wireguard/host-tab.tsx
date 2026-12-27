@@ -3,11 +3,11 @@ import { Cable } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { BusyButton } from "@/components/busy-button"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
@@ -86,8 +86,8 @@ function Held({ hostId, held, onReview }: { hostId: string; held: HostDetails; o
         </Alert>
       )}
       {networks.length === 0 && (
-        <EmptyState
-          icon={<Cable aria-hidden />}
+        <Empty
+          icon={Cable}
           title="Not in a network"
           description="Add it to a network on the WireGuard page."
           action={

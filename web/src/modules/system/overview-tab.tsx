@@ -8,6 +8,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Switch } from "darkraise-ui/components/switch"
 import { readResource, request } from "@/api/client"
 import type { Change, Host } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import type { Status } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
@@ -393,6 +394,6 @@ export function OverviewTab({ host }: { host: Host }) {
       />
     )
   }
-  if (!state.enabled) return <EmptyState data-testid="state-disabled" title="Module not enabled" description="This module is not enabled on this host." />
+  if (!state.enabled) return <Empty icon={Server} title="Module not enabled" description="This module is not enabled on this host." />
   return <OverviewTiles host={host} />
 }

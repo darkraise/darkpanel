@@ -198,7 +198,7 @@ test("the back link returns to the firewall page", async () => {
   epRender()
   const user = userEvent.setup()
   await epTable()
-  await user.click(screen.getByRole("link", { name: "Back to the firewall" }))
+  await user.click(screen.getByRole("link", { name: "Firewall" }))
   await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/firewall"))
   expect(await screen.findByLabelText("Configured state")).toBeTruthy()
 })

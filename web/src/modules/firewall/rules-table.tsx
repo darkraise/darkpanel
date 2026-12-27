@@ -2,10 +2,10 @@ import { useRef, useState } from "react"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { Empty } from "@/components/visual/empty"
 import { FirewallChange } from "./firewall-change"
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, Check, Gauge as Limit, X } from "lucide-react"
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, BrickWall, Check, Gauge as Limit, X } from "lucide-react"
 import { containerRuleOf, removalTitle } from "./container-rule"
 import type { ContainerRule, Rule } from "./types"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL, WRAPPED } from "@/lib/table"
@@ -114,7 +114,7 @@ export function RulesTable({ hostId, rules, containers = [] }: { hostId: string;
   return (
     <section aria-label="Rules" tabIndex={-1} ref={region}>
       {rules.length === 0 ? (
-        <EmptyState title="No rules" description="UFW has no rules on this host." />
+        <Empty icon={BrickWall} title="No rules" description="UFW has no rules on this host." />
       ) : (
       <div className={STACKED_FRAME}>
       <Table aria-label="Firewall rules" className={`[--density-container-p:0.5rem] ${STACKED_TABLE}`}>

@@ -1,17 +1,18 @@
 import { useState } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
+import { History } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, listUsers, readResource, request, USERS_QUERY_KEY } from "@/api/client"
 import type { Change } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
 import { formatTimeExact } from "@/lib/format"
 import { actorText } from "@/modules/stacks/stacks"
 import { FirewallChange } from "./firewall-change"
@@ -118,7 +119,7 @@ export function SnapshotsPanel({ hostId }: { hostId: string }) {
     )
   }
   const list = [...snapshots.data.snapshots].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  if (list.length === 0) return <EmptyState title="No snapshots yet" description="The firewall takes a snapshot before every change." />
+  if (list.length === 0) return <Empty icon={History} title="No snapshots yet" description="The firewall takes a snapshot before every change." />
 
   // At most two snapshots are selected; selecting a third drops the first.
   function select(id: string, on: boolean) {

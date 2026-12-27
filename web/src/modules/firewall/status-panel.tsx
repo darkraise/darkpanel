@@ -38,7 +38,7 @@ export function StatusBanners({ hostId, status, fallbackFocus }: {
     <>
       {!status.supported && (
         <Alert variant="destructive" role="alert">
-          <AlertTitle>Unsupported configuration</AlertTitle>
+          <AlertTitle as="h3">Unsupported configuration</AlertTitle>
           <AlertDescription>
             <p>UFW's load on this host is unpredictable, so every firewall change is refused until fixed:</p>
             <ul aria-label="Unsupported configuration reasons" className="mt-1 list-disc pl-5">
@@ -51,7 +51,7 @@ export function StatusBanners({ hostId, status, fallbackFocus }: {
       )}
       {status.supported && !status.inSync && (
         <Alert variant="warning" role="status">
-          <AlertTitle>Out of sync</AlertTitle>
+          <AlertTitle as="h3">Out of sync</AlertTitle>
           <AlertDescription>
             {status.syncError !== undefined && status.syncError !== "" ? (
               <p>{`Could not check the loaded rules against UFW's files, so only a repair is allowed: ${status.syncError}`}</p>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Container, Download, ExternalLink, RotateCcw, Server } from "lucide-react"
+import { Container, Download, ExternalLink, RotateCcw, Server, WifiOff } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
@@ -10,6 +10,7 @@ import type { Change, Host } from "@/api/types"
 import { Confirmation } from "@/components/change-confirmation"
 import { ChangeDialog } from "@/components/change-dialog"
 import { CheckField } from "@/components/form-dialog"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { Stepper } from "@/components/visual/stepper"
@@ -140,7 +141,7 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
     return (
       <div className="flex flex-col gap-4">
         <Header />
-        <EmptyState title="Host offline" description="Docker Engine reads again once the host is back." />
+        <Empty icon={WifiOff} title="Host offline" description="Docker Engine is read again once the host is back." />
       </div>
     )
   }

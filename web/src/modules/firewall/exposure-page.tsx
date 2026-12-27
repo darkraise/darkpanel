@@ -1,17 +1,19 @@
 import { useState } from "react"
-import { Link, useParams } from "react-router"
+import { useParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
+import { Radar, SearchX } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
-import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { Card, CardContent } from "darkraise-ui/components/card"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, readResource } from "@/api/client"
-import { exposureQueryKey, FIREWALL_MODULE, type ExposureRow, type ExposureVerdict, type ExposureView } from "./types"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
+import { exposureQueryKey, backToFirewall, FIREWALL_MODULE, type ExposureRow, type ExposureVerdict, type ExposureView } from "./types"
 
 type VerdictBadge = "destructive" | "default" | "secondary" | "outline"
 
@@ -111,7 +113,7 @@ export function ExposureTable({ view }: { view: ExposureView }) {
     return (
       <div className="flex flex-col gap-4">
         {noteList}
-        {!unjudged && <EmptyState title="No listening ports" description="Nothing on this host is listening for connections." />}
+        {!unjudged && <Empty icon={Radar} title="No listening ports" description="Nothing on this host is listening for connections." />}
       </div>
     )
   }
@@ -133,7 +135,7 @@ export function ExposureTable({ view }: { view: ExposureView }) {
         </div>
       </div>
       {shown.length === 0 ? (
-        <EmptyState title="No rows match the filters" description="Change the filters to see the other listening ports." />
+        <Empty icon={SearchX} title="No rows match the filters" description="Change the filters to see the other listening ports." />
       ) : (
         <Table aria-label="Exposure">
           <TableHeader>
@@ -182,14 +184,9 @@ export function ExposurePage() {
     )
   } else body = <ExposureTable view={exposure.data} />
   return (
-    <div className="flex flex-col gap-4">
-      <Link to=".." relative="path" className="text-sm underline-offset-4 hover:underline">
-        Back to the firewall
-      </Link>
+    <div className="flex flex-col gap-6">
+      <SectionHeader icon={Radar} title="Exposure" description="Each port that something listens on, and from where it can be reached." breadcrumbs={backToFirewall(hostId)} />
       <Card>
-        <CardHeader>
-          <CardTitle>Exposure</CardTitle>
-        </CardHeader>
         <CardContent>{body}</CardContent>
       </Card>
     </div>

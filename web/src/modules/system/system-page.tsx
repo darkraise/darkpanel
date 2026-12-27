@@ -1,12 +1,12 @@
 import { useNavigate } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Server } from "lucide-react"
+import { SearchX, Server } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readResource } from "@/api/client"
 import type { Host } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { OverviewTab } from "./overview-tab"
 import { PackagesTab } from "./packages-tab"
@@ -41,7 +41,7 @@ export function SystemPage({ hostId, tab = "overview" }: { hostId: string; tab?:
       </Alert>
     )
   }
-  if (host === undefined) return <EmptyState title="Host not found" description={`No host has the id ${hostId}.`} />
+  if (host === undefined) return <Empty icon={SearchX} title="Host not found" description={`No host has the id ${hostId}.`} />
   return (
     <div className="flex flex-col gap-4">
       <SystemHeader host={host} />

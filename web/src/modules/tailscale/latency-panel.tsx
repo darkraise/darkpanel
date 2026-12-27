@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { RefreshCw } from "lucide-react"
+import { RadioTower, RefreshCw } from "lucide-react"
 import { readResource } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { useFailure } from "@/lib/use-failure"
 import { isTailscaleLatency, TAILSCALE_MODULE, type Measurement, type TailscaleLatency } from "./types"
@@ -41,7 +41,7 @@ export function LatencyPanel({ hostId }: { hostId: string }) {
         <AlertDescription key={query.errorUpdatedAt}>{failure.message}</AlertDescription>
       </Alert>
     )
-  } else if (regions.length === 0) result = <EmptyState title="No DERP regions" />
+  } else if (regions.length === 0) result = <Empty icon={RadioTower} title="No DERP regions" />
   else {
     result = (
       <Table aria-label="DERP latency">

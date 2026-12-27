@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { CircleCheck, CircleHelp, Clock } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
+import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatDay } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
@@ -83,10 +83,9 @@ function NothingOpen({ report, now, onShow }: { report: Report; now?: number; on
     text = `${checksText(counts.passed, "passed")}.`
     if (counts.notApplicable > 0) text += ` ${counts.notApplicable} ${counts.notApplicable === 1 ? "does" : "do"} not apply here.`
   }
-  const Icon = old ? Clock : unknown.length > 0 ? CircleHelp : CircleCheck
   return (
-    <EmptyState
-      icon={<Icon aria-hidden />}
+    <Empty
+      icon={old ? Clock : unknown.length > 0 ? CircleHelp : CircleCheck}
       title={title}
       description={text}
       action={

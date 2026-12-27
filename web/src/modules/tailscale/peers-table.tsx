@@ -1,6 +1,6 @@
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { ArrowLeftRight, LogOut, RadioTower, Unplug, Waypoints, type LucideIcon } from "lucide-react"
+import { ArrowLeftRight, LogOut, Network, RadioTower, type LucideIcon, Unplug, Waypoints } from "lucide-react"
+import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
 import type { TailscalePeer } from "./types"
@@ -35,7 +35,7 @@ function exitNodeText(p: TailscalePeer): string {
 
 // PeersTable lists the tailnet peers in the order given.
 export function PeersTable({ peers }: { peers: TailscalePeer[] }) {
-  if (peers.length === 0) return <EmptyState title="No peers" />
+  if (peers.length === 0) return <Empty icon={Network} title="No peers" description="Other devices of the network show here." />
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Tailscale peers" ref={focusableScroller("Tailscale peers table")} className={STACKED_TABLE}>

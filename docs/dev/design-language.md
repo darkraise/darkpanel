@@ -103,6 +103,9 @@ monospace face, so columns of numbers line up.
   form stands behind it, else Cancel. Its second is Apply, or the red verb of an
   action that takes something away (`web/src/lib/change-verb.ts`);
   `applyLabel` and `destructive` of its target override both.
+- In a row's menu the item that takes something away is the last one, a
+  `DeleteItem` (`web/src/components/delete-item.tsx`). An item that does not fit
+  the state of its row is left out; one that can never work stays, with the reason.
 - A plan line that warns has the op `!` (`core.DiffWarning`). It is shown first,
   with an icon.
 - A secret that is shown once closes by its button or the X alone, not by Escape

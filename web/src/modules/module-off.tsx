@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { HOSTS_QUERY_KEY } from "@/api/client"
 import type { Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { applied } from "@/lib/users"
 import { useCanOnHost } from "@/session/can"
 import type { ModuleEntry } from "./types"
@@ -15,17 +16,10 @@ export function ModuleOff({ host, entry }: { host: Host; entry: ModuleEntry & { 
   const admin = useCanOnHost("admin")
   const client = useQueryClient()
   const [enabling, setEnabling] = useState(false)
-  const Icon = entry.icon
   return (
-    <>
-      <h2 className="sr-only">{entry.label}</h2>
-      <EmptyState
-        data-testid="state-off"
-        icon={<Icon aria-hidden="true" />}
-        title="Off on this host"
-        description={entry.off.allows}
-        action={admin ? <Button onClick={() => setEnabling(true)}>Enable</Button> : undefined}
-      />
+    <div className="flex flex-col gap-6" data-testid="state-off">
+      <SectionHeader icon={entry.icon} title={entry.label} status={{ status: "off", label: "Off" }} />
+      <Empty icon={entry.icon} title="Off on this host" description={entry.off.allows} action={admin ? <Button onClick={() => setEnabling(true)}>Enable</Button> : undefined} />
       {enabling && (
         <ChangeDialog
           open
@@ -38,6 +32,6 @@ export function ModuleOff({ host, entry }: { host: Host; entry: ModuleEntry & { 
           }}
         />
       )}
-    </>
+    </div>
   )
 }

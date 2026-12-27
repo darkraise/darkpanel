@@ -68,7 +68,7 @@ test("the snapshots link opens the snapshots page and its back link returns", as
   await user.click(await screen.findByRole("link", { name: "Snapshots" }))
   expect(await screen.findByRole("table", { name: "Firewall snapshots" })).toBeTruthy()
   expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/firewall/snapshots")
-  await user.click(screen.getByRole("link", { name: "Back to the firewall" }))
+  await user.click(screen.getByRole("link", { name: "Firewall" }))
   await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/firewall"))
 })
 
