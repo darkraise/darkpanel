@@ -57,7 +57,7 @@ test("the release dialog has no violations, with its reason field named and its 
   expect(within(dialog).getByRole("textbox", { name: "Reason" }).hasAttribute("required")).toBe(true)
   await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "   ")
   await user.click(within(dialog).getByRole("button", { name: "Release" }))
-  expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter why the change is given up.")
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter why the change is given up")
   await expectNoAxeViolations(dialog)
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())

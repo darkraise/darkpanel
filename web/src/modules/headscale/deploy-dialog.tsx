@@ -79,7 +79,7 @@ export function DeployDialog({ servers, from, hidden, onCancel, onReview }: Depl
   // The ending that kept data has already stays, so it is not asked for then.
   const ending = ownBase && !using ? base : DEFAULT_BASE
   const problems = {
-    host: host === undefined && lost === undefined ? "Choose a host." : lost,
+    host: host === undefined && lost === undefined ? "Choose a host" : lost,
     domain: domainProblem(domain, ending),
     proxy: proxy === "npm" ? notPublic : undefined,
     base: ownBase && !using ? baseProblem(base) : undefined,

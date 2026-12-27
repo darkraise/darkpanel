@@ -130,7 +130,7 @@ test("a deleted user is said to be one, and the log can be narrowed to its entri
   renderWithProviders(<AuditPage />)
   expect((await screen.findByLabelText("User: a deleted user")).getAttribute("title")).toBe("user:01GONE")
   await choose(userEvent.setup(), "User", "Deleted user …GONE")
-  await waitFor(() => expect(calls.at(-1)?.body).toEqual({ input: { limit: 50, actor: "user:01GONE" } }))
+  await waitFor(() => expect(calls[calls.length - 1]?.body).toEqual({ input: { limit: 50, actor: "user:01GONE" } }))
 })
 
 test("a member reads the names of its own tokens, and no name of others", async () => {

@@ -134,7 +134,7 @@ const endOf = (day: string) => new Date(`${day}T23:59:59`)
 
 function dayProblem(day: string): string | undefined {
   const end = endOf(day).getTime()
-  if (Number.isNaN(end)) return "Choose a day."
+  if (Number.isNaN(end)) return "Choose a day"
   return end > Date.now() ? undefined : "This day has passed."
 }
 

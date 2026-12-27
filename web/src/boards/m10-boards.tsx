@@ -579,13 +579,13 @@ function NotificationsBoard() {
             <Field id="mail-host" label="SMTP host">
               <Input id="mail-host" defaultValue="smtp.example.com" />
             </Field>
-            <Field id="mail-port" label="Port" hint="Port must be 1 to 65535.">
+            <Field id="mail-port" label="Port" hint="Port must be 1 to 65535">
               <Input id="mail-port" defaultValue="70000" aria-invalid />
             </Field>
             <Field id="mail-password" label="Password" hint="Write-only: never shown again.">
               <Input id="mail-password" type="password" />
             </Field>
-            <Field id="mail-to" label="Recipients" hint="Enter 1 to 10 addresses.">
+            <Field id="mail-to" label="Recipients" hint="Enter 1 to 10 addresses">
               <Input id="mail-to" defaultValue="a@example.com, b@example.com, … (11 addresses)" aria-invalid />
             </Field>
             <Field id="ntfy-url" label="ntfy server URL (the ntfy form)" hint="Enter a URL that starts with https://.">

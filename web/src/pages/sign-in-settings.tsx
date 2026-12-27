@@ -102,13 +102,13 @@ function OIDCCard({ oidc, onPlan }: { oidc: OIDCSettings | null; onPlan: (p: Pen
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const found: OIDCErrors = {}
-    if (httpsURL(issuer.trim()) === null) found.issuer = "Enter an https URL, such as https://login.example.com."
-    if (clientId.trim() === "") found.clientId = "Enter the client ID the provider issued."
+    if (httpsURL(issuer.trim()) === null) found.issuer = "Enter an https URL, such as https://login.example.com"
+    if (clientId.trim() === "") found.clientId = "Enter the client ID the provider issued"
     if (!secretSet && secret === "") found.secret = "Enter the client secret. None is saved yet."
     const name = displayName.trim()
-    if (name === "" || [...name].length > MAX_BUTTON_NAME) found.displayName = `Use 1 to ${MAX_BUTTON_NAME} characters.`
+    if (name === "" || [...name].length > MAX_BUTTON_NAME) found.displayName = `Use 1 to ${MAX_BUTTON_NAME} characters`
     const base = httpsURL(redirectBase.trim())
-    if (base === null) found.redirectBase = "Enter the https address users open Darkpanel at."
+    if (base === null) found.redirectBase = "Enter the https address users open Darkpanel at"
     setErrors(found)
     if (Object.keys(found).length > 0 || base === null) {
       focusFirstInvalid(event.currentTarget)

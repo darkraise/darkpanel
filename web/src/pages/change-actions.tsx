@@ -113,7 +113,7 @@ function ReleaseDialog({ change, onClose, onDone }: { change: Change; onClose: (
     event.preventDefault()
     const reason = String(new FormData(event.currentTarget).get("reason") ?? "").trim()
     if (reason === "") {
-      setError("Enter why the change is given up.")
+      setError("Enter why the change is given up")
       return
     }
     setBusy(true)

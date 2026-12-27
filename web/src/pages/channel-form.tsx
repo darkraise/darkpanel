@@ -77,13 +77,13 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
     const secret = (key: string, out: Record<string, unknown>, field: string, required: boolean, label: string) => {
       const value = v(key)
       if (value !== "") out[field] = value
-      else if (required && !editing) found[key] = `Enter the ${label}.`
+      else if (required && !editing) found[key] = `Enter the ${label}`
     }
     const out: Record<string, unknown> = {}
     switch (kind) {
       case "ntfy":
         if (v("server").trim() !== "") {
-          if (urlWith(v("server").trim(), ["http:", "https:"]) === null) found.server = "Enter a URL that starts with http:// or https://."
+          if (urlWith(v("server").trim(), ["http:", "https:"]) === null) found.server = "Enter a URL that starts with http:// or https://"
           else out.server = v("server").trim()
         }
         if (v("topic") !== "" && !TOPIC.test(v("topic"))) found.topic = "A topic is 1 to 64 letters, digits, hyphens or underscores."
@@ -92,7 +92,7 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
         break
       case "telegram":
         secret("botToken", out, "botToken", true, "bot token")
-        if (!CHAT_ID.test(v("chatId").trim())) found.chatId = "Enter a chat id: a number, or @ and a channel's name."
+        if (!CHAT_ID.test(v("chatId").trim())) found.chatId = "Enter a chat id: a number, or @ and a channel's name"
         out.chatId = v("chatId").trim()
         break
       case "discord":
@@ -103,21 +103,21 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
         secret("webhookUrl", out, "webhookUrl", true, "webhook URL")
         break
       case "email": {
-        if (v("host").trim() === "") found.host = "Enter the SMTP host."
+        if (v("host").trim() === "") found.host = "Enter the SMTP host"
         const port = Number(v("port"))
-        if (!/^[0-9]+$/.test(v("port").trim()) || port < 1 || port > 65535) found.port = "Port must be 1 to 65535."
-        if (v("from").trim() === "") found.from = "Enter the sender address."
+        if (!/^[0-9]+$/.test(v("port").trim()) || port < 1 || port > 65535) found.port = "Port must be 1 to 65535"
+        if (v("from").trim() === "") found.from = "Enter the sender address"
         const recipients = v("recipients")
           .split(/[\s,;]+/)
           .filter((r) => r !== "")
-        if (recipients.length < 1 || recipients.length > 10) found.recipients = "Enter 1 to 10 addresses."
+        if (recipients.length < 1 || recipients.length > 10) found.recipients = "Enter 1 to 10 addresses"
         Object.assign(out, { host: v("host").trim(), port, security: v("security"), from: v("from").trim(), recipients })
         if (v("username").trim() !== "") out.username = v("username").trim()
         secret("password", out, "password", false, "password")
         break
       }
       case "webhook":
-        if (v("url") !== "" && urlWith(v("url"), ["http:", "https:"]) === null) found.url = "Enter a URL that starts with http:// or https://."
+        if (v("url") !== "" && urlWith(v("url"), ["http:", "https:"]) === null) found.url = "Enter a URL that starts with http:// or https://"
         secret("url", out, "url", true, "URL")
         secret("secret", out, "secret", false, "signing secret")
         break
@@ -128,7 +128,7 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
   function submit() {
     const found: Errors = {}
     if (name.trim() === "") found.name = "Enter a name"
-    else if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
+    else if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens"
     const kindSettings = settings(found)
     setErrors(found)
     if (Object.keys(found).length > 0) return

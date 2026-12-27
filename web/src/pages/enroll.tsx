@@ -128,9 +128,9 @@ export function EnrollPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const errors: typeof shown = {}
-    if ([...password].length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`
+    if ([...password].length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters`
     if (confirm !== password) errors.confirm = "The passwords do not match."
-    if (!/^[0-9]{6}$/.test(code)) errors.form = "Enter the 6-digit code from your authenticator app."
+    if (!/^[0-9]{6}$/.test(code)) errors.form = "Enter the 6-digit code from your authenticator app"
     setShown(errors)
     if (Object.keys(errors).length > 0) {
       focusFirstInvalid(event.currentTarget)
@@ -144,7 +144,7 @@ export function EnrollPage() {
     } catch (err) {
       if (expired(err)) setGone(true)
       else if (err instanceof ApiError && err.fields.some((f) => f.path === "/code")) setShown({ form: "That code does not match. Try the current one." })
-      else if (err instanceof ApiError && err.fields.some((f) => f.path === "/password")) setShown({ password: `Use ${MIN_PASSWORD} to 128 characters.` })
+      else if (err instanceof ApiError && err.fields.some((f) => f.path === "/password")) setShown({ password: `Use ${MIN_PASSWORD} to 128 characters` })
       else setShown({ form: errorMessage(err) })
       setBusy(false)
     }

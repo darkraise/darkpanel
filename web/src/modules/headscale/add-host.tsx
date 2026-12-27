@@ -85,7 +85,7 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
       description={`Signs the host in with a key that works once. The server runs on ${server.host}.`}
       hidden={hidden}
       busy={plan.busy}
-      refused={plan.refused[""] ?? refusedWhole(plan.refused, "tags") ?? (submitted && chosen === "" ? "Choose a host." : undefined)}
+      refused={plan.refused[""] ?? refusedWhole(plan.refused, "tags") ?? (submitted && chosen === "" ? "Choose a host" : undefined)}
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)

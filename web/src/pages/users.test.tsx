@@ -108,7 +108,7 @@ test("an email address that is none is told at its field, in an invite and in an
   await user.type(email, "kein-email")
   await user.click(within(form).getByRole("button", { name: "Review change" }))
   await waitFor(() => expect(document.activeElement).toBe(email))
-  expect(told(email)).toBe("Enter an email address, such as noor@example.com.")
+  expect(told(email)).toBe("Enter an email address, such as noor@example.com")
   await user.click(within(form).getByRole("button", { name: "Cancel" }))
 
   await user.click(screen.getByRole("button", { name: "Actions for mia" }))
@@ -116,7 +116,7 @@ test("an email address that is none is told at its field, in an invite and in an
   const edit = await screen.findByRole("dialog", { name: "Edit the sign-in links of mia" })
   await user.type(within(edit).getByLabelText("Email"), "kein-email")
   await user.click(within(edit).getByRole("button", { name: "Review change" }))
-  expect(told(within(edit).getByLabelText("Email"))).toBe("Enter an email address, such as noor@example.com.")
+  expect(told(within(edit).getByLabelText("Email"))).toBe("Enter an email address, such as noor@example.com")
   expect(calls.filter((c) => c.path.endsWith("/plan"))).toEqual([])
 })
 

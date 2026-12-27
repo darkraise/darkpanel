@@ -150,13 +150,13 @@ export function KeysPage() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (tags.length === 0) {
-      setMessage("Choose at least one tag.")
+      setMessage("Choose at least one tag")
       return
     }
     const typed = expiry.trim()
     const seconds = Number(typed)
     if (!/^[0-9]+$/.test(typed) || seconds < 1 || seconds > MAX_EXPIRY_SECONDS) {
-      setMessage(`Enter a whole number of seconds from 1 to ${MAX_EXPIRY_SECONDS}.`)
+      setMessage(`Enter a whole number of seconds from 1 to ${MAX_EXPIRY_SECONDS}`)
       return
     }
     setMessage(null)

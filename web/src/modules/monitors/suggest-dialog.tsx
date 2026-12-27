@@ -263,7 +263,7 @@ function Suggestions({ known, hosts, list, hidden, onCancel, onReview }: FramePr
       wide
       hidden={hidden}
       busy={plan.busy}
-      refused={pressed && chosen.length === 0 ? "Tick the names you want first." : refused}
+      refused={pressed && chosen.length === 0 ? "Tick the names you want first" : refused}
       submit={chosen.length === 0 ? "Add monitors" : `Add ${chosen.length === 1 ? "1 monitor" : `${chosen.length} monitors`}`}
       other={
         <>

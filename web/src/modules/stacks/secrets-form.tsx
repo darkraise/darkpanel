@@ -207,7 +207,7 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
       description={onNext === undefined ? MASKED : `Step 2 of 3. ${MASKED}`}
       hidden={hidden}
       busy={plan.busy}
-      refused={plan.refused[""] ?? (submitted && nothing ? (onNext === undefined ? "Nothing has changed yet." : "Enter a value, or skip this step.") : undefined)}
+      refused={plan.refused[""] ?? (submitted && nothing ? (onNext === undefined ? "Nothing has changed yet" : "Enter a value, or skip this step") : undefined)}
       other={other}
       onCancel={onCancel}
       onSubmit={(form) => {

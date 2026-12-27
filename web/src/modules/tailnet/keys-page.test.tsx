@@ -112,10 +112,10 @@ test("the defaults are a day and no flags, and every ticked tag is sent", async 
 })
 
 const kyInvalid = [
-  { name: "no tag is chosen", expiry: "86400", tag: false, message: "Choose at least one tag." },
-  { name: "the expiry is zero", expiry: "0", tag: true, message: "Enter a whole number of seconds from 1 to 7776000." },
-  { name: "the expiry is over 90 days", expiry: "7776001", tag: true, message: "Enter a whole number of seconds from 1 to 7776000." },
-  { name: "the expiry is not a whole number", expiry: "1.5", tag: true, message: "Enter a whole number of seconds from 1 to 7776000." },
+  { name: "no tag is chosen", expiry: "86400", tag: false, message: "Choose at least one tag" },
+  { name: "the expiry is zero", expiry: "0", tag: true, message: "Enter a whole number of seconds from 1 to 7776000" },
+  { name: "the expiry is over 90 days", expiry: "7776001", tag: true, message: "Enter a whole number of seconds from 1 to 7776000" },
+  { name: "the expiry is not a whole number", expiry: "1.5", tag: true, message: "Enter a whole number of seconds from 1 to 7776000" },
 ]
 
 test.each(kyInvalid)("nothing is planned when $name", async ({ expiry, tag, message }) => {

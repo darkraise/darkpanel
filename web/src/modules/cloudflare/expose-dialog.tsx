@@ -64,8 +64,8 @@ export function ExposeTunnelForm({ container, tunnels, endpoints, networks, port
   const hostname = hostnameText.trim().toLowerCase()
   // Told once the button was pressed; a wrong port is told at once.
   const [pressed, setPressed] = useState(false)
-  const portError = port !== null || (portText === "" && !pressed) ? undefined : "Enter a port from 1 to 65535."
-  const hostnameError = hostname === "" && pressed ? "Enter a hostname." : undefined
+  const portError = port !== null || (portText === "" && !pressed) ? undefined : "Enter a port from 1 to 65535"
+  const hostnameError = hostname === "" && pressed ? "Enter a hostname" : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

@@ -52,8 +52,8 @@ test("parseRules reads one rule per line, ignoring blank lines and the case of t
 })
 
 test.each([
-  ["", "Add at least one rule."],
-  ["\n  \n", "Add at least one rule."],
+  ["", "Add at least one rule"],
+  ["\n  \n", "Add at least one rule"],
   ["permit 10.0.0.1", "Line 1: start with allow or deny, then an address."],
   ["allow 10.0.0.1\n\nallow", "Line 3: start with allow or deny, then an address."],
   ["allow 10.0.0.1 extra", "Line 1: start with allow or deny, then an address."],

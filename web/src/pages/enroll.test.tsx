@@ -69,9 +69,9 @@ test("the form checks the password and code before sending", async () => {
   await user.type(await screen.findByLabelText("Password"), "short")
   await user.type(screen.getByLabelText("Confirm password"), "other")
   await user.click(screen.getByRole("button", { name: "Finish setup" }))
-  expect(screen.getByText("Use at least 12 characters.")).toBeTruthy()
+  expect(screen.getByText("Use at least 12 characters")).toBeTruthy()
   expect(screen.getByText("The passwords do not match.")).toBeTruthy()
-  expect(screen.getByText("Enter the 6-digit code from your authenticator app.")).toBeTruthy()
+  expect(screen.getByText("Enter the 6-digit code from your authenticator app")).toBeTruthy()
   expect(calls.some((c) => c.path === "/api/v1/enroll/finish")).toBe(false)
 })
 

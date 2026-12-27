@@ -264,7 +264,7 @@ test("a blank release reason is refused without a request", async () => {
   const dialog = screen.getByRole("dialog", { name: "Release this change?" })
   await user.type(within(dialog).getByLabelText("Reason"), "   ")
   await user.click(within(dialog).getByRole("button", { name: "Release" }))
-  expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter why the change is given up.")
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter why the change is given up")
   expect(calls.some((c) => c.path.endsWith("/release"))).toBe(false)
 })
 

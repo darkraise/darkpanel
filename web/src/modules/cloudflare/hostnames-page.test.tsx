@@ -108,7 +108,7 @@ test("a form that is not complete says so and plans nothing", async () => {
   const form = hpForm()
   await user.type(within(form).getByLabelText("Hostname"), "blog.example.com")
   await user.click(within(form).getByRole("button", { name: "Add hostname" }))
-  expect((await within(form).findByRole("alert")).textContent).toBe("Choose a tunnel and enter the hostname and the service.")
+  expect((await within(form).findByRole("alert")).textContent).toBe("Choose a tunnel and enter the hostname and the service")
   expect(hpPlanCalls(calls)).toHaveLength(0)
   expect(screen.queryByRole("dialog")).toBeNull()
 })

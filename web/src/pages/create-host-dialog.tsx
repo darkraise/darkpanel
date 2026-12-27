@@ -50,7 +50,7 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
     const name = String(typed.get("name") ?? "").trim()
     const controllerAddress = String(typed.get("controllerAddress") ?? "").trim()
     const wrong = {
-      ...(!HOST_NAME.test(name) && { name: name === "" ? "Enter a name" : "Use lowercase letters, digits, dots and hyphens, starting with a letter or digit." }),
+      ...(!HOST_NAME.test(name) && { name: name === "" ? "Enter a name" : "Use lowercase letters, digits, dots and hyphens, starting with a letter or digit" }),
       ...(controllerAddress !== "" && !CONTROLLER_ADDRESS.test(controllerAddress) && { address: WRONG_ADDRESS }),
     }
     setProblems(wrong)

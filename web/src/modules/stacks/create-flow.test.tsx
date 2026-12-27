@@ -282,7 +282,7 @@ describe("the way to the first deploy", () => {
     const { user, planned } = setup({ answers: [fetched("ok")] })
     const secrets = await add(user, HTTPS)
     await press(user, "Review change")
-    expect(within(secrets).getByRole("alert").textContent).toBe("Enter a value, or skip this step.")
+    expect(within(secrets).getByRole("alert").textContent).toBe("Enter a value, or skip this step")
     await press(user, "Skip")
     expect(await dialog(`Deploy blog at ${SHORT}`)).toBeTruthy()
     expect(planned.map((p) => p.action)).toEqual(["stacks.stack.create", "stacks.stack.deploy"])

@@ -159,7 +159,7 @@ test.each(["0", "1000", "1.5"])("a lifetime of %s days is told at its field, and
   await user.clear(days)
   await user.type(days, typed)
   await user.click(within(dialog).getByRole("button", { name: "Create" }))
-  expect(within(dialog).getByText("Enter a whole number of days from 1 to 365.").id).toBe(days.getAttribute("aria-describedby"))
+  expect(within(dialog).getByText("Enter a whole number of days from 1 to 365").id).toBe(days.getAttribute("aria-describedby"))
   await waitFor(() => expect(document.activeElement).toBe(days))
   expect(calls).toHaveLength(0)
 })

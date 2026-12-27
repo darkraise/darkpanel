@@ -136,7 +136,7 @@ describe("ExposeTunnelForm", () => {
     await user.clear(field)
     if (typed !== "") await user.type(field, typed)
     await user.click(within(form).getByRole("button", { name: "Review change" }))
-    expect(within(form).getByText(label === "Port" ? "Enter a port from 1 to 65535." : "Enter a hostname.")).toBeTruthy()
+    expect(within(form).getByText(label === "Port" ? "Enter a port from 1 to 65535" : "Enter a hostname")).toBeTruthy()
     expect(document.activeElement).toBe(field)
     expect(edPlanBodies(calls)).toEqual([])
   })

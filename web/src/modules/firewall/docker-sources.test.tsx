@@ -132,8 +132,8 @@ test("an exemption with only its addresses is a tcp one that leaves the rest out
 })
 
 test.each([
-  { name: "no addresses", orig: "", dest: "", port: "", message: "Enter the original destination and the destination." },
-  { name: "no destination", orig: "203.0.113.9", dest: "  ", port: "", message: "Enter the original destination and the destination." },
+  { name: "no addresses", orig: "", dest: "", port: "", message: "Enter the original destination and the destination" },
+  { name: "no destination", orig: "203.0.113.9", dest: "  ", port: "", message: "Enter the original destination and the destination" },
   { name: "a port above 65535", orig: "203.0.113.9", dest: "192.168.70.4", port: "70000", message: "Ports are whole numbers from 1 to 65535." },
   { name: "port zero", orig: "203.0.113.9", dest: "192.168.70.4", port: "0", message: "Ports are whole numbers from 1 to 65535." },
   { name: "a port with letters", orig: "203.0.113.9", dest: "192.168.70.4", port: "80a", message: "Ports are whole numbers from 1 to 65535." },
@@ -156,7 +156,7 @@ test("a valid exemption after an invalid one clears the message and plans", asyn
   const form = dsAddForm()
   await user.type(within(form).getByLabelText("Original destination"), "203.0.113.9")
   await user.click(within(form).getByRole("button", { name: "Add exemption" }))
-  expect(within(form).getByRole("alert").textContent).toBe("Enter the original destination and the destination.")
+  expect(within(form).getByRole("alert").textContent).toBe("Enter the original destination and the destination")
   await user.type(within(form).getByLabelText("Destination"), "192.168.70.4")
   await user.click(within(form).getByRole("button", { name: "Add exemption" }))
   expect(await dsPlanned(calls, "Add a forward exemption")).toEqual({

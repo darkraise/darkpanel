@@ -86,7 +86,7 @@ export function RelaysDialog({ server, outdated, hidden, onCancel, onReview }: R
         id="hs-relays-tailscale"
         label="Tailscale's public relays"
         note="They see addresses and amounts of traffic, never contents."
-        error={submitted && none ? "Choose at least one relay." : undefined}
+        error={submitted && none ? "Choose at least one relay" : undefined}
         checked={tailscale}
         onChange={(on) => {
           setTailscale(on)

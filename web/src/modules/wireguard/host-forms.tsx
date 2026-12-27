@@ -8,7 +8,7 @@ import type { HostOption, Member, Network } from "./types"
 import { DEVICES_OPEN, endpointOf, endpointProblem, HOSTS_OPEN, leftOut, MTU_PROBLEM, mtuOf, NOWHERE, OTHER, reachedAt, reachedNow, SWITCH_NOTE, useAskedHosts, type Reached } from "./wireguard"
 
 const NAMES_AT_ONCE = 5
-const CHOOSE_HOST = "Choose a host."
+const CHOOSE_HOST = "Choose a host"
 
 export interface NetworkFormProps {
   network: Network

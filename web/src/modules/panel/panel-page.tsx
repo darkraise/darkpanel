@@ -146,7 +146,7 @@ function ExposeForm({ hostId, onPlan }: { hostId: string; onPlan: (pending: NonN
         </span>
         {portInvalid && (
           <span id={`${base}-port-error`} className="text-xs text-destructive-text">
-            {`Enter a whole number from ${PORT_MIN} to ${PORT_MAX}.`}
+            {`Enter a whole number from ${PORT_MIN} to ${PORT_MAX}`}
           </span>
         )}
       </div>

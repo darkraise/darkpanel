@@ -64,7 +64,7 @@ export function CreateTokenDialog() {
     const days = whole(String(form.get("expiresInDays") ?? "").trim(), 1, 365)
     const wrong = {
       ...(name === "" && { name: "Enter a name" }),
-      ...(days === null && { days: "Enter a whole number of days from 1 to 365." }),
+      ...(days === null && { days: "Enter a whole number of days from 1 to 365" }),
     }
     setProblems(wrong)
     if (days === null || name === "") {

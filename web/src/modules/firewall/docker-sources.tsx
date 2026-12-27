@@ -140,7 +140,7 @@ export function DockerSources({ hostId, docker, fallbackFocus }: {
     const origDestination = add.origDestination.trim()
     const destination = add.destination.trim()
     if (origDestination === "" || destination === "") {
-      setProblem("Enter the original destination and the destination.")
+      setProblem("Enter the original destination and the destination")
       return
     }
     const origPort = add.origPort.trim()

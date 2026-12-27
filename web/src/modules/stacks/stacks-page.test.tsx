@@ -547,7 +547,7 @@ describe("the secrets of a stack", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove SMTP_PASSWORD" }))
     await user.click(within(dialog).getByRole("button", { name: "Keep SMTP_PASSWORD" }))
     await press(user, "Review change")
-    expect(within(dialog).getByRole("alert").textContent).toBe("Nothing has changed yet.")
+    expect(within(dialog).getByRole("alert").textContent).toBe("Nothing has changed yet")
     expect(planned).toEqual([])
   })
 

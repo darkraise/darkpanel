@@ -53,7 +53,7 @@ const DEVICE_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 
 export function deviceNameProblem(name: string, { name: now }: Device): string | undefined {
   if (name === now) return "It has this name already."
-  return DEVICE_NAME.test(name) ? undefined : "Use up to 63 lower-case letters, digits and hyphens, with no hyphen at either end."
+  return DEVICE_NAME.test(name) ? undefined : "Use up to 63 lower-case letters, digits and hyphens, with no hyphen at either end"
 }
 
 export const renameOf = (on: On, { id, name }: Device, to: string) => change(on, "headscale.node.rename", `Rename ${name} to ${to}`, { node: id, name: to }, `${name} is called ${to} now`)

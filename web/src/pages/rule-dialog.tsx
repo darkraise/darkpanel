@@ -49,12 +49,12 @@ export function RuleForm({ rule, hidden, onCancel, onPlan }: { rule: AlertRule |
   function submit() {
     const next: Errors = {}
     if (name.trim() === "") next.name = "Enter a name"
-    else if (!RULE_NAME.test(name.trim())) next.name = "A name is 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit."
+    else if (!RULE_NAME.test(name.trim())) next.name = "A name is 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"
     const limit = thresholdMax(metric)
     const level = Number(threshold)
-    if (metric !== "offline" && (threshold.trim() === "" || !Number.isFinite(level) || level < 0 || level > limit)) next.threshold = `Enter 0 to ${limit}.`
+    if (metric !== "offline" && (threshold.trim() === "" || !Number.isFinite(level) || level < 0 || level > limit)) next.threshold = `Enter 0 to ${limit}`
     const minutes = Number(duration)
-    if (!/^\d+$/.test(duration.trim()) || minutes < 1 || minutes > 1440) next.duration = "Enter whole minutes from 1 to 1440."
+    if (!/^\d+$/.test(duration.trim()) || minutes < 1 || minutes > 1440) next.duration = "Enter whole minutes from 1 to 1440"
     setErrors(next)
     if (Object.keys(next).length > 0) return
     const input: Record<string, unknown> = { name: name.trim(), metric, durationMin: minutes, severity, target }

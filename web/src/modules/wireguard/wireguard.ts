@@ -357,11 +357,12 @@ export const stepsOf = (of: Switches, members: Member[]): Step[] => STEPS.flatMa
 
 // ---- What forms ask
 
-export const nameProblem = (name: string) => (/^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$/.test(name) ? undefined : "Use up to 12 small letters, digits and dashes, starting with a letter.")
+export const NAME_RULE = "Use up to 12 small letters, digits and dashes, starting with a letter."
+export const nameProblem = (name: string) => (/^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$/.test(name) ? undefined : NAME_RULE)
 
 export const rangeProblem = (range: string) => (/^\d+\.\d+\.\d+\.\d+\/2[2-7]$/.test(range) ? undefined : "Enter a private range from /22 to /27, such as 10.83.7.0/24.")
 
-export const NO_HOST = "Choose at least one host."
+export const NO_HOST = "Choose at least one host"
 export const HOSTS_OPEN = "Hosts may reach every port of each other"
 export const DEVICES_OPEN = "Devices may reach every port of their hosts"
 export const SWITCH_NOTE = "Off: only open ports, and published container ports where Docker runs."
@@ -369,7 +370,7 @@ export const SWITCH_NOTE = "Off: only open ports, and published container ports 
 const MTU_MIN = 1280
 const MTU_MAX = 1420
 export const mtuOf = (text: string) => whole(text, MTU_MIN, MTU_MAX)
-export const MTU_PROBLEM = `Enter an MTU from ${MTU_MIN} to ${MTU_MAX}.`
+export const MTU_PROBLEM = `Enter an MTU from ${MTU_MIN} to ${MTU_MAX}`
 
 export const deviceNameProblem = (name: string) => (/^[a-z0-9][a-z0-9-]{0,30}$/.test(name) ? undefined : "Use up to 31 small letters, digits and dashes, starting with a letter or digit.")
 

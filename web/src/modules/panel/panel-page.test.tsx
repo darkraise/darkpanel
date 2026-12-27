@@ -117,7 +117,7 @@ test.each(["80", "1023", "65536", "99999", "9443x", "-1", "1e3"])("the port %s i
   await user.type(within(form).getByLabelText("Port (optional)"), port)
   await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(within(form).getByLabelText("Port (optional)").getAttribute("aria-invalid")).toBe("true")
-  expect(within(form).getByText("Enter a whole number from 1024 to 65535.")).toBeTruthy()
+  expect(within(form).getByText("Enter a whole number from 1024 to 65535")).toBeTruthy()
   expect(ppPlanBodies(calls, "/plan")).toEqual([])
 })
 

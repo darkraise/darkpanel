@@ -189,26 +189,26 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
     const out: Record<string, unknown> = {}
     switch (kind) {
       case "s3":
-        if (!/^https:\/\/[^/\s]+\/?$/.test(v("endpoint"))) found.endpoint = "Enter an https URL of a host, such as https://s3.example.com."
-        need("bucket", "Enter the bucket.")
-        need("accessKeyId", "Enter the access key ID.")
+        if (!/^https:\/\/[^/\s]+\/?$/.test(v("endpoint"))) found.endpoint = "Enter an https URL of a host, such as https://s3.example.com"
+        need("bucket", "Enter the bucket")
+        need("accessKeyId", "Enter the access key ID")
         Object.assign(out, { endpoint: v("endpoint"), bucket: v("bucket"), prefix: v("prefix"), region: v("region"), accessKeyId: v("accessKeyId") })
-        secret("secretKey", out, stored(s3?.secretKeyStored), current ?? "Enter the secret access key.")
+        secret("secretKey", out, stored(s3?.secretKeyStored), current ?? "Enter the secret access key")
         break
       case "b2":
-        need("bucket", "Enter the bucket.")
-        if (!B2_REGION.test(v("region"))) found.region = "Enter the bucket's region, such as us-west-004."
-        need("keyId", "Enter the key ID.")
+        need("bucket", "Enter the bucket")
+        if (!B2_REGION.test(v("region"))) found.region = "Enter the bucket's region, such as us-west-004"
+        need("keyId", "Enter the key ID")
         Object.assign(out, { bucket: v("bucket"), prefix: v("prefix"), region: v("region"), keyId: v("keyId") })
-        secret("applicationKey", out, stored(b2?.applicationKeyStored), current ?? "Enter the application key.")
+        secret("applicationKey", out, stored(b2?.applicationKeyStored), current ?? "Enter the application key")
         break
       case "sftp": {
-        need("host", "Enter the server's host name or address.")
+        need("host", "Enter the server's host name or address")
         const port = Number(v("port"))
-        if (!/^[0-9]+$/.test(v("port")) || port < 1 || port > 65535) found.port = "Port must be 1 to 65535."
-        need("user", "Enter the user to sign in as.")
-        if (!v("basePath").startsWith("/")) found.basePath = "Enter an absolute path, such as /backups."
-        need("knownHosts", "Paste the server's known_hosts line.")
+        if (!/^[0-9]+$/.test(v("port")) || port < 1 || port > 65535) found.port = "Port must be 1 to 65535"
+        need("user", "Enter the user to sign in as")
+        if (!v("basePath").startsWith("/")) found.basePath = "Enter an absolute path, such as /backups"
+        need("knownHosts", "Paste the server's known_hosts line")
         Object.assign(out, { host: v("host"), port, user: v("user"), basePath: v("basePath"), knownHosts: v("knownHosts") })
         break
       }
@@ -219,7 +219,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
   function submit(form: HTMLFormElement) {
     const wrong: Errors = {}
     if (name.trim() === "") wrong.name = "Enter a name"
-    else if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
+    else if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens"
     const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong), ...(publicKey !== "" && newKeyPair && { newKeyPair }), ...(withhold.length > 0 && { withhold }) }
     setFound(wrong)
     plan.submit(form, Object.keys(wrong).length > 0 ? null : input)

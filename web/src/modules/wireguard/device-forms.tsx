@@ -52,7 +52,7 @@ function DeviceForm({ network, members, hidden, onAddress, onCancel, onPlanned }
   // A host can lose its address while the dialog is open.
   const hosts = free.filter((m) => chosen.includes(m.hostId)).map((m) => m.hostId)
   const problems = {
-    name: deviceNameProblem(name),
+    name: name === "" ? "Enter a name" : deviceNameProblem(name),
     hosts: hosts.length === 0 ? NO_HOST : undefined,
     key: ownKey ? keyProblem(key.trim()) : undefined,
   }

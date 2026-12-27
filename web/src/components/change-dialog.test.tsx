@@ -99,6 +99,7 @@ test.each<[string, Partial<ChangeDialogProps["target"]>, string, string | null]>
   ["jobs.job.delete", {}, "Delete", "destructive"],
   ["core.user.forget-tailnet-device", {}, "Forget", "destructive"],
   ["fail2ban.ban.remove", {}, "Unban", "default"],
+  ["tailscale.node.logout", {}, "Log out", "destructive"],
   ["jobs.job.create", {}, "Apply", "default"],
   ["system.docker.install", { applyLabel: "Install" }, "Install", "default"],
   ["databases.instance.remove", { applyLabel: "Remove instance", destructive: false }, "Remove instance", "default"],
@@ -647,7 +648,7 @@ test.each(["9", "901", "12.5", ""])("a revert timeout of %j keeps Apply disabled
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
   await user.clear(field)
   if (typed !== "") await user.type(field, typed)
-  expect(within(dialog).getByText("Enter a whole number of seconds from 10 to 900.").textContent).toBe("Enter a whole number of seconds from 10 to 900.")
+  expect(within(dialog).getByText("Enter a whole number of seconds from 10 to 900").textContent).toBe("Enter a whole number of seconds from 10 to 900")
   expect(field.getAttribute("aria-invalid")).toBe("true")
   const apply = within(dialog).getByRole("button", { name: "Apply" })
   expect(apply.hasAttribute("disabled")).toBe(true)

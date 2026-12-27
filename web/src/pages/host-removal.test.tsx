@@ -82,7 +82,7 @@ test("UX-5: a new token refuses a malformed address, then shows the token once",
   const address = await screen.findByLabelText("Controller address (optional)")
   await waitFor(() => expect(document.activeElement).toBe(address))
   await user.type(address, "not an address{Enter}")
-  screen.getByText("Enter host:port, such as panel.example.com:7443.")
+  screen.getByText("Enter host:port, such as panel.example.com:7443")
   expect(document.activeElement).toBe(address)
   await user.clear(address)
   await user.type(address, "10.0.0.1:7443")

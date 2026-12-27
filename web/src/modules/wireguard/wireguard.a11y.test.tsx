@@ -200,7 +200,7 @@ describe("the dialogs for hosts", () => {
     await menu("office", "Settings")
     await userEvent.setup().clear(await screen.findByLabelText("MTU"))
     await press("Review change")
-    await screen.findByText("Enter an MTU from 1280 to 1420.")
+    await screen.findByText("Enter an MTU from 1280 to 1420")
     await waitFor(() => expect(focusedName()).toBe("MTU"))
     await expectNoAxeViolations(await dialog("Settings of office"))
   })

@@ -317,7 +317,7 @@ function Applied({ applied, revertible, confirmLabel, doing, refusal, closeButto
         </div>
       )}
       {current.class === "composite" && <Steps changeId={current.id} />}
-      <Link to={`/changes/${encodeURIComponent(current.id)}`} className="text-sm underline-offset-4 hover:underline">
+      <Link to={`/changes/${encodeURIComponent(current.id)}`} className="text-sm underline underline-offset-4">
         View change
       </Link>
     </div>
@@ -535,7 +535,7 @@ export function ChangeDialogBody({ target, note, choices, input, plan: given, ap
                   />
                   <span id="change-confirm-timeout-help" className={timeoutSeconds === null ? "text-xs text-destructive-text" : "text-xs text-muted-foreground"}>
                     {timeoutSeconds === null
-                      ? `Enter a whole number of seconds from ${CONFIRM_TIMEOUT_MIN} to ${CONFIRM_TIMEOUT_MAX}.`
+                      ? `Enter a whole number of seconds from ${CONFIRM_TIMEOUT_MIN} to ${CONFIRM_TIMEOUT_MAX}`
                       : "Unless you confirm the change within this time, it is reverted on the host."}
                   </span>
                 </div>

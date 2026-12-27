@@ -20,7 +20,7 @@ const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]
 // form shares it.
 // eslint-disable-next-line react-refresh/only-export-components
 export function releaseError({ version, channel }: Release): string | undefined {
-  if (!SEMVER.test(version)) return "Enter a version such as 1.2.3."
+  if (!SEMVER.test(version)) return "Enter a version such as 1.2.3"
   return channel === "stable" && version.includes("-") ? `${version} is a pre-release: choose Beta.` : undefined
 }
 

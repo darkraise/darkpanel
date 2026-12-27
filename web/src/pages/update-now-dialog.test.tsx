@@ -10,7 +10,7 @@ const APPLY = "POST /api/v1/actions/core.update.rollout/v1/apply"
 
 test("UX-7: releaseError accepts semantic versions and refuses the rest", () => {
   for (const version of ["1.2.3", "0.0.1", "1.0.0-beta.1"]) expect(releaseError({ version, channel: "beta" })).toBeUndefined()
-  for (const version of ["", "v1.2.3", "1.2", "01.2.3", "1.2.3-"]) expect(releaseError({ version, channel: "stable" })).toBe("Enter a version such as 1.2.3.")
+  for (const version of ["", "v1.2.3", "1.2", "01.2.3", "1.2.3-"]) expect(releaseError({ version, channel: "stable" })).toBe("Enter a version such as 1.2.3")
 })
 
 test("a pre-release is refused on Stable, where none is ever published", async () => {
@@ -56,7 +56,7 @@ test("UX-7, UX-11: a bad version is refused by the field and keeps focus there",
   await user.click(screen.getByRole("button", { name: "Update now" }))
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Version")))
   await user.type(screen.getByLabelText("Version"), "v2{Enter}")
-  screen.getByText("Enter a version such as 1.2.3.")
+  screen.getByText("Enter a version such as 1.2.3")
   expect(document.activeElement).toBe(screen.getByLabelText("Version"))
   expect(calls).toHaveLength(0)
 })

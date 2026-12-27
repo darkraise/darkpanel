@@ -6,7 +6,7 @@ import type { Review } from "@/lib/reviews"
 import { EndpointField } from "./endpoint-field"
 import { AskedHosts, Needs } from "./parts"
 import type { HostOption } from "./types"
-import { DEVICES_OPEN, endpointOf, endpointProblem, HOSTS_OPEN, leftOut, nameProblem, NO_HOST, rangeProblem, reachedAt, SWITCH_NOTE, useAskedHosts, type Reached } from "./wireguard"
+import { DEVICES_OPEN, endpointOf, endpointProblem, HOSTS_OPEN, leftOut, NAME_RULE, nameProblem, NO_HOST, rangeProblem, reachedAt, SWITCH_NOTE, useAskedHosts, type Reached } from "./wireguard"
 
 const CREATE = "wireguard.network.create"
 const PORT_MIN = 1024
@@ -82,11 +82,11 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
   })
   const port = own && portText !== "" ? whole(portText, PORT_MIN, PORT_MAX) : undefined
   const problems = {
-    name: nameProblem(name),
+    name: name === "" ? "Enter a name" : nameProblem(name),
     hosts: picked.length === 0 ? NO_HOST : undefined,
     typed: picked.map(({ reached }) => endpointProblem(reached)).find((p) => p !== undefined),
     range: own && range !== "" ? rangeProblem(range) : undefined,
-    port: port === null ? `Enter a port from ${PORT_MIN} to ${PORT_MAX}.` : undefined,
+    port: port === null ? `Enter a port from ${PORT_MIN} to ${PORT_MAX}` : undefined,
   }
 
   // One that was ticked and cannot join any more says so itself.
@@ -140,7 +140,7 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
         label="Name"
         value={name}
         error={(submitted || name !== "" ? problems.name : undefined) ?? plan.refused.name}
-        note={`Also the name of the interface: wg-${name === "" ? "office" : name}`}
+        note={name === "" ? NAME_RULE : `Also the name of the interface: wg-${name}`}
         onChange={changing(setName)}
       />
       <div role="group" aria-labelledby="wg-new-hosts" className="flex flex-col gap-3">

@@ -94,7 +94,7 @@ function AddForm({ tunnels, onPlan }: { tunnels: TunnelView[]; onPlan: (pending:
     const host = hostname.trim()
     const svc = service.trim()
     if (tunnel === "" || host === "" || svc === "") {
-      setMessage("Choose a tunnel and enter the hostname and the service.")
+      setMessage("Choose a tunnel and enter the hostname and the service")
       return
     }
     setMessage(null)

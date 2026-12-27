@@ -40,7 +40,7 @@ test("tests and adds the ticked names only", async () => {
   const warned = within(screen.getByRole("table", { name: "Suggestions" })).getAllByRole("row").filter((r) => /tells whether the proxy answers, not whether the site does/.test(r.textContent))
   expect(warned.map((r) => within(r).getByRole("checkbox"))).toEqual([await tick("admin.example.com")])
   await user.click(screen.getByRole("button", { name: "Add monitors" }))
-  expect((await screen.findByRole("alert")).textContent).toBe("Tick the names you want first.")
+  expect((await screen.findByRole("alert")).textContent).toBe("Tick the names you want first")
 
   ;(await tick("admin.example.com")).focus()
   await user.keyboard(" ")

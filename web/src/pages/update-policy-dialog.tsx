@@ -60,8 +60,8 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
 
   function submit() {
     const next: { days?: string; time?: string } = {}
-    if (scheduled && days.length === 0) next.days = "Choose at least one day."
-    if (scheduled && !TIME.test(time)) next.time = "Enter a UTC time such as 03:00."
+    if (scheduled && days.length === 0) next.days = "Choose at least one day"
+    if (scheduled && !TIME.test(time)) next.time = "Enter a UTC time such as 03:00"
     setErrors(next)
     if (next.days !== undefined) return firstDay.current?.focus()
     if (next.time !== undefined) return timeField.current?.focus()

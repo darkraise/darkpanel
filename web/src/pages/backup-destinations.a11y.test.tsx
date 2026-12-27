@@ -79,11 +79,11 @@ const STATES: [string, StubHandler, () => Promise<unknown>][] = [
     await screen.findByText(/^Used by /)
   }],
   ["an S3 form", DEFAULT, () => form("S3")],
-  ["an S3 form with errors", DEFAULT, () => form("S3", "Enter the bucket.")],
+  ["an S3 form with errors", DEFAULT, () => form("S3", "Enter the bucket")],
   ["a B2 form", DEFAULT, () => form("B2")],
-  ["a B2 form with errors", DEFAULT, () => form("B2", "Enter the bucket.")],
+  ["a B2 form with errors", DEFAULT, () => form("B2", "Enter the bucket")],
   ["an SFTP form", DEFAULT, () => form("SFTP")],
-  ["an SFTP form with errors", DEFAULT, () => form("SFTP", "Paste the server's known_hosts line.")],
+  ["an SFTP form with errors", DEFAULT, () => form("SFTP", "Paste the server's known_hosts line")],
   ["the form of a stored SFTP destination", DEFAULT, async () => {
     await menu("Storage box", "Edit")
     await screen.findByRole("button", { name: "Copy public key" })

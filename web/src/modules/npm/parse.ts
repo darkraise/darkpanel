@@ -48,6 +48,6 @@ export function parseRules(text: string): RulesResult {
     }
     clients.push({ address, directive })
   }
-  if (clients.length === 0) return { ok: false, error: "Add at least one rule." }
+  if (clients.length === 0) return { ok: false, error: "Add at least one rule" }
   return { ok: true, clients }
 }
