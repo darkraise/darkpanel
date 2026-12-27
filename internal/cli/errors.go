@@ -23,6 +23,8 @@ const (
 	ExitUsage   = 2
 	ExitRefused = 3 // a guard failed or a prompt was declined
 	ExitAuth    = 4
+
+	exitInterrupted = 130 // as a shell gives for SIGINT
 )
 
 // usageError is a command line the CLI cannot act on: a missing or invalid

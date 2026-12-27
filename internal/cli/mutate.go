@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -75,14 +78,26 @@ type changeReader func(ctx context.Context, id string) (changeWire, json.RawMess
 
 // waitChange reads change ch again every changePoll until nothing but a person
 // moves it any more, and returns its last view and JSON. It says on standard
-// error that the change recovers, or that nobody answers.
+// error which change it waits for, that the change recovers, or that nobody
+// answers. SIGINT and SIGTERM end the waiting and not the change.
 func waitChange(cmd *cobra.Command, read changeReader, ch changeWire, raw json.RawMessage) (changeWire, json.RawMessage, error) {
-	ctx, answered, said := cmd.Context(), time.Now(), ""
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	answered, said := time.Now(), ""
+	ended := func() error {
+		if err := cmd.Context().Err(); err != nil {
+			return err
+		}
+		return ExitWith(exitInterrupted, fmt.Errorf("no longer waiting; change %s goes on; see how it ends with: darkpanel change show %s", ch.ID, ch.ID))
+	}
 	say := func(format string, args ...any) {
 		if s := sanitize(fmt.Sprintf(format, args...)); s != said {
 			said = s
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), s)
 		}
+	}
+	if ch.State == core.StateApplying || ch.State == core.StateUndoing {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
 	}
 	for {
 		switch ch.State {
@@ -94,7 +109,7 @@ func waitChange(cmd *cobra.Command, read changeReader, ch changeWire, raw json.R
 		}
 		select {
 		case <-ctx.Done():
-			return changeWire{}, nil, ctx.Err()
+			return changeWire{}, nil, ended()
 		case <-time.After(changePoll):
 		}
 		next, nextRaw, err := read(ctx, ch.ID)
@@ -103,7 +118,7 @@ func waitChange(cmd *cobra.Command, read changeReader, ch changeWire, raw json.R
 		case err == nil:
 			ch, raw, answered = next, nextRaw, time.Now()
 		case ctx.Err() != nil:
-			return changeWire{}, nil, ctx.Err()
+			return changeWire{}, nil, ended()
 		case errors.As(err, &refusal) && refusal.Status < http.StatusInternalServerError, time.Since(answered) >= changeSilence:
 			return changeWire{}, nil, fmt.Errorf("change %s was %s and may still run: %w; see how it ended with: darkpanel change show %s",
 				ch.ID, ch.State, err, ch.ID)

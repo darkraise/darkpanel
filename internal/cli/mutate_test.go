@@ -1,12 +1,17 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/darkraise/darkpanel/internal/core"
 )
@@ -475,7 +480,7 @@ func TestLongRunningSecretOutputTaken(t *testing.T) {
 			"connectionString: postgresql://app:pw-1@darkpanel-db-pg1:5432/app\n" +
 			"password: pw-1\n" +
 			"\nThe connectionString and password above will not be shown again; store them now.\n"
-		if code != 0 || out != want || errOut != "" {
+		if code != 0 || out != want || errOut != "Change c 1: applying\n" {
 			t.Errorf("exit %d\nout %q\nwant %q\nerr %q", code, out, want, errOut)
 		}
 	})
@@ -496,7 +501,7 @@ func TestLongRunningSecretOutputTaken(t *testing.T) {
 		base := newFakeAPI(t, testToken, append(upTo("completed", redacted), gone)...)
 		out, errOut, code := cli.run(t, args(base)...)
 		want := plan + "Change c 1: completed\nconnectionString: [redacted]\npassword: [redacted]\n"
-		wantErr := "The secret outputs of change c 1 were already taken or are older than 24 hours; they cannot be shown again.\n"
+		wantErr := "Change c 1: applying\nThe secret outputs of change c 1 were already taken or are older than 24 hours; they cannot be shown again.\n"
 		if code != 0 || out != want || errOut != wantErr {
 			t.Errorf("exit %d\nout %q\nwant %q\nerr %q\nwant %q", code, out, want, errOut, wantErr)
 		}
@@ -518,7 +523,7 @@ func TestLongRunningSecretOutputTaken(t *testing.T) {
 		base := newFakeAPI(t, testToken, upTo("failed",
 			`"revertDeadline":null,"output":null,"error":{"code":"unavailable","message":"not healthy"},"compensatedBy":null`)...)
 		out, errOut, code := cli.run(t, args(base)...)
-		if code != ExitError || !strings.Contains(out, "Change c 1: failed") || errOut != "darkpanel: change c 1 failed: not healthy (unavailable)\n" {
+		if code != ExitError || !strings.Contains(out, "Change c 1: failed") || errOut != "Change c 1: applying\ndarkpanel: change c 1 failed: not healthy (unavailable)\n" {
 			t.Errorf("exit %d\nout %q\nerr %q", code, out, errOut)
 		}
 	})
@@ -590,5 +595,33 @@ func TestHostsByNameInTheInput(t *testing.T) {
 	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "module", "list", "--host-id", "tools", "--url", url); code != ExitUsage ||
 		errOut != "darkpanel: no host \"tools\"; hosts: "+id1+" (web)\n" {
 		t.Errorf("an unknown name: exit %d, err %q", code, errOut)
+	}
+}
+
+// TestWaitNamesTheChangeAndLeavesIt: the change is named as soon as it runs,
+// and a signal ends the waiting, says that the change goes on, and is no silent
+// death of the command.
+func TestWaitNamesTheChangeAndLeavesIt(t *testing.T) {
+	saved := changePoll
+	changePoll = time.Millisecond
+	t.Cleanup(func() { changePoll = saved })
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		cmd, errOut := &cobra.Command{}, &strings.Builder{}
+		cmd.SetErr(errOut)
+		cmd.SetContext(context.Background())
+		read := func(ctx context.Context, _ string) (changeWire, json.RawMessage, error) {
+			if err := syscall.Kill(os.Getpid(), sig); err != nil {
+				t.Fatal(err)
+			}
+			<-ctx.Done()
+			return changeWire{}, nil, ctx.Err()
+		}
+		_, _, err := waitChange(cmd, read, changeWire{ID: "c1", State: core.StateApplying}, nil)
+		if ExitCode(err) != 130 || !strings.Contains(err.Error(), "change c1 goes on; see how it ends with: darkpanel change show c1") {
+			t.Errorf("%v: exit %d, %v", sig, ExitCode(err), err)
+		}
+		if errOut.String() != "Change c1: applying\n" {
+			t.Errorf("%v: standard error %q", sig, errOut)
+		}
 	}
 }

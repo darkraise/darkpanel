@@ -25,9 +25,10 @@ prefix: `core.audit.list` is `darkpanel audit list`. The
 Commands name a host by its id or its name, in `--host` as well as in flags such
 as `--host-id` and `--hosts`. `darkpanel host list` shows both.
 
-A command that changes something waits until its change has ended, also while the
-host or the controller starts again. It says how the change ended, and so does
-its exit status:
+A command that changes something names its change on standard error and waits until
+it has ended, also while the host or the controller starts again. Ctrl-C ends the
+waiting, with status 130, and not the change. The command says how the change
+ended, and so does its exit status:
 
 | Status | Meaning |
 |---|---|

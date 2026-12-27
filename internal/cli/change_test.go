@@ -184,8 +184,8 @@ func TestAnApplyEndsAsItsChangeEnds(t *testing.T) {
 				!strings.Contains(errOut, c.says) {
 				t.Errorf("exit %d, out %q, err %q; want exit %d, the change %s, %q and %q", code, out, errOut, c.code, end, c.prints, c.says)
 			}
-			if c.says == "" && errOut != "" {
-				t.Errorf("err %q, want nothing", errOut)
+			if c.says == "" && errOut != "Change c1: applying\n" {
+				t.Errorf("err %q, want the change named alone", errOut)
 			}
 			if offline := strings.Contains(errOut, "waiting up to 10m0s"); offline != slices.Contains(c.reads, away) {
 				t.Errorf("err %q; want it said once the host is away, and only then", errOut)
@@ -270,7 +270,7 @@ func TestAChangeWhoseEndIsUnknown(t *testing.T) {
 	t.Run("for too long", func(t *testing.T) {
 		changeSilence = 0
 		errOut, code := run(t, append([]exchange{applied}, reading("demo.item.add", "compensable", away)...)...)
-		want := "darkpanel: change c1 was applying and may still run: host h1 is offline (host.offline); " +
+		want := "Change c1: applying\ndarkpanel: change c1 was applying and may still run: host h1 is offline (host.offline); " +
 			"see how it ended with: darkpanel change show c1\n"
 		if code != ExitError || errOut != want {
 			t.Errorf("exit %d, err %q; want exit 1 and %q", code, errOut, want)
@@ -280,7 +280,7 @@ func TestAChangeWhoseEndIsUnknown(t *testing.T) {
 		changeSilence = time.Minute
 		errOut, code := run(t, applied, exchange{method: "GET", path: "/api/v1/changes/c1", status: 401, problem: true,
 			reply: `{"type":"about:blank","title":"t","status":401,"detail":"the token has expired","code":"auth.unauthenticated"}`})
-		want := "darkpanel: change c1 was applying and may still run: the token has expired (auth.unauthenticated); " +
+		want := "Change c1: applying\ndarkpanel: change c1 was applying and may still run: the token has expired (auth.unauthenticated); " +
 			"see how it ended with: darkpanel change show c1\n"
 		if code != ExitAuth || errOut != want {
 			t.Errorf("exit %d, err %q; want exit 4 at once and %q", code, errOut, want)
@@ -330,7 +330,7 @@ func TestChangeUndo(t *testing.T) {
 		"Repair it with: darkpanel change repair c2\n" +
 		"Or give it up with: darkpanel change release c2 --reason <why>\n"
 	if code != ExitError || out != wantOut ||
-		errOut != "darkpanel: change c2 needs_repair: effect 1 (demo.item:i1) is unresolved (core.needs_repair)\n" {
+		errOut != "Change c2: undoing\ndarkpanel: change c2 needs_repair: effect 1 (demo.item:i1) is unresolved (core.needs_repair)\n" {
 		t.Errorf("undo to needs_repair: exit %d\nout %q\nwant %q\nerr %q", code, out, wantOut, errOut)
 	}
 }
