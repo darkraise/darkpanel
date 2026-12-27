@@ -344,7 +344,9 @@ seconds to end. A page or a command that still waits then gets "Unavailable"
 (`unavailable`): ask again a moment later. A web page that stays open over an update
 loads itself again when it needs a part that the new version does not have. "This page
 could not be loaded" means that the controller did not answer: choose Reload once it
-runs. What else is under way when they stop:
+runs. A page that is open says "No connection to the controller" once that has
+been gone for 10 seconds; what it shows is then of before that time. A fifth open tab
+of one user gets no live updates and says so. What else is under way when they stop:
 
 - A change on a host goes on there. Applying its plan again shows the change and
   does nothing twice. A command that is run again makes a plan of its own: look at

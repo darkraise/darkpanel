@@ -8,6 +8,7 @@ import { SidebarLayout, type NavGroup, type NavItem } from "darkraise-ui/layout"
 import { HOSTS_QUERY_KEY, errorMessage, getListenerState, listHosts } from "@/api/client"
 import { connectEvents } from "@/api/events"
 import type { Host } from "@/api/types"
+import { LostConnection } from "@/components/lost-connection"
 import { PageBoundary } from "@/components/page-boundary"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -97,7 +98,8 @@ export function Shell() {
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const { none } = useSeenHosts()
   const admin = isAdmin(session)
-  useEffect(() => connectEvents(client), [client])
+  const [lostSince, setLostSince] = useState<string | null>(null)
+  useEffect(() => connectEvents(client, undefined, (live) => setLostSince((since) => (live ? null : (since ?? new Date().toISOString())))), [client])
 
   async function logOut() {
     setLogoutError(null)
@@ -127,6 +129,7 @@ export function Shell() {
         </>
       }
     >
+      {lostSince !== null && <LostConnection since={lostSince} />}
       {logoutError !== null && (
         <Alert variant="destructive" role="alert" className="mb-4">
           <AlertDescription>{logoutError}</AlertDescription>

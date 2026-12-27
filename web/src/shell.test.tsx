@@ -251,3 +251,23 @@ test("every page shows the panel-exposure banner above its content, linking to t
   expect(banner.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.getByRole("link", { name: "Remove the panel exposure" }).getAttribute("href")).toBe("/hosts/h1/panel")
 })
+
+test.each([
+  ["the controller is gone", 502, "bad_gateway", /^No connection to the controller since /],
+  ["too many tabs are open", 429, "request.rate_limited", /^This tab gets no live updates/],
+])("a page whose live updates have ended says so after some seconds: %s", async (_, status, code, text) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    renderShell({ body: bound }, "/", undefined, [], undefined, { "GET /api/v1/events": problem(status, code, code) })
+    await screen.findByText("Hosts content")
+    act(() => EvtSource.instances[EvtSource.instances.length - 1]?.fail())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(screen.queryByText(text)).toBeNull()
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(await screen.findByText(text)).toBeTruthy()
+    act(() => void EvtSource.instances[EvtSource.instances.length - 1]?.dispatchEvent(new Event("open")))
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull())
+  } finally {
+    vi.useRealTimers()
+  }
+})

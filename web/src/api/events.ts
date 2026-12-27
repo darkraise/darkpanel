@@ -66,8 +66,13 @@ function refetchDockerLists(client: QueryClient, { hostId, state }: Partial<Reco
 // because its first request carries no last id; its own later reconnects
 // carry one. An event whose data cannot be read names nothing, so it
 // refetches like a reset too. Open queries are refetched, but for those of
-// NOT_REFETCHED. The returned function closes the stream.
-export function connectEvents(client: QueryClient, factory: EventSourceFactory = (url) => new EventSource(url)): () => void {
+// NOT_REFETCHED. onLive hears whether the stream is open, each time that it is
+// known. The returned function closes the stream.
+export function connectEvents(
+  client: QueryClient,
+  factory: EventSourceFactory = (url) => new EventSource(url),
+  onLive: (live: boolean) => void = () => undefined,
+): () => void {
   let source: EventSource
   let timer: ReturnType<typeof setTimeout> | undefined
   let delay = MIN_RETRY_MS
@@ -114,13 +119,16 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
     next.addEventListener("reset", refetchAll)
     next.addEventListener("open", () => {
       delay = MIN_RETRY_MS
+      onLive(true)
       if (refetchOnOpen) {
         refetchOnOpen = false
         refetchAll()
       }
     })
     next.addEventListener("error", () => {
-      if (stopped || next.readyState !== CLOSED) return
+      if (stopped) return
+      onLive(false)
+      if (next.readyState !== CLOSED) return
       timer = setTimeout(() => {
         timer = undefined
         attach(factory("/api/v1/events"), true)
