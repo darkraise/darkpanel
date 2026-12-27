@@ -290,6 +290,18 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 var notReady = lazyregexp.New(`(?m)^psql: error: connection to server .* failed: (?:FATAL:\s+the database system is |No such file or directory|Connection refused)|` +
 	`^ERROR 2002 \(HY000\)`)
 
+// whyNoExec says why Docker runs nothing in an instance's container, from the
+// conflict it answered.
+func whyNoExec(err error) string {
+	switch text := err.Error(); {
+	case strings.Contains(text, "is paused"):
+		return "is paused; resume its container with docker unpause on the host"
+	case strings.Contains(text, "is restarting"):
+		return "takes no connections now, as its container restarts; try again in a moment"
+	}
+	return "is not running; start it"
+}
+
 // execUpTo is execScript with a limit of its own: an answer is cut after
 // limit bytes.
 func execUpTo(ctx context.Context, api Execer, inst Instance, limit int, db, stmt string, vars map[string]string, secrets ...string) ([]byte, error) {
@@ -322,7 +334,10 @@ func execUpTo(ctx context.Context, api Execer, inst Instance, limit int, db, stm
 	}
 	out := limitedBuffer{max: limit}
 	code, tail, err := attach(ctx, api, inst, ec, strings.NewReader(stmt), &out)
-	if dockerapi.IsConflict(err) || code != 0 && notReady.MatchString(string(tail)) {
+	if dockerapi.IsConflict(err) {
+		return nil, errcode.New(errcode.DatabasesNotReady, "instance "+inst.Name+" "+whyNoExec(err))
+	}
+	if code != 0 && notReady.MatchString(string(tail)) {
 		return nil, errcode.New(errcode.DatabasesNotReady, "instance "+inst.Name+" takes no connections now, as while it starts or stops; try again in a moment")
 	}
 	if err != nil {

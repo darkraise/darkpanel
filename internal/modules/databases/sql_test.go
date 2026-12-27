@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -785,4 +786,27 @@ func TestStatementWhileTheEngineIsNotReady(t *testing.T) {
 			t.Errorf("%q: %v, want %s", c.stderr, err, c.want)
 		}
 	}
+}
+
+// Docker starts nothing in a container that does not run, and no wait helps there.
+func TestStatementInAContainerThatDoesNotRun(t *testing.T) {
+	inst := Instance{Name: "pg1", Engine: EnginePostgres, Major: "17", Container: "darkpanel-db-pg1"}
+	for message, want := range map[string]string{
+		"container 0123 is not running":                                     "instance pg1 is not running; start it",
+		"container 0123 is paused, unpause the container before exec":       "instance pg1 is paused; resume its container with docker unpause on the host",
+		"Container 0123 is restarting, wait until the container is running": "instance pg1 takes no connections now, as its container restarts; try again in a moment",
+	} {
+		d := conflictExec{message}
+		_, err := execSQL(t.Context(), d, inst, "", "SELECT 1;", nil)
+		if e := errcode.From(err); e.Code != errcode.DatabasesNotReady || e.Detail != want {
+			t.Errorf("%q: %v, want %q", message, err, want)
+		}
+	}
+}
+
+// conflictExec is an Engine that refuses every exec with its message.
+type conflictExec struct{ message string }
+
+func (d conflictExec) ExecAttach(context.Context, string, dockerapi.ExecCreate, io.Reader, io.Writer) (int, []byte, error) {
+	return 0, nil, &dockerapi.APIError{StatusCode: http.StatusConflict, Message: d.message}
 }
