@@ -1,15 +1,15 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowDown } from "lucide-react"
+import { ArrowDown, ScrollText } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { Picker } from "@/components/form-dialog"
 import { errorMessage, readAction } from "@/api/client"
+import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { StreamEndNotice } from "@/modules/docker/stream-end"
 import { streamEnd, streamUrl, type StreamEnd } from "@/modules/docker/stream"
@@ -22,6 +22,8 @@ const SINCE: [string, string, number][] = [
   ["1d", "Last day", 86400],
   ["all", "Any time", 0],
 ]
+// The choice that starts where the page that opens the journal says.
+const FROM = "from"
 
 const DRAW_MS = 100
 // A stream that lasted this long was no failure to connect.
@@ -33,6 +35,7 @@ interface Filters {
   unit: string
   priority: string // "" for every priority
   since: string
+  from?: string
 }
 
 function params(f: Filters, now: number): Record<string, string> {
@@ -41,6 +44,7 @@ function params(f: Filters, now: number): Record<string, string> {
   if (f.priority !== "") p.priority = f.priority
   const window = SINCE.find(([id]) => id === f.since)?.[2] ?? 0
   if (window > 0) p.since = String(Math.floor(now / 1000) - window)
+  if (f.since === FROM && f.from !== undefined) p.since = String(Math.floor(Date.parse(f.from) / 1000))
   return p
 }
 
@@ -61,7 +65,7 @@ function useFollow(hostId: string, f: Filters, on: boolean): Followed {
   const [status, setStatus] = useState<FollowStatus>("connecting")
   const [end, setEnd] = useState<StreamEnd | null>(null)
   const goOn = useRef(() => {})
-  const key = `${hostId} ${f.unit} ${f.priority} ${f.since} ${String(on)}`
+  const key = `${hostId} ${f.unit} ${f.priority} ${f.since} ${f.from ?? ""} ${String(on)}`
   const [seen, setSeen] = useState(key)
   if (seen !== key) {
     setSeen(key)
@@ -204,7 +208,7 @@ function Lines({ entries, follow, onPaused }: { entries: JournalLine[]; follow: 
         pinned.current = bottom
         if (follow) onPaused(!bottom)
       }}
-      className="max-h-[28rem] overflow-auto rounded-md bg-muted p-3 font-mono text-xs"
+      className="max-h-[max(16rem,calc(100dvh-20rem))] overflow-auto rounded-md bg-muted p-3 font-mono text-xs"
     >
       <ol className="@container">
         {entries.map((e) => (
@@ -215,18 +219,29 @@ function Lines({ entries, follow, onPaused }: { entries: JournalLine[]; follow: 
   )
 }
 
+export interface JournalPanelProps {
+  hostId: string
+  unit: string
+  // Without it the journal stays with unit, and the panel has no field for another.
+  onUnitChange?: (unit: string) => void
+  // A time to start from, offered under label beside the usual ranges and chosen first.
+  from?: { time: string; label: string }
+  // The range chosen first where from is not given.
+  range?: string
+}
+
 // JournalPanel lists journal entries by unit, priority and time, and follows
-// new ones (UI-2, UX-3). unit is controlled so View logs can set it.
-export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; unit: string; onUnitChange: (unit: string) => void }) {
+// new ones (UI-2, UX-3).
+export function JournalPanel({ hostId, unit, onUnitChange, from, range = "1h" }: JournalPanelProps) {
   const [priority, setPriority] = useState("6")
-  const [since, setSince] = useState("1h")
+  const [since, setSince] = useState(from === undefined ? range : FROM)
   const [follow, setFollow] = useState(true)
   const [paused, setPaused] = useState(false)
   const [jump, setJump] = useState(0)
-  const filters: Filters = { unit, priority, since }
+  const filters: Filters = { unit, priority, since, from: from?.time }
   const followed = useFollow(hostId, filters, follow)
   const page = useQuery({
-    queryKey: ["journal", hostId, unit, priority, since],
+    queryKey: ["journal", hostId, unit, priority, since, from?.time],
     queryFn: () => readAction<{ entries: JournalEntry[]; more: boolean }>("services.journal.query", 1, { ...numeric(params(filters, Date.now())) }, hostId),
     enabled: !follow,
   })
@@ -235,15 +250,14 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
   const entries = follow ? followed.lines : readLines
 
   return (
-    <section aria-labelledby="journal-heading" className="flex flex-col gap-3">
-      <h3 id="journal-heading" className="text-base font-semibold">
-        Journal
-      </h3>
+    <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="journal-unit">Unit</Label>
-          <Input id="journal-unit" value={unit} placeholder="Every unit" onChange={(e) => onUnitChange(e.target.value.trim())} />
-        </div>
+        {onUnitChange !== undefined && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="journal-unit">Unit</Label>
+            <Input id="journal-unit" value={unit} placeholder="Every unit" onChange={(e) => onUnitChange(e.target.value.trim())} />
+          </div>
+        )}
         <div className="w-60">
           <Picker
             id="journal-priority"
@@ -254,7 +268,7 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
           />
         </div>
         <div className="w-40">
-          <Picker id="journal-since" label="Since" value={since} options={SINCE.map(([id, label]) => [id, label])} onChange={setSince} />
+          <Picker id="journal-since" label="Since" value={since} options={[...(from === undefined ? [] : [[FROM, from.label] as [string, string]]), ...SINCE.map(([id, label]): [string, string] => [id, label])]} onChange={setSince} />
         </div>
         <div className="flex items-center gap-2 pb-2">
           <Switch
@@ -317,7 +331,7 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
           <Skeleton className="h-5 w-full" />
         </div>
       ) : entries.length === 0 ? (
-        <EmptyState title="No journal entries match" description="Widen the priority or the time range." />
+        <Empty icon={ScrollText} title="No journal entries match" description="Widen the priority or the time range." />
       ) : (
         <>
           <Lines key={jump} entries={entries} follow={follow} onPaused={setPaused} />
@@ -327,7 +341,7 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
           )}
         </>
       )}
-    </section>
+    </div>
   )
 }
 

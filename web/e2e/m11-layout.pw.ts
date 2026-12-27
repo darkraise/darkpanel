@@ -317,15 +317,17 @@ for (const theme of THEMES) {
     test(`services worst case at ${label}`, async ({ page }) => {
       await boot(page, { ...here, worst: true })
       await page.goto(tab("services"))
-      await expect(page.getByRole("heading", { name: "Journal", exact: true })).toBeVisible()
+      await expect(page.getByRole("button", { name: "Journal", exact: true })).toBeVisible()
       const rows = page.locator("main table").first().locator("tbody tr")
-      await expect(rows).toHaveCount(400)
+      await expect(rows).toHaveCount(100)
+      await expect(page.getByText("Showing 100 of 400", { exact: true })).toBeVisible()
       const first = rows.first().locator("span[title]").first()
       const name = await first.getAttribute("title")
       expect(name?.length, "the tooltip holds the whole 120-character name").toBe(120)
       // A card has room for the whole name, where a phone shows no tooltip.
       expect(await first.evaluate((el) => el.scrollWidth > el.clientWidth), "the long name is truncated in the table alone").toBe(vp.width === 1440)
       await expect(rows.getByText("Failed", { exact: true }).first()).toBeVisible()
+      await page.getByRole("button", { name: "Journal", exact: true }).click()
       await journal.open(page)
       await journal.emit(page, m11.journalEntries(2100))
       const log = page.getByRole("log", { name: "Journal entries" })
@@ -365,8 +367,10 @@ for (const theme of THEMES) {
       await page.getByRole("combobox", { name: "State" }).click()
       await page.getByRole("option", { name: "All states" }).click()
 
-      // The keyboard walk: the search field, the state filter, the table's scroller, then the first row's menu.
+      // The keyboard walk: the search field, the type and state filters, the table's scroller, then the first row's menu.
       await search.focus()
+      await page.keyboard.press("Tab")
+      await expect(page.getByLabel("Type")).toBeFocused()
       await page.keyboard.press("Tab")
       await expect(page.getByLabel("State")).toBeFocused()
       await page.keyboard.press("Tab")
@@ -376,14 +380,13 @@ for (const theme of THEMES) {
 
       await trigger.focus()
       await page.keyboard.press("Enter")
-      for (const item of ["Start", "Stop", "Restart", "Reload", "Enable", "Disable", "View logs"]) await expect(page.getByRole("menuitem", { name: item, exact: true })).toBeVisible()
+      for (const item of ["View logs", "Stop", "Restart", "Reload", "Disable"]) await expect(page.getByRole("menuitem", { name: item, exact: true })).toBeVisible()
       await snap(page, here, "services", "menu")
       await page.keyboard.press("Escape")
       await expect(trigger).toBeFocused()
 
       await page.getByRole("button", { name: "Actions for darkpanel-agent.service", exact: true }).click()
-      await expect(page.getByRole("menuitem", { name: /^Restart/ })).toHaveAttribute("aria-disabled", "true")
-      await expect(page.getByText("Darkpanel manages its own units").first()).toBeVisible()
+      await expect(page.getByRole("menuitem", { name: "Darkpanel manages its own units", exact: true })).toHaveAttribute("aria-disabled", "true")
       await snap(page, here, "services", "own-unit-menu")
       await page.keyboard.press("Escape")
 
@@ -408,7 +411,7 @@ for (const theme of THEMES) {
 
       await trigger.click()
       await page.getByRole("menuitem", { name: "View logs", exact: true }).click()
-      await expect(page.getByLabel("Unit", { exact: true })).toHaveValue("nginx.service")
+      await expect(dialogOf(page, "Logs of nginx.service")).toBeVisible()
       await snap(page, here, "services", "view-logs")
     })
 
@@ -416,7 +419,7 @@ for (const theme of THEMES) {
     test(`journal states at ${label}`, async ({ page }) => {
       await boot(page, here)
       await page.goto(tab("services"))
-      await expect(page.getByRole("heading", { name: "Journal", exact: true })).toBeVisible()
+      await page.getByRole("button", { name: "Journal", exact: true }).click()
       await journal.open(page)
       await journal.emit(page, m11.journalEntries(120))
       const log = page.getByRole("log", { name: "Journal entries" })
@@ -657,7 +660,7 @@ for (const theme of THEMES) {
       await page.goto(tab("services"))
       await expect(page.getByRole("button", { name: "Actions for nginx.service", exact: true })).toBeVisible()
       await page.getByRole("button", { name: "Actions for nginx.service", exact: true }).click()
-      for (const item of ["Start", "Stop", "Restart", "Reload", "View logs"]) await expect(page.getByRole("menuitem", { name: item, exact: true })).toBeVisible()
+      for (const item of ["Stop", "Restart", "Reload", "View logs"]) await expect(page.getByRole("menuitem", { name: item, exact: true })).toBeVisible()
       for (const gone of ["Enable", "Disable"]) await expect(page.getByRole("menuitem", { name: gone, exact: true }), `an operator has no ${gone}`).toHaveCount(0)
       await snap(page, here, "services", "operator-menu")
       await page.keyboard.press("Escape")
@@ -699,7 +702,7 @@ for (const theme of THEMES) {
         route.fulfill(ok({ ...m11.jobsDefault, jobs: m11.jobsDefault.jobs.map((j) => withoutCommand(j)), cron: m11.jobsDefault.cron.map((c) => withoutCommand(c)) })),
       )
       await page.goto(tab("services"))
-      await expect(page.getByRole("heading", { name: "Journal", exact: true })).toBeVisible()
+      await expect(page.getByRole("button", { name: "Journal", exact: true })).toBeVisible()
       await expect(page.locator("main table").first().locator("tbody tr").first()).toBeVisible()
       await expect(page.getByRole("button", { name: /^Actions for / })).toHaveCount(0)
       await expect(page.getByRole("columnheader", { name: "Actions" })).toHaveCount(0)
@@ -1016,7 +1019,7 @@ for (const theme of THEMES) {
         })
       })
       await page.goto(tab("services"))
-      await expect(page.getByRole("heading", { name: "Journal", exact: true })).toBeVisible()
+      await expect(page.getByRole("button", { name: "Journal", exact: true })).toBeVisible()
       expect(xterm, "xterm is not fetched outside the console route").toEqual([])
       await page.goto(tab("console"))
       await expect(dialogOf(page, "Enter your authenticator code")).toBeVisible()

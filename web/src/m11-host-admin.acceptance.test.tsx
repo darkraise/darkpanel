@@ -41,17 +41,17 @@ describe("A64: roles hide what a role cannot use", () => {
     expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull()
   })
 
-  test("A64: an operator's menu has Start, Stop, Restart, Reload and no Enable or Disable", async () => {
+  test("A64: an operator's menu of a running unit has Stop, Restart, Reload and no Enable or Disable", async () => {
     services("operate")
     const user = userEvent.setup()
     await screen.findByText("nginx.service")
     await user.click(screen.getByRole("button", { name: "Actions for nginx.service" }))
     const names = (await screen.findAllByRole("menuitem")).map((i) => i.textContent ?? "")
-    for (const wanted of ["Start", "Stop", "Restart", "Reload"]) expect(names.some((n) => n.startsWith(wanted))).toBe(true)
+    for (const wanted of ["Stop", "Restart", "Reload"]) expect(names.some((n) => n.startsWith(wanted))).toBe(true)
     expect(names.some((n) => /Enable|Disable/.test(n))).toBe(false)
   })
 
-  test("A64: an admin's menu adds Enable and Disable", async () => {
+  test("A64: an admin's menu adds Enable or Disable", async () => {
     services("admin")
     const user = userEvent.setup()
     await screen.findByText("nginx.service")
@@ -98,7 +98,7 @@ describe("A65: services flow", () => {
     await screen.findByText("darkpanel-agent.service")
     await user.click(screen.getByRole("button", { name: "Actions for darkpanel-agent.service" }))
     const items = await screen.findAllByRole("menuitem")
-    const mutating = items.filter((i) => /^(Start|Stop|Restart|Reload|Enable|Disable)/.test(i.textContent ?? ""))
+    const mutating = items.filter((i) => i.textContent !== "View logs")
     expect(mutating.length).toBeGreaterThan(0)
     for (const item of mutating) {
       expect(item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled")).not.toBeNull()
@@ -111,7 +111,7 @@ describe("A65: services flow", () => {
     await screen.findByText("nginx.service")
     await user.click(screen.getByRole("button", { name: "Actions for nginx.service" }))
     await user.click(await screen.findByRole("menuitem", { name: "View logs" }))
-    await waitFor(() => expect((screen.getByLabelText("Unit") as HTMLInputElement).value).toBe("nginx.service"))
+    expect(await screen.findByRole("dialog", { name: "Logs of nginx.service" })).toBeTruthy()
   })
 })
 

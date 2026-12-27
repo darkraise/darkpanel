@@ -12,7 +12,7 @@ test("restart a service by keyboard", async ({ page }) => {
   await expect(trigger).toBeVisible()
   // Tab from the State filter to the first row menus until nginx's has focus.
   await page.getByLabel("State").focus()
-  for (let i = 0; i < 12 && !(await trigger.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab")
+  for (let i = 0; i < 16 && !(await trigger.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab")
   await expect(trigger).toBeFocused()
   await page.keyboard.press("Enter")
   const item = page.getByRole("menuitem", { name: "Restart", exact: true })
@@ -34,7 +34,7 @@ for (const width of [375, 768, 1440]) {
     await mockApi(page, { signedIn: true, m11: true, worstCase: true })
     await page.setViewportSize({ width, height: 900 })
     await page.goto(url(`/hosts/${HOST_ID}/services`))
-    await expect(page.getByRole("heading", { name: "Journal", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Journal", exact: true })).toBeVisible()
     await expect(page.getByRole("row").nth(1)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })

@@ -3,16 +3,20 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
 import { unitsDefault, unitsWorst } from "@/modules/m11-fixtures"
-import { choose, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
-import { ServicesPage } from "./services-page"
+import { EvtSource } from "@/test/evt-source"
+import { choose, makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { ServicesPage, type Unit } from "./services-page"
 
 const LIST = "POST /api/v1/hosts/h1/actions/services.unit.list/v1/read"
 const AVAILABILITY = "GET /api/v1/hosts/h1/modules/services/availability"
 
-function render(list: StubHandler, hostScope: Scope = "admin", extra: Record<string, StubHandler> = {}) {
+function render(list: StubHandler, hostScope: Scope = "admin", extra: Record<string, StubHandler> = {}, path = "/") {
   stubFetch({ [LIST]: list, [AVAILABILITY]: { body: { module: "services", available: true, reason: null, actions: [] } }, ...extra })
-  return renderWithProviders(<ServicesPage hostId="h1" />, { hostScope })
+  return renderWithProviders(<ServicesPage hostId="h1" />, { hostScope, path })
 }
+
+// followed are the units whose journal is open, null for that of the whole host.
+const followed = () => EvtSource.instances.filter((e) => e.url.includes("journal-follow")).map((e) => new URL(e.url, "http://localhost").searchParams.get("unit"))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -52,12 +56,17 @@ describe("state matrix", () => {
     expect(within(rows[0] as HTMLElement).getByText("Failed")).toBeTruthy()
   })
 
-  test("400 units render and a 120-character name is truncated with its full name in a tooltip", async () => {
+  test("400 units show 100 at a time, and a 120-character name is truncated with its full name in a tooltip", async () => {
     render({ body: { output: { units: unitsWorst } } })
-    const name = unitsWorst[0]?.name ?? ""
+    const name = unitsWorst[3]?.name ?? ""
     expect(name).toHaveLength(120)
     const cell = await screen.findByText(name)
-    expect(screen.getAllByRole("row")).toHaveLength(401)
+    expect(screen.getAllByRole("row")).toHaveLength(101)
+    expect(screen.getByText("Showing 100 of 400")).toBeTruthy()
+    expect(screen.getByText(/^400 of \d+ units$/)).toBeTruthy()
+    // Those that failed stand first.
+    expect(within(screen.getAllByRole("row")[40] as HTMLElement).getByText("Failed")).toBeTruthy()
+    expect(within(screen.getAllByRole("row")[41] as HTMLElement).getByText("Running")).toBeTruthy()
     expect(cell.className).toContain("truncate")
     expect(cell.getAttribute("title")).toBe(name)
   }, 20_000)
@@ -113,32 +122,33 @@ describe("menus by unit and role", () => {
     }
   })
 
-  test("darkpanel-agent.service shows its menu items disabled with the reason", async () => {
-    render({ body: { output: { units: unitsDefault } } })
-    const user = userEvent.setup()
-    await screen.findByText("darkpanel-agent.service")
-    await user.click(screen.getByRole("button", { name: "Actions for darkpanel-agent.service" }))
-    const items = await screen.findAllByRole("menuitem")
-    const ops = items.filter((i) => i.textContent.startsWith("Start") || i.textContent.startsWith("Stop") || i.textContent.startsWith("Restart"))
-    expect(ops).toHaveLength(3)
-    for (const item of ops) {
-      expect(item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled")).not.toBeNull()
-      expect(within(item).getByText("Darkpanel manages its own units")).toBeTruthy()
-    }
-  })
-
-  test.each([
-    ["logrotate.service", { enabled: "static" }, { Enable: "Static: no [Install] section in its unit file", Disable: "Static: no [Install] section in its unit file" }],
-    ["cron.service", { load: "masked", enabled: "masked" }, { Start: "Masked on the host", Restart: "Masked on the host", Reload: "Masked on the host", Enable: "Masked on the host", Disable: "Masked on the host" }],
-    ["cron.service", { load: "not-loaded", enabled: "masked" }, { Start: "Masked on the host", Restart: "Masked on the host", Reload: "Masked on the host", Enable: "Masked on the host", Disable: "Masked on the host" }],
-    ["apt-daily.timer", {}, { Reload: "Only a service can reload" }],
-    ["run.mount", { enabled: "generated" }, Object.fromEntries(["Start", "Stop", "Restart", "Reload", "Enable", "Disable"].map((op) => [op, "Only services, sockets and timers can be changed"]))],
-  ])("%s has what can never work disabled with its reason", async (name, change, want) => {
-    const unit = { ...unitsDefault[0], name, type: name.slice(name.lastIndexOf(".") + 1), ...change }
-    render({ body: { output: { units: [unit] } } })
+  const running = { ...(unitsDefault.find((u) => u.name === "cron.service") as Unit) }
+  const stopped = { active: "inactive", sub: "dead" }
+  const OWN = "Darkpanel manages its own units"
+  const MASKED = "Masked on the host"
+  test.each<[string, Partial<Unit>, string[]]>([
+    ["cron.service", {}, ["View logs", "Stop", "Restart", "Reload", "Disable"]],
+    ["cron.service", { ...stopped, enabled: "disabled" }, ["View logs", "Start", "Enable"]],
+    ["cron.service", { active: "failed", sub: "failed" }, ["View logs", "Start", "Disable"]],
+    ["apt-daily.timer", { sub: "waiting" }, ["View logs", "Stop", "Restart", "Disable"]],
+    ["logrotate.service", { ...stopped, enabled: "static" }, ["View logs", "Start", "Enable: Static: no [Install] section in its unit file"]],
+    ["cron.service", { ...stopped, load: "masked", enabled: "masked" }, ["View logs", MASKED]],
+    ["cron.service", { ...stopped, load: "not-loaded", enabled: "masked" }, ["View logs", MASKED]],
+    ["cron.service", { load: "masked", enabled: "masked" }, ["View logs", "Stop", `Restart: ${MASKED}`, `Reload: ${MASKED}`, `Enable: ${MASKED}`]],
+    ["run.mount", { sub: "mounted", enabled: "generated" }, ["View logs", "Only services, sockets and timers can be changed"]],
+    ["darkpanel-agent.service", {}, ["View logs", OWN]],
+  ])("the menu of %s %j offers what fits its state", async (name, change, want) => {
+    const unit = { ...running, name, type: name.slice(name.lastIndexOf(".") + 1), ...change }
+    render({ body: { output: { units: [unit] } } }, "admin", {}, "/?type=all")
     await userEvent.setup().click(await screen.findByRole("button", { name: `Actions for ${name}` }))
-    const off = (await screen.findAllByRole("menuitem")).filter((i) => (i.getAttribute("aria-disabled") ?? i.getAttribute("data-disabled")) !== null)
-    expect(Object.fromEntries(off.map((i) => [i.firstElementChild?.firstChild?.textContent, i.querySelector("span span")?.textContent]))).toEqual(want)
+    const items = await screen.findAllByRole("menuitem")
+    const said = items.map((i) => {
+      const reason = i.querySelector("span span")?.textContent
+      return reason === undefined ? i.textContent : `${i.firstElementChild?.firstChild?.textContent ?? ""}: ${reason}`
+    })
+    expect(said).toEqual(want)
+    const off = items.filter((i) => (i.getAttribute("aria-disabled") ?? i.getAttribute("data-disabled")) !== null).map((i) => said[items.indexOf(i)])
+    expect(off).toEqual(want.filter((w) => w.includes(": ") || [OWN, MASKED].includes(w) || w.startsWith("Only")))
   })
 
   test("a viewer sees no menu", async () => {
@@ -147,25 +157,109 @@ describe("menus by unit and role", () => {
     expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull()
   })
 
-  test("an operator sees Start, Stop, Restart, Reload and not Enable", async () => {
+  test("an operator sees no Disable", async () => {
     render({ body: { output: { units: unitsDefault } } }, "operate")
     const user = userEvent.setup()
     await screen.findByText("nginx.service")
     await user.click(screen.getByRole("button", { name: "Actions for nginx.service" }))
     const items = (await screen.findAllByRole("menuitem")).map((i) => i.textContent)
-    expect(items).toEqual(["Start", "Stop", "Restart", "Reload", "View logs"])
+    expect(items).toEqual(["View logs", "Stop", "Restart", "Reload"])
   })
 
-  test("View logs opens the journal filtered to the unit, with focus on its unit field", async () => {
+  test("View logs opens the unit's journal beside the list, and closing it leads back to the row", async () => {
+    EvtSource.instances = []
     render({ body: { output: { units: unitsDefault } } })
     const user = userEvent.setup()
     await screen.findByText("nginx.service")
-    await user.click(screen.getByRole("button", { name: "Actions for nginx.service" }))
+    const trigger = screen.getByRole("button", { name: "Actions for nginx.service" })
+    await user.click(trigger)
     await user.click(await screen.findByRole("menuitem", { name: "View logs" }))
-    await waitFor(() => expect((screen.getByLabelText("Unit") as HTMLInputElement).value).toBe("nginx.service"))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Unit")))
-    // The closing menu does not take focus back after its exit animation.
-    await new Promise((r) => setTimeout(r, 300))
-    expect(document.activeElement).toBe(screen.getByLabelText("Unit"))
+    const sheet = await screen.findByRole("dialog", { name: "Logs of nginx.service" })
+    expect(within(sheet).queryByLabelText("Unit")).toBeNull()
+    await waitFor(() => expect(followed()).toEqual(["nginx.service"]))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  test("a start that failed leads to the unit's logs", async () => {
+    EvtSource.instances = []
+    const failed = "postgresql@16-main.service failed after the start; its logs say why"
+    render({ body: { output: { units: unitsDefault } } }, "admin", {
+      "POST /api/v1/hosts/h1/actions/services.unit.start/v1/plan": { body: makePlan("services.unit.start", { hostId: "h1" }) },
+      "POST /api/v1/hosts/h1/actions/services.unit.start/v1/apply": {
+        body: makeChange("services.unit.start", null, { state: "failed", error: { code: "services.unit_failed", message: failed } }),
+      },
+    })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for postgresql@16-main.service" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Start" }))
+    const apply = await screen.findByRole("button", { name: "Apply" })
+    await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
+    await user.click(apply)
+    expect(await screen.findByText(failed)).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "View logs" }))
+    expect(await screen.findByRole("dialog", { name: "Logs of postgresql@16-main.service" })).toBeTruthy()
+    await waitFor(() => expect(followed()).toEqual(["postgresql@16-main.service"]))
+  })
+})
+
+describe("what is listed", () => {
+  const mount: Unit = { name: "srv.mount", type: "mount", description: "/srv", load: "loaded", active: "failed", sub: "failed", enabled: "generated" }
+  const names = () => screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0]?.textContent)
+
+  test("services alone, the failed and then the running ones first, and the address keeps the filters", async () => {
+    render({ body: { output: { units: [...unitsDefault, mount] } } })
+    const user = userEvent.setup()
+    await screen.findByText("nginx.service")
+    expect(names().slice(0, 3)).toEqual(["fail2ban.service", "postgresql@16-main.service", "cron.service"])
+    expect(names().slice(-2)).toEqual(["certbot.service", "logrotate.service"])
+    expect(screen.getByText("Showing 11 of 11")).toBeTruthy()
+    await choose(user, "Type", "Timers")
+    expect(names()).toEqual(["apt-daily.timer"])
+    // The list gives the focus back a moment after it closed, and would take the typing with it.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Type" })))
+    await user.type(screen.getByLabelText("Search units"), "apt")
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/?q=apt&type=timer"))
+  })
+
+  test("the address brings a filter back", async () => {
+    render({ body: { output: { units: unitsDefault } } }, "admin", {}, "/?q=log&state=Inactive")
+    await screen.findByText("logrotate.service")
+    expect(names()).toEqual(["logrotate.service"])
+    expect(screen.getByLabelText<HTMLInputElement>("Search units").value).toBe("log")
+  })
+
+  test("a failed unit of another type is told and shown", async () => {
+    render({ body: { output: { units: [...unitsDefault, mount] } } })
+    expect(await screen.findByText("3 failed")).toBeTruthy()
+    expect(screen.getByText("1 failed unit is of another type.")).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show failed units" }))
+    expect(names()).toEqual(["fail2ban.service", "postgresql@16-main.service", "srv.mount"])
+  })
+
+  test("a search that only another type answers leads there", async () => {
+    render({ body: { output: { units: unitsDefault } } })
+    const user = userEvent.setup()
+    await screen.findByText("nginx.service")
+    await user.type(screen.getByLabelText("Search units"), "apt-daily")
+    await user.click(screen.getByRole("button", { name: "Search all units" }))
+    expect(names()).toEqual(["apt-daily.timer"])
+  })
+
+  test("Show more adds the next hundred and leaves the focus at the count at the end", async () => {
+    render({ body: { output: { units: unitsWorst.slice(0, 150) } } })
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Show more" }))
+    expect(document.activeElement?.textContent).toBe("Showing 150 of 150")
+  }, 20_000)
+
+  test("Journal opens that of the host, with a field for a unit", async () => {
+    EvtSource.instances = []
+    render({ body: { output: { units: unitsDefault } } }, "read")
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Journal" }))
+    const sheet = await screen.findByRole("dialog", { name: "Journal" })
+    expect(within(sheet).getByLabelText("Unit")).toBeTruthy()
+    await waitFor(() => expect(followed()).toEqual([null]))
   })
 })

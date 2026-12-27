@@ -21,7 +21,8 @@ const STATES: [string, StubHandler, () => Promise<void>][] = [
     await screen.findByText("Couldn't load services")
   }],
   ["default, following", { body: { output: { units: unitsDefault } } }, async () => {
-    await screen.findByText("nginx.service")
+    fireEvent.click(await screen.findByRole("button", { name: "Journal" }))
+    await screen.findByRole("dialog", { name: "Journal" })
     act(() => {
       for (const e of journalEntries(5)) journal()?.emit("data", e)
     })
@@ -33,6 +34,8 @@ const STATES: [string, StubHandler, () => Promise<void>][] = [
   }],
   ["worst case, reconnecting", { body: { output: { units: unitsWorst.slice(0, 40) } } }, async () => {
     await screen.findByText(unitsWorst[0]?.name ?? "")
+    fireEvent.click(screen.getByRole("button", { name: "Journal" }))
+    await screen.findByRole("dialog", { name: "Journal" })
     act(() => journal()?.fail())
     await screen.findByText("Reconnecting…")
   }],
@@ -55,6 +58,7 @@ describe("no axe violations in any state", () => {
       const { container } = renderWithProviders(<ServicesPage hostId="h1" />, { hostScope: "admin" })
       await reach()
       await expectNoAxeViolations(container)
+      for (const dialog of document.querySelectorAll("[role=dialog]")) await expectNoAxeViolations(dialog)
     }, 20_000)
   }
 })
