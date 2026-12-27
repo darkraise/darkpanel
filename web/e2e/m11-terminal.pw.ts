@@ -97,7 +97,7 @@ test("the browser's Back takes a question for a code away, and the next code is 
   const toConsole = async (host: string) => {
     await page.getByRole("button", { name: host, exact: true }).click()
     await page.getByRole("region", { name: host, exact: true }).getByRole("link", { name: "Console" }).click()
-    await asked(`console.terminal.open on ${host}`)
+    await asked(`Open a terminal on ${host}`)
     await page.keyboard.press("Escape")
     await expect(code).toHaveCount(0)
   }
@@ -109,12 +109,12 @@ test("the browser's Back takes a question for a code away, and the next code is 
   await page.getByRole("button", { name: "Actions for hosts", exact: true }).click()
   await page.getByRole("menuitem", { name: "Delete" }).click()
   await page.getByRole("dialog", { name: "Delete hosts" }).getByRole("button", { name: "Delete" }).click()
-  await asked("console.file.delete on web-1")
+  await asked("Delete a file on web-1")
 
   await page.goBack()
   await expect(page.getByRole("heading", { level: 1, name: "db-1" })).toBeVisible()
   await expect(page.getByRole("dialog")).toHaveCount(1)
-  await asked("console.terminal.open on db-1")
+  await asked("Open a terminal on db-1")
   await page.keyboard.type("123456")
   await page.keyboard.press("Enter")
   await expect(page.getByRole("region", { name: "Terminal on db-1" }).getByText("Connected")).toBeVisible()

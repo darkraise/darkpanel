@@ -18,7 +18,7 @@ export function askedAction(client: QueryClient, path: string): string | undefin
   if (action !== undefined) return on(decodeURIComponent(action), host === undefined ? null : decodeURIComponent(host))
   const [, of, op] = FILE.exec(path) ?? []
   if (of !== undefined) return on(`console.file.${op}`, decodeURIComponent(of))
-  const [, id, verb] = CHANGE.exec(path) ?? []
+  const [, id, verb = ""] = CHANGE.exec(path) ?? []
   const change = id === undefined ? undefined : client.getQueryData<Change>(changeQueryKey(decodeURIComponent(id)))
-  return change === undefined ? undefined : on(`${verb} of ${change.action}`, change.hostId)
+  return change === undefined ? undefined : on(`${verb.charAt(0).toUpperCase()}${verb.slice(1)}: ${change.action}`, change.hostId)
 }

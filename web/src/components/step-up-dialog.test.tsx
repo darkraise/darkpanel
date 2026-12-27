@@ -206,12 +206,12 @@ describe("the question of a page that is left", () => {
     const { user, go, ended, sent } = setup({})
     await user.click(screen.getByRole("button", { name: "Delete" }))
     const first = await screen.findByRole("dialog")
-    expect(within(first).getByText("console.file.delete on web-1")).toBeTruthy()
+    expect(await within(first).findByText("Delete a file on web-1")).toBeTruthy()
     go("/hosts/h2/backups")
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(ended).toEqual(["delete: enter an authenticator code to continue"]))
     await user.click(screen.getByRole("button", { name: "Restore" }))
-    expect(within(await screen.findByRole("dialog")).getByText("backups.restore.inplace on db-2")).toBeTruthy()
+    expect(within(await screen.findByRole("dialog")).getByText("Restore a snapshot in place on db-2")).toBeTruthy()
     await user.keyboard("123456{Enter}")
     await waitFor(() => expect(ended).toHaveLength(2))
     expect(sent()).toEqual(["hosts/h1/files/delete", "hosts/h2/actions/backups.restore.inplace/v1/plan", "auth/step-up", "hosts/h2/actions/backups.restore.inplace/v1/plan"])
@@ -247,7 +247,7 @@ describe("the question of a page that is left", () => {
   test("gives way to the one the next page asks at once, whose field keeps the focus", async () => {
     const { user, go } = setup({})
     await user.click(screen.getByRole("button", { name: "Delete" }))
-    await screen.findByText("console.file.delete on web-1")
+    await screen.findByText("Delete a file on web-1")
     go("/hosts/h2/console")
     expect(within(await screen.findByRole("dialog")).getByText(REASON)).toBeTruthy()
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
@@ -266,10 +266,10 @@ describe("the question of a page that is left", () => {
 
 test.each<[string, string, () => Promise<unknown>]>([
   ["core.user.update", "POST /api/v1/actions/core.user.update/v1/plan", () => planAction("core.user.update", 1, {})],
-  ["users.key.add on h9", "POST /api/v1/hosts/h9/actions/users.key.add/v1/plan", () => planAction("users.key.add", 1, {}, "h9")],
+  ["Add an SSH key on h9", "POST /api/v1/hosts/h9/actions/users.key.add/v1/plan", () => planAction("users.key.add", 1, {}, "h9")],
   // The read before an upload only asks for its code.
-  ["console.file.upload on web-1", "GET /api/v1/hosts/h1/files/read", () => uploadFile("h1", "/etc", new File(["x"], "motd"), () => {}, new AbortController().signal)],
-  ["undo of jobs.job.delete on web-1", "POST /api/v1/changes/c1/undo", () => undoChange("c1")],
+  ["Upload a file on web-1", "GET /api/v1/hosts/h1/files/read", () => uploadFile("h1", "/etc", new File(["x"], "motd"), () => {}, new AbortController().signal)],
+  ["Undo: Delete a job on web-1", "POST /api/v1/changes/c1/undo", () => undoChange("c1")],
 ])("names %s", async (what, route, send) => {
   stubFetch({ [route]: REFUSED })
   const { client } = renderWithProviders(<p>page</p>)

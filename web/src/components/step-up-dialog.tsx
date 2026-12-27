@@ -8,9 +8,12 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { ApiError, errorMessage, setStepUpHandler, stepUp } from "@/api/client"
 import { askedAction } from "@/lib/asked-action"
+import { useActionTitle } from "@/lib/use-action-title"
 
 export const STEP_UP_UNAVAILABLE = "Set up an authenticator to use the console and jobs"
 const DEFAULT_REASON = "This action needs your authenticator code"
+
+const ACTION_NAME = /[a-z0-9-]+(?:\.[a-z0-9-]+){2}/
 
 // stepUpError is the line a refused code shows under the field (UX-7).
 function stepUpError(err: unknown): string {
@@ -44,6 +47,7 @@ export interface StepUpDialogProps {
 // while mounted, and closing it cancels.
 export function StepUpDialog({ reason, what, submit = stepUp, onVerified, onCancel }: StepUpDialogProps) {
   const field = useRef<HTMLInputElement>(null)
+  const titleOf = useActionTitle()
   const [code, setCode] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [unavailable, setUnavailable] = useState(false)
@@ -78,7 +82,7 @@ export function StepUpDialog({ reason, what, submit = stepUp, onVerified, onCanc
           <DialogTitle>Enter your authenticator code</DialogTitle>
           <DialogDescription>
             {`${reason} `}
-            {what !== undefined && <span className="mt-1 block font-mono text-xs wrap-anywhere">{what}</span>}
+            {what !== undefined && <span className="mt-1 block wrap-anywhere">{what.replace(ACTION_NAME, titleOf)}</span>}
           </DialogDescription>
         </DialogHeader>
         {unavailable ? (
