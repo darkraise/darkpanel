@@ -10,6 +10,7 @@ import { npInstance } from "@/modules/npm/fixtures"
 import { paExposure, paStatus } from "@/modules/panel/fixtures"
 import type { InstancesOutput } from "@/modules/npm/types"
 import { RequireSession, SessionProvider } from "@/session/session"
+import { expectNoAxeViolations } from "@/test/a11y"
 import { EvtSource } from "@/test/evt-source"
 import { memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { Shell } from "./shell"
@@ -219,6 +220,7 @@ test("the search tells equal entries apart and finds a page by what is on it", a
     ["web-1 wire", [["WireGuard", "web-1"]]],
     ["cron", [["Jobs", "web-1"]]],
     ["oidc", [["Sign-in", "Settings"]]],
+    ["password", [["Password and code", "Your account"]]],
     ["nothing like it", []],
     ["updates", [["System", "web-1"]]],
   ] as const) {
@@ -237,6 +239,20 @@ test("the search opens from the top bar, which a phone has in place of the sideb
   await screen.findByText("Hosts content")
   await userEvent.setup().click(within(screen.getByRole("banner")).getByRole("button", { name: "Search" }))
   expect(await screen.findByRole("dialog", { name: "Search" })).toBeTruthy()
+})
+
+test("the user menu says how the own password and code are changed, and takes the focus back", async () => {
+  const user = userEvent.setup()
+  renderShell({ body: bound })
+  await screen.findByText("Hosts content")
+  await openUserMenu(user)
+  await user.click(await screen.findByRole("menuitem", { name: "Password and code" }))
+  const dialog = await screen.findByRole("dialog", { name: "Password and code" })
+  for (const command of ["reset-password", "reset-totp"]) expect(within(dialog).getByText(`sudo darkpanel user ${command} --username admin`)).toBeTruthy()
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+  await expectNoAxeViolations(dialog)
+  await user.keyboard("{Escape}")
+  await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("button", { name: "Account menu" })[0]))
 })
 
 test("logging out ends the session and returns to the login page", async () => {

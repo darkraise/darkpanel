@@ -10,7 +10,7 @@ import { ThemeSwitcher } from "darkraise-ui/theme"
 import { SearchDialog, type Place } from "./search-dialog"
 
 const SHORTCUT = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"
-const LABELS = { userMenu: { logout: "Sign out" } }
+const LABELS = { userMenu: { profile: "Password and code", logout: "Sign out" } }
 
 export interface FrameProps {
   nav: NavGroup[]
@@ -19,6 +19,7 @@ export interface FrameProps {
   // Where the search leads.
   places: Place[]
   user?: { name: string; email: string }
+  onProfile: () => void
   onLogout: () => void
   children: ReactNode
 }
@@ -62,7 +63,7 @@ function Drawer({ nav, footer }: Pick<FrameProps, "nav" | "footer">) {
 // Frame is the kit's SidebarLayout put together from its parts, with the same classes: that
 // one keeps its drawer open over the page just chosen, has no search on a phone, and its
 // search knows no more of a page than its label.
-export function Frame({ nav, footer, places, user, onLogout, children }: FrameProps) {
+export function Frame({ nav, footer, places, user, onProfile, onLogout, children }: FrameProps) {
   useRouteFocus()
   const shellStyle = useShellStyle()
   const labels = useUiLabels().layout
@@ -146,7 +147,7 @@ export function Frame({ nav, footer, places, user, onLogout, children }: FramePr
               </Button>
               <ThemeSwitcher />
               <UiLabelsProvider value={LABELS}>
-                <UserMenu user={user} onLogout={onLogout} />
+                <UserMenu user={user} onProfile={onProfile} onLogout={onLogout} />
               </UiLabelsProvider>
             </div>
           </header>

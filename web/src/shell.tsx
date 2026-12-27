@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { Outlet } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Activity, Archive, Bell, BellRing, Boxes, History, KeyRound, Laptop, LogIn, RefreshCw, Server, ShieldCheck, Users } from "lucide-react"
@@ -150,6 +150,8 @@ function ListenerNotice() {
   )
 }
 
+const AccountDialog = lazy(() => import("@/components/account-dialog"))
+
 export function Shell() {
   const { session, logout } = useSession()
   const [logoutError, setLogoutError] = useState<string | null>(null)
@@ -157,6 +159,7 @@ export function Shell() {
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const { none } = useSeenHosts()
   const admin = isAdmin(session)
+  const [account, setAccount] = useState(false)
   const [lostSince, setLostSince] = useState<string | null>(null)
   useEffect(() => connectEvents(client, undefined, (live) => setLostSince((since) => (live ? null : (since ?? new Date().toISOString())))), [client])
 
@@ -170,11 +173,18 @@ export function Shell() {
   }
 
   const nav = navigation(none ? [] : (hosts.data?.hosts ?? []), admin)
+  const places: Place[] = [
+    ...placesOf(nav),
+    { label: "Password and code", where: "Your account", icon: KeyRound, words: "authenticator totp", open: () => setAccount(true) },
+  ]
   return (
     <Frame
       nav={nav}
-      places={placesOf(nav)}
+      places={places}
       user={session === null ? undefined : { name: session.user.username, email: `Role: ${session.user.role}` }}
+      // The menu gives the focus back to its button after its exit, which would take it out
+      // of a dialog that is open by then.
+      onProfile={() => document.addEventListener("focusin", () => setAccount(true), { once: true })}
       onLogout={() => void logOut()}
       footer={
         <>
@@ -202,6 +212,11 @@ export function Shell() {
       <PageBoundary>
         <Outlet />
       </PageBoundary>
+      {account && (
+        <Suspense>
+          <AccountDialog onClose={() => setAccount(false)} />
+        </Suspense>
+      )}
       <Toaster />
     </Frame>
   )

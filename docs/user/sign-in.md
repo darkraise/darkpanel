@@ -110,6 +110,20 @@ Continue as asks for the code, and no device signs in without one. Each right
 code still remembers its device, so turning the switch off lets those devices
 sign in without a code.
 
+## Your own password and code
+
+Both are changed on the controller's host, as root, and never in the web
+interface. **Password and code** in the menu at the top right shows the two
+commands with your username:
+
+```sh
+sudo darkpanel user reset-password --username <name>
+sudo darkpanel user reset-totp --username <name>
+```
+
+[Recover from a lockout](lockout-recovery.md#you-cannot-sign-in) says what each
+one asks and ends.
+
 ## Sign-in outcomes
 
 | The sign-in page says | Why |
