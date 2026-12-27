@@ -2,14 +2,19 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import type { AuditEntry } from "@/api/types"
+import { formatDay } from "@/lib/format"
 import { choose, makeHost, memberSession, noHostYet, renderWithProviders, stubFetch, type FetchCall } from "@/test/utils"
 import { AuditPage } from "./audit"
+
+// A day has its year once that is over.
+const OCT_19 = formatDay("2026-10-19T12:00:00Z")
+const OCT_20 = formatDay("2026-10-20T12:00:00Z")
 
 const AUDIT = "POST /api/v1/actions/core.audit.list/v1/read"
 
 function entry(id: string, action: string, extra: Partial<AuditEntry> = {}): AuditEntry {
   return {
-    id, at: "2026-10-19T08:00:00Z", actor: "user:u1", hostId: null, action, version: 1, phase: "apply",
+    id, at: "2026-10-19T12:00:00Z", actor: "user:u1", hostId: null, action, version: 1, phase: "apply",
     changeId: null, input: {}, result: "ok", errorCode: null, source: "127.0.0.1", ...extra,
   }
 }
@@ -36,7 +41,7 @@ test("lists entries newest first and loads older ones by nextBefore", async () =
   expect(screen.getByRole("img", { name: "Failed" })).toBeTruthy()
   expect(reads()[1]?.body).toEqual({ input: { limit: 50, before: "a2" } })
   expect(screen.queryByRole("button", { name: "Load older entries" })).toBeNull()
-  expect(within(screen.getByRole("list", { name: "Oct 19" })).getAllByRole("listitem")).toHaveLength(2)
+  expect(within(screen.getByRole("list", { name: OCT_19 })).getAllByRole("listitem")).toHaveLength(2)
 })
 
 test("keeps loaded entries when an older page fails", async () => {
@@ -249,9 +254,9 @@ test("the entries stand under their days", async () => {
     },
   })
   renderWithProviders(<AuditPage />)
-  await screen.findByRole("heading", { level: 2, name: "Oct 20" })
-  expect(within(screen.getByRole("list", { name: "Oct 20" })).getAllByRole("listitem")).toHaveLength(1)
-  expect(within(screen.getByRole("list", { name: "Oct 19" })).getAllByRole("listitem")).toHaveLength(2)
+  await screen.findByRole("heading", { level: 2, name: OCT_20 })
+  expect(within(screen.getByRole("list", { name: OCT_20 })).getAllByRole("listitem")).toHaveLength(1)
+  expect(within(screen.getByRole("list", { name: OCT_19 })).getAllByRole("listitem")).toHaveLength(2)
 })
 
 test("the log is narrowed to a host, a user and an action, which the address keeps", async () => {

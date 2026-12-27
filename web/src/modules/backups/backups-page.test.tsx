@@ -452,8 +452,8 @@ describe("runs", () => {
 })
 
 test.each([
-  ["2026-12-12T03:40:00Z", "2026-12-12T03:42:00Z", /^\S+ \d+, \d\d:40 to \d\d:42$/],
-  ["2026-12-10T03:40:00Z", "2026-12-12T03:42:00Z", /^\S+ \d+, \d\d:40 to \S+ \d+, \d\d:42$/],
+  ["2026-12-12T03:40:00Z", "2026-12-12T03:42:00Z", /^\S+ \d+(, \d{4})?, \d\d:40 to \d\d:42$/],
+  ["2026-12-10T03:40:00Z", "2026-12-12T03:42:00Z", /^\S+ \d+(, \d{4})?, \d\d:40 to \S+ \d+(, \d{4})?, \d\d:42$/],
 ])("a run from %s to %s names its day once when it can", async (start, end, want) => {
   render("read", { [RUNS]: ok({ runs: [{ ...runsDefault[1]!, start, end }], cursor: "", module: "on", plans: [] }) })
   await userEvent.setup().click(await screen.findByRole("button", { name: "View runs of databases" }))

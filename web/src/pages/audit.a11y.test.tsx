@@ -2,15 +2,19 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import type { AuditEntry } from "@/api/types"
+import { formatDay } from "@/lib/format"
 import { expectNoAxeViolations, focusedName, tabSequence } from "@/test/a11y"
 import { renderWithProviders, stubFetch, type FetchCall, type StubResponse } from "@/test/utils"
 import { AuditPage } from "./audit"
+
+// A day has its year once that is over.
+const OCT_19 = formatDay("2026-10-19T12:00:00Z")
 
 const AUDIT = "POST /api/v1/actions/core.audit.list/v1/read"
 
 function entry(id: string, action: string, extra: Partial<AuditEntry> = {}): AuditEntry {
   return {
-    id, at: "2026-10-19T08:00:00Z", actor: "user:u1", hostId: null, action, version: 1, phase: "apply",
+    id, at: "2026-10-19T12:00:00Z", actor: "user:u1", hostId: null, action, version: 1, phase: "apply",
     changeId: null, input: {}, result: "ok", errorCode: null, source: "127.0.0.1", ...extra,
   }
 }
@@ -77,11 +81,11 @@ test("the audit log has a level-one heading, a named timeline and the page title
   renderWithProviders(<AuditPage />)
   await screen.findByText("Create an API token")
   expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Audit log"])
-  const item = within(screen.getByRole("list", { name: "Oct 19" })).getByRole("listitem")
+  const item = within(screen.getByRole("list", { name: OCT_19 })).getByRole("listitem")
   expect(within(item).getByRole("img", { name: "Succeeded" })).toBeTruthy()
   expect(within(item).getByLabelText("Actor: user:u1")).toBeTruthy()
   expect(within(item).getByLabelText("Host: h1")).toBeTruthy()
-  expect(item.querySelector("time")?.getAttribute("dateTime")).toBe("2026-10-19T08:00:00Z")
+  expect(item.querySelector("time")?.getAttribute("dateTime")).toBe("2026-10-19T12:00:00Z")
   expect(document.title).toBe("Audit log · Darkpanel")
 })
 
