@@ -100,6 +100,11 @@ it removes anything.
 
 ## What uninstall leaves on the host
 
+A few empty things stay, which do nothing: the Docker network `darkpanel-data` when
+there was a database, and the time stamps of the backup timers,
+`/var/lib/systemd/timers/stamp-darkpanel-backup-*`. `sudo docker network rm
+darkpanel-data` takes the network away once no container of yours is on it.
+
 Removing a file Darkpanel wrote for another program changes what that program
 does. The plan names each effect after the file:
 

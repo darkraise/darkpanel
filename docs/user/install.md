@@ -45,7 +45,12 @@ sudo sh install.sh --role controller --agent-advertise <address agents reach>:74
 ```
 
 `--agent-advertise` is the address that enrollment tokens tell new agents to
-connect to. Use a name or an IP address that every host you add can reach.
+connect to. Use a name or an IP address that every host you add can reach. It opens
+nothing by itself: the controller takes agents on loopback and on the host's Tailscale
+address. When the others reach this host at another address, such as one of your local
+network, add `--agent-listen <that IP address>:7443`, or they cannot be enrolled. That
+goes for each command below too. The installer asks for this when you run it with
+questions.
 
 `install.sh` accepts these options:
 
