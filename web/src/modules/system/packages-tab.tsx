@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Lock, Search, Trash2 } from "lucide-react"
+import { Lock, Search, Trash2, WifiOff } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction, readResource } from "@/api/client"
 import type { Host } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { SystemChange, type PendingChange } from "./system-change"
@@ -42,9 +42,8 @@ function useDebounced(value: string, delay: number): string {
   return debounced
 }
 
-function SearchPanel({ host, onChange }: { host: Host; onChange: (p: PendingChange) => void }) {
+function SearchPanel({ host, typed, setTyped, field, onChange }: { host: Host; typed: string; setTyped: (v: string) => void; field: RefObject<HTMLInputElement | null>; onChange: (p: PendingChange) => void }) {
   const id = useId()
-  const [typed, setTyped] = useState("")
   const term = useDebounced(typed.trim(), SEARCH_DELAY_MS)
   const valid = TERM.test(term)
   const invalid = typed.trim() !== "" && term === typed.trim() && !valid
@@ -55,12 +54,14 @@ function SearchPanel({ host, onChange }: { host: Host; onChange: (p: PendingChan
   })
   return (
     <section className="flex flex-col gap-2" aria-label="Install a package">
-      <div className="relative">
+      <Label htmlFor={`${id}-find`}>Find a package to install</Label>
+      <div className="relative max-w-xl">
         <Search aria-hidden className="text-muted-foreground absolute top-1/2 left-2 size-4 -translate-y-1/2" />
         <Input
+          ref={field}
+          id={`${id}-find`}
           type="search"
-          aria-label="Search packages"
-          placeholder="Search packages"
+          placeholder="Part of its name, such as htop"
           autoComplete="off"
           className="ps-8"
           value={typed}
@@ -89,7 +90,7 @@ function SearchPanel({ host, onChange }: { host: Host; onChange: (p: PendingChan
                   size="sm"
                   variant="outline"
                   aria-label={`Install ${hit.name}`}
-                  onClick={() => onChange({ action: "system.packages.install", title: `Install ${hit.name}`, input: { names: [hit.name] } })}
+                  onClick={() => onChange({ action: "system.packages.install", title: `Install ${hit.name}`, input: { names: [hit.name] }, done: `${hit.name} installed` })}
                 >
                   Install
                 </Button></Can>
@@ -111,7 +112,7 @@ function ProtectedLock({ name, reason }: { name: string; reason: string }) {
   )
 }
 
-function InstalledPanel({ host, onChange }: { host: Host; onChange: (p: PendingChange) => void }) {
+function InstalledPanel({ host, onFind, onChange }: { host: Host; onFind: (name: string) => void; onChange: (p: PendingChange) => void }) {
   const id = useId()
   const [filter, setFilter] = useState("")
   const [shown, setShown] = useState(PAGE)
@@ -138,12 +139,9 @@ function InstalledPanel({ host, onChange }: { host: Host; onChange: (p: PendingC
           Installed{" "}
           {packages.data !== undefined && <span className="text-muted-foreground font-mono tabular-nums">{packages.data.length}</span>}
         </h3>
-        <Label htmlFor={`${id}-filter`} className="sr-only">
-          Filter installed packages
-        </Label>
         <Input
-          id={`${id}-filter`}
-          placeholder="Filter"
+          aria-label="Filter installed packages"
+          placeholder="Filter installed"
           autoComplete="off"
           className="max-w-56"
           value={filter}
@@ -200,7 +198,7 @@ function InstalledPanel({ host, onChange }: { host: Host; onChange: (p: PendingC
                         variant="outline"
                         aria-label={`Remove ${p.name}`}
                         disabled={!host.online}
-                        onClick={() => onChange({ action: "system.packages.remove", title: `Remove ${p.name}`, input: { names: [p.name], purge: false } })}
+                        onClick={() => onChange({ action: "system.packages.remove", title: `Remove ${p.name}`, input: { names: [p.name], purge: false }, done: `${p.name} removed` })}
                       >
                         <Trash2 aria-hidden />
                         Remove
@@ -212,7 +210,16 @@ function InstalledPanel({ host, onChange }: { host: Host; onChange: (p: PendingC
               })}
             </TableBody>
           </Table>
-          {matches.length === 0 && <p className="text-muted-foreground text-sm">{`No installed package matches ${filter.trim()}`}</p>}
+          {matches.length === 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-muted-foreground text-sm wrap-anywhere">{`No installed package matches ${filter.trim()}`}</p>
+              {TERM.test(needle) && (
+                <Button size="sm" variant="outline" onClick={() => onFind(needle)}>
+                  Find it to install
+                </Button>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <span ref={countRef} tabIndex={-1} className="text-muted-foreground text-sm tabular-nums outline-none">{`Showing ${rows.length} of ${matches.length}`}</span>
             {rows.length < matches.length && (
@@ -240,11 +247,20 @@ function InstalledPanel({ host, onChange }: { host: Host; onChange: (p: PendingC
 // package has a lock with its reason instead of a remove button.
 export function PackagesTab({ host }: { host: Host }) {
   const [pending, setPending] = useState<PendingChange | null>(null)
-  if (!host.online) return <EmptyState title="Host offline" description="Packages read again once the host is back." />
+  const [typed, setTyped] = useState("")
+  const field = useRef<HTMLInputElement>(null)
+  if (!host.online) return <Empty icon={WifiOff} title="Host offline" description="Packages are read again once the host is back." />
   return (
     <div className="@container flex flex-col gap-6">
-      <SearchPanel host={host} onChange={setPending} />
-      <InstalledPanel host={host} onChange={setPending} />
+      <SearchPanel host={host} typed={typed} setTyped={setTyped} field={field} onChange={setPending} />
+      <InstalledPanel
+        host={host}
+        onFind={(name) => {
+          setTyped(name)
+          field.current?.focus()
+        }}
+        onChange={setPending}
+      />
       <SystemChange hostId={host.id} pending={pending} onClose={() => setPending(null)} />
     </div>
   )

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "darkraise-ui/components/sonner"
 import { ChangeDialog } from "@/components/change-dialog"
+import { applied } from "@/lib/users"
 import { SYSTEM_ACTION_VERSION, SYSTEM_MODULE, systemChangesKey } from "./types"
 
 export interface PendingChange {
@@ -8,6 +10,7 @@ export interface PendingChange {
   title: string
   input: Record<string, unknown>
   note?: ReactNode
+  done?: string // told once the change went through
 }
 
 // SystemChange plans and applies one system action through the change
@@ -54,7 +57,10 @@ export function SystemChange({ hostId, pending, onClose }: { hostId: string; pen
       note={pending.note}
       target={{ name: pending.action, version: SYSTEM_ACTION_VERSION, hostId, module: SYSTEM_MODULE }}
       input={pending.input}
-      onApplied={refresh}
+      onApplied={(change) => {
+        refresh()
+        if (pending.done !== undefined && applied(change)) toast.success(pending.done)
+      }}
     />
   )
 }

@@ -74,7 +74,7 @@ const upgrade = { "Upgrade selected": button("Upgrade selected") }
 // lookFor searches the packages for one that is not installed.
 const lookFor = (name: string): Pick<State, "answers" | "steps"> => ({
   answers: { "system.packages.search": [{ name, candidate: "0.36.2-1", installed: false }] },
-  steps: (page) => page.getByRole("searchbox", { name: "Search packages" }).fill(name),
+  steps: (page) => page.getByRole("searchbox", { name: "Find a package to install" }).fill(name),
 })
 const installUFW: State = { ...lookFor("ufw"), controls: { Install: worded("Install ufw", "Install") } }
 

@@ -97,8 +97,9 @@ alone. Security fixes among them are marked, and each has its reason:
 
 ## Packages tab
 
-The Packages tab lists the installed packages. Search finds packages to
-install by any part of their name. A protected package shows why it is
+**Find a package to install** finds packages by any part of their name, and
+installs one. Below it the Packages tab lists the installed packages, with a
+filter for those alone. A protected package shows why it is
 protected and cannot be removed here.
 
 ## Protected packages

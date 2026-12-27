@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, CircleCheck } from "lucide-react"
+import { ArrowRight, CircleCheck, WifiOff } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableRow } from "darkraise-ui/components/table"
 import { readResource } from "@/api/client"
 import type { Host } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { SystemChange, type PendingChange } from "./system-change"
@@ -43,6 +43,8 @@ function Versions({ from, to }: { from: string; to: string }) {
   )
 }
 
+const packagesOf = (n: number) => `${n} ${n === 1 ? "package" : "packages"}`
+
 // A row with no installed version is a package a full upgrade installs (a
 // new kernel, for one): an upgrade of selected packages cannot name it, so
 // it comes only with Upgrade all.
@@ -75,7 +77,6 @@ function UpgradableRow({ pkg, checked, selecting, onToggle }: { pkg: Upgradable;
       </TableCell>
       <TableCell role="cell" className={`${STACK_CELL} ps-9 @min-[40rem]:ps-2`}>
         <span className="flex flex-wrap items-center gap-1">
-          {pkg.security && <StatusPill status="warn" label="Security" />}
           {fresh && (
             <span className="inline-flex items-center">
               <StatusPill status="info" label="New" />
@@ -109,7 +110,7 @@ export function UpdatesTab({ host }: { host: Host }) {
     queryFn: () => readResource<Updates>(host.id, SYSTEM_MODULE, "updates"),
     enabled: host.online,
   })
-  if (!host.online) return <EmptyState title="Host offline" description="Updates read again once the host is back." />
+  if (!host.online) return <Empty icon={WifiOff} title="Host offline" description="Updates are read again once the host is back." />
   if (updates.isError) return <TileError error={updates.error} onRetry={() => void updates.refetch()} />
   if (updates.data === undefined) {
     return (
@@ -152,7 +153,7 @@ export function UpdatesTab({ host }: { host: Host }) {
   if (data.upgradable.length === 0 && data.removals.length === 0 && data.heldBack.length === 0) {
     return (
       <div className="flex flex-col gap-4">
-        <EmptyState icon={<CircleCheck aria-hidden />} title="Up to date" />
+        <Empty icon={CircleCheck} title="Up to date" />
         {notices}
       </div>
     )
@@ -177,16 +178,20 @@ export function UpdatesTab({ host }: { host: Host }) {
 
   return (
     <div className="@container flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        {operate && <span className="text-muted-foreground text-sm tabular-nums">{`${names.length} of ${choosable.length} selected`}</span>}
-        <Can need="operate"><Button
-          size="sm"
-          disabled={names.length === 0}
-          onClick={() => setPending({ action: "system.packages.upgrade", title: `Upgrade ${names.length} ${names.length === 1 ? "package" : "packages"}`, input: { all: false, names } })}
-        >
-          Upgrade selected
-        </Button></Can>
-      </div>
+      {operate && (
+        // It stays in reach of the last package of a long list. The offset is the padding of
+        // the page, inside which it would stand otherwise.
+        <div className="sticky -top-6 z-10 flex items-center justify-between gap-2 rounded-lg border border-border bg-popover px-3 py-2">
+          <span className="text-muted-foreground text-sm tabular-nums">{`${names.length} of ${choosable.length} selected`}</span>
+          <Button
+            size="sm"
+            disabled={names.length === 0}
+            onClick={() => setPending({ action: "system.packages.upgrade", title: `Upgrade ${packagesOf(names.length)}`, input: { all: false, names }, done: `${packagesOf(names.length)} upgraded` })}
+          >
+            Upgrade selected
+          </Button>
+        </div>
+      )}
       {security.length > 0 && (
         <Group label="Security">
           <Rows label="Security updates">{security.map(row)}</Rows>

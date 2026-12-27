@@ -219,7 +219,7 @@ test("A12: an offline host shows last seen instead of gauges", async ({ page }) 
 
 test("A13: ChangeDialog shows plan, confirm and apply as a stepper and diff lines carry add, change or remove icons", async ({ page }) => {
   await open(page, `${system}/packages`)
-  await page.getByRole("searchbox", { name: "Search packages" }).fill("htop")
+  await page.getByRole("searchbox", { name: "Find a package to install" }).fill("htop")
   await page.getByRole("button", { name: "Install htop" }).click()
   let dialog = page.getByRole("dialog")
   const progress = dialog.getByRole("list", { name: "Progress" })
@@ -627,7 +627,7 @@ const flows: { name: string; state?: SystemState; route: string; steps: (p: Page
     name: "UX-2 install a package",
     route: `${system}/packages`,
     steps: async (p) => {
-      await tabTo(p, "searchbox", "Search packages")
+      await tabTo(p, "searchbox", "Find a package to install")
       await p.keyboard.type("htop")
       await expect(p.getByRole("button", { name: "Install htop" })).toBeVisible()
       await tabTo(p, "button", "Install htop")

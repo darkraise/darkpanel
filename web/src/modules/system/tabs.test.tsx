@@ -17,7 +17,7 @@ test("UX-1: security first and preselected, removals and held back in their own 
   const groups = await screen.findAllByRole("group")
   expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Security", "Other updates", "Will be removed", "Held back"])
   within(groups[3]!).getByText("systemd · phased")
-  expect(within(groups[0]!).getAllByText("Security")).toHaveLength(2)
+  expect(within(groups[0]!).getAllByText("Security")).toHaveLength(1)
   screen.getByText("1 of 2 selected")
   expect(screen.getByRole("checkbox", { name: "openssl" }).getAttribute("aria-checked")).toBe("true")
   await userEvent.click(screen.getByRole("checkbox", { name: "curl" }))
@@ -43,7 +43,7 @@ test("UX-2: search lists results with install buttons", async () => {
     "POST /api/v1/hosts/h1/actions/system.packages.search/v1/read": { body: { output: [{ name: "jq", candidate: "1.7", installed: false }] } },
   })
   renderWithProviders(<PackagesTab host={host} />)
-  await userEvent.type(screen.getByRole("searchbox", { name: "Search packages" }), "jq")
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a package to install" }), "jq")
   await screen.findByRole("button", { name: "Install jq" })
   expect(calls.some((c) => (c.body as { input?: { term?: string } })?.input?.term === "jq")).toBe(true)
 })
@@ -98,6 +98,10 @@ test("U10: a filter with no match says so; a name installed for two architecture
   screen.getByRole("button", { name: "Why libc6 (i386) has no Remove" })
   await userEvent.type(screen.getByRole("textbox", { name: "Filter installed packages" }), "zzzz")
   await screen.findByText("No installed package matches zzzz")
+  await userEvent.click(screen.getByRole("button", { name: "Find it to install" }))
+  const find = screen.getByRole<HTMLInputElement>("searchbox", { name: "Find a package to install" })
+  expect(find.value).toBe("zzzz")
+  expect(document.activeElement).toBe(find)
 })
 
 test("a viewer sees the updates without the selection it cannot use", async () => {

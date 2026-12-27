@@ -94,7 +94,7 @@ const flows: { name: string; state: SystemState; route: string; steps: (p: Page)
     state: "default",
     route: `${system}/packages`,
     steps: async (p) => {
-      await tabTo(p, "searchbox", "Search packages")
+      await tabTo(p, "searchbox", "Find a package to install")
       await p.keyboard.type("htop")
       await expect(p.getByRole("button", { name: "Install htop" })).toBeVisible()
       await tabTo(p, "button", "Install htop")
