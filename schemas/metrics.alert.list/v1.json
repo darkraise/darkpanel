@@ -57,7 +57,7 @@
           },
           "value": {
             "type": "number",
-            "description": "The figure at that moment: a percent, load per logical CPU, or minutes offline."
+            "description": "The figure at that moment: a percent, load per logical CPU, or minutes offline. A resolved offline alert has the minutes the host was away, or 0 when it resolved under a controller that did not keep them."
           }
         },
         "type": "object",

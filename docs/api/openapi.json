@@ -8676,6 +8676,10 @@
             "description": "The nextBefore of a previous page: only older entries are returned.",
             "type": "string"
           },
+          "changeId": {
+            "description": "Only entries of this change.",
+            "type": "string"
+          },
           "hostId": {
             "description": "Only entries of agent actions on this host.",
             "type": "string"
@@ -8748,6 +8752,17 @@
             "$ref": "#/components/schemas/core.audit.list.v1.output.AuditInput",
             "description": "The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."
           },
+          "object": {
+            "oneOf": [
+              {
+                "description": "The name of what the change was about, where applying it had to repeat that name, such as a deletion on the controller; null otherwise.",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "phase": {
             "description": "apply, confirm, revert, recover, interrupt, login or logout.",
             "type": "string"
@@ -8782,6 +8797,7 @@
           "phase",
           "changeId",
           "input",
+          "object",
           "result",
           "errorCode",
           "source"
@@ -27247,7 +27263,7 @@
             "type": "string"
           },
           "value": {
-            "description": "The figure at that moment: a percent, load per logical CPU, or minutes offline.",
+            "description": "The figure at that moment: a percent, load per logical CPU, or minutes offline. A resolved offline alert has the minutes the host was away, or 0 when it resolved under a controller that did not keep them.",
             "type": "number"
           }
         },

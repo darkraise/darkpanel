@@ -21,6 +21,7 @@ Sent in the `input` field of the request body.
 | `action` | string | no | Only entries of this action, such as core.token.create. |
 | `actor` | string | no | Only entries of this actor, such as user:\<id\> or local:root@\<host id\>. |
 | `before` | string | no | The nextBefore of a previous page: only older entries are returned. |
+| `changeId` | string | no | Only entries of this change. |
 | `hostId` | string | no | Only entries of agent actions on this host. |
 | `limit` | integer | no | Most entries to return, 1 to 500; 100 when omitted. |
 
@@ -39,6 +40,7 @@ Returned in the `output` field of the response.
 | `entries[].hostId` | string or null | yes |  |
 | `entries[].id` | string | yes | Entry id. |
 | `entries[].input` | any | yes | The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go. |
+| `entries[].object` | string or null | yes |  |
 | `entries[].phase` | string | yes | apply, confirm, revert, recover, interrupt, login or logout. |
 | `entries[].result` | string | yes | ok or error. |
 | `entries[].source` | string or null | yes |  |

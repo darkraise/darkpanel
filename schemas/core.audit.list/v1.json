@@ -31,6 +31,10 @@
           "action": {
             "type": "string",
             "description": "Only entries of this action, such as core.token.create."
+          },
+          "changeId": {
+            "type": "string",
+            "description": "Only entries of this change."
           }
         },
         "additionalProperties": false,
@@ -95,6 +99,17 @@
             "$ref": "#/$defs/AuditInput",
             "description": "The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."
           },
+          "object": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "The name of what the change was about, where applying it had to repeat that name, such as a deletion on the controller; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "result": {
             "type": "string",
             "description": "ok or error."
@@ -133,6 +148,7 @@
           "phase",
           "changeId",
           "input",
+          "object",
           "result",
           "errorCode",
           "source"

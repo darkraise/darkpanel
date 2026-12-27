@@ -152,7 +152,7 @@ Returned in the `output` field of the response.
 | `alerts[].since` | string (date-time) | yes | When the alert fired, or when it resolved. |
 | `alerts[].state` | string | yes | Values: firing, resolved. |
 | `alerts[].subject` | string | yes | The mount point of a disk alert; empty otherwise. |
-| `alerts[].value` | number | yes | The figure at that moment: a percent, load per logical CPU, or minutes offline. |
+| `alerts[].value` | number | yes | The figure at that moment: a percent, load per logical CPU, or minutes offline. A resolved offline alert has the minutes the host was away, or 0 when it resolved under a controller that did not keep them. |
 
 ## metrics.alert.update v1
 
