@@ -65,6 +65,9 @@ func TestScheduleText(t *testing.T) {
 		{"daily", 0, "Every day at 00:00"},
 		{"*-*-* 03:30:00", 5400, "Every day at 03:30, up to 1 h 30 min later"},
 		{"Sun *-*-* 02:00", 900, "Sundays at 02:00, up to 15 min later"},
+		{"*-*-* *:20:00", 0, "Every hour at :20"},
+		{"*-*-* *:05", 60, "Every hour at :05, up to 1 min later"},
+		{"*-*-* *:00/15", 0, "*-*-* *:00/15"},
 		{"Mon..Fri 01:00", 0, "Mon..Fri 01:00"},
 	} {
 		if got := scheduleText(c.expr, c.delay); got != c.want {

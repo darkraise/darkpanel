@@ -52,8 +52,9 @@ func renderUnits(binary string, p planRecord) planUnits {
 var (
 	namedSchedules = map[string]string{"minutely": "Every minute", "hourly": "Every hour", "daily": "Every day at 00:00",
 		"weekly": "Mondays at 00:00", "monthly": "On the 1st at 00:00"}
-	dailySchedule = regexp.MustCompile(`^(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?\*-\*-\* (\d{2}):(\d{2})(?::00)?$`)
-	weekdayNames  = map[string]string{"Mon": "Mondays", "Tue": "Tuesdays", "Wed": "Wednesdays", "Thu": "Thursdays",
+	dailySchedule  = regexp.MustCompile(`^(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?\*-\*-\* (\d{2}):(\d{2})(?::00)?$`)
+	hourlySchedule = regexp.MustCompile(`^\*-\*-\* \*:(\d{2})(?::00)?$`)
+	weekdayNames   = map[string]string{"Mon": "Mondays", "Tue": "Tuesdays", "Wed": "Wednesdays", "Thu": "Thursdays",
 		"Fri": "Fridays", "Sat": "Saturdays", "Sun": "Sundays"}
 )
 
@@ -71,6 +72,8 @@ func scheduleText(expr string, delaySeconds int) string {
 			if m[1] != "" {
 				text = weekdayNames[m[1]] + " at " + at
 			}
+		} else if m := hourlySchedule.FindStringSubmatch(e); m != nil {
+			text = "Every hour at :" + m[1]
 		}
 	}
 	if delaySeconds > 0 {
