@@ -131,7 +131,7 @@ test("the global pages have their own sidebar group", async () => {
 
 test.each([
   ["bound", bound, "Tailscale", "ok", loopbackOnly],
-  ["loopback only", loopbackOnly, "Loopback only", "warn", bound],
+  ["loopback only", loopbackOnly, "Local access only", "warn", bound],
 ])("the footer shows the listener state as a status chip with the controller's message in a tip when %s", async (_, shown, chip, status, other) => {
   const calls = renderShell({ body: shown })
   const pill = await waitFor(() => {
@@ -262,6 +262,22 @@ test("Help opens the user guide in a new tab, with the sidebar collapsed too", a
   expect([help().getAttribute("href"), help().getAttribute("target"), help().getAttribute("rel")]).toEqual(["https://github.com/darkraise/darkpanel/blob/main/docs/user/README.md", "_blank", "noopener"])
   await userEvent.setup().click(screen.getByRole("button", { name: "Collapse sidebar" }))
   expect(help().textContent).toBe("Help, the user guide in a new tab")
+})
+
+test("with the sidebar collapsed the listener state is an icon with everything in its tip", async () => {
+  const user = userEvent.setup()
+  renderShell({ body: loopbackOnly })
+  await screen.findByText("Local access only")
+  await user.click(screen.getByRole("button", { name: "Collapse sidebar" }))
+  expect(screen.queryByText("Local access only")).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Local access only" }))
+  expect((await screen.findAllByText(loopbackOnly.message)).length).toBeGreaterThan(0)
+  expect(screen.getAllByText(/^Only the server itself can open Darkpanel/).length).toBeGreaterThan(0)
+})
+
+test("a controller that also listens elsewhere is not called local", async () => {
+  renderShell({ body: { tailscaleBound: false, message: "Tailscale listener disabled by --listen." } })
+  expect(await screen.findByText("Not on Tailscale")).toBeTruthy()
 })
 
 test("logging out ends the session and returns to the login page", async () => {

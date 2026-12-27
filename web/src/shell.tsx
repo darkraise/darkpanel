@@ -15,7 +15,7 @@ import { PageBoundary } from "@/components/page-boundary"
 import type { Place } from "@/components/search-dialog"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
-import type { Status } from "@/components/visual/status"
+import { statusIcon, type Status } from "@/components/visual/status"
 import { AdminExposureBanner } from "@/modules/npm/banner"
 import { PanelExposureBanner } from "@/modules/panel/banner"
 import { hostTabs, moduleRegistry } from "@/modules/registry"
@@ -153,25 +153,37 @@ function HelpLink() {
   )
 }
 
-// ListenerNotice says where the controller listens; without a Tailscale
-// address it serves loopback only, and the footer says so (spec section 13).
-// The chip carries the state; the controller's own message sits in the tip.
+// ListenerNotice says whether the controller is reached over Tailscale, and if not, whether
+// only its own host can reach it (spec section 13). The controller's own message sits in the
+// tip, and a collapsed sidebar has room for the tip alone.
 function ListenerNotice() {
+  const { collapsed } = useSidebar()
   const listeners = useQuery({ queryKey: ["listeners"], queryFn: getListenerState, refetchOnWindowFocus: true })
   if (listeners.isPending) return null
   let chip: { status: Status; label: string }
   let detail: string
+  let advice = ""
   if (listeners.isError) {
     chip = { status: "error", label: "Listener state unavailable" }
     detail = errorMessage(listeners.error)
   } else {
-    chip = listeners.data.tailscaleBound ? { status: "ok", label: "Tailscale" } : { status: "warn", label: "Loopback only" }
     detail = listeners.data.message
+    if (listeners.data.tailscaleBound) chip = { status: "ok", label: "Tailscale" }
+    else if (detail.includes("loopback only")) {
+      chip = { status: "warn", label: "Local access only" }
+      advice = "Only the server itself can open Darkpanel. Connect it to Tailscale to open it from your other devices."
+    } else chip = { status: "warn", label: "Not on Tailscale" }
   }
   return (
-    <div className="flex items-center gap-1 px-3 py-2">
-      <StatusPill live status={chip.status} label={chip.label} />
-      <InfoTip label="Listener details">{detail}</InfoTip>
+    <div className={collapsed ? "flex justify-center py-2" : "flex items-center gap-1 px-3 py-2"}>
+      {!collapsed && <StatusPill live status={chip.status} label={chip.label} />}
+      <InfoTip label={collapsed ? chip.label : "Listener details"} icon={collapsed ? statusIcon[chip.status] : undefined}>
+        <span className="flex flex-col gap-1">
+          {collapsed && <strong>{chip.label}</strong>}
+          {advice !== "" && <span>{advice}</span>}
+          <span>{detail}</span>
+        </span>
+      </InfoTip>
     </div>
   )
 }
