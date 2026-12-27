@@ -849,3 +849,11 @@ describe("a delete", () => {
     await waitFor(() => expect(planned).toEqual([{ action: "stacks.stack.delete", input: { name: "shop", removeContainers: false } }]))
   })
 })
+
+test("a deploy that somebody else started is said on the page, with its change", async () => {
+  const running = makeChange("stacks.stack.deploy", null, { id: "other", hostId: "h1", state: "applying" })
+  const ended = makeChange("stacks.stack.deploy", null, { id: "old", hostId: "h1" })
+  setup({ routes: { "GET /api/v1/changes": { body: { changes: [running, ended] } } } })
+  expect(await screen.findByText("A deploy is running")).toBeTruthy()
+  expect(within(screen.getByRole("status", { name: "Changes started elsewhere" })).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/changes/other"])
+})

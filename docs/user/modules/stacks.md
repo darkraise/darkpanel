@@ -235,7 +235,9 @@ with `stacks.ssh_missing`.
 
 `stacks.stack.deploy` runs one commit of a stack's branch, named by its full
 hash, such as the head the last fetch found. It needs `operate` on the host,
-runs in a unit of its own and has 30 minutes.
+runs in a unit of its own and has 30 minutes. While a deploy or another change of a
+stack runs that was not started on your page, the page says so above the list, with a
+link to the change.
 
 The plan fetches the branch, then previews the commit without touching what
 runs: it shows the commits between the deployed commit and this one, and the

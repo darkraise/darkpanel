@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { Link } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Layers, MoreHorizontal, RotateCw } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
@@ -6,13 +7,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
-import type { ComposeIssue } from "@/api/types"
+import { changeInProgress, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction, request } from "@/api/client"
+import type { Change, ComposeIssue } from "@/api/types"
 import { ComposeIssueNote } from "@/components/compose-issue"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
 import { StatusPill } from "@/components/visual/status-pill"
+import { formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useReviews, type Review } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -144,6 +146,32 @@ function StacksTable({ stacks, operator, admin, noCompose, isDeploying, isChecki
   )
 }
 
+const CHANGES_READ = 20
+
+// StartedElsewhere says which changes of stacks run on the host that nobody applied on
+// this page: a deploy waits for them. A change does not name its stack, but its page does
+// say more.
+function StartedElsewhere({ hostId, here }: { hostId: string; here: string[] }) {
+  const changes = useQuery({
+    queryKey: ["changes", hostId, "stacks"],
+    queryFn: () => request<{ changes: Change[] }>("GET", `/api/v1/changes?hostId=${encodeURIComponent(hostId)}&limit=${CHANGES_READ}`),
+  })
+  const running = (changes.data?.changes ?? []).filter((c) => c.action.startsWith("stacks.") && changeInProgress(c) && !here.includes(c.id))
+  return (
+    <div role="status" aria-label="Changes started elsewhere" className="flex flex-col gap-1 empty:hidden">
+      {running.map((c) => (
+        <p key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
+          <StatusPill status="info" label={c.action === DEPLOY ? "A deploy is running" : "A change of a stack is running"} icon={RotateCw} />
+          {`Started ${formatTime(c.createdAt)}`}
+          <Link to={`/changes/${encodeURIComponent(c.id)}`} className="underline underline-offset-4">
+            View change
+          </Link>
+        </p>
+      ))}
+    </div>
+  )
+}
+
 // StacksPage is the Stacks tab (UI-6): the host's stacks and the sheet of one.
 export function StacksPage({ hostId }: { hostId: string }) {
   const admin = useCanOnHost("admin")
@@ -217,6 +245,7 @@ export function StacksPage({ hostId }: { hostId: string }) {
       <>
         {admin && <div className="flex justify-end">{add}</div>}
         <UpdatesWait host={host} />
+        <StartedElsewhere hostId={hostId} here={[...reviews.running.map((r) => r.id), ...stacks.flatMap((s) => s.auto?.changeId ?? [])]} />
         <StacksTable stacks={stacks} operator={operator} admin={admin} noCompose={composeIssue !== undefined} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
       </>
     )
