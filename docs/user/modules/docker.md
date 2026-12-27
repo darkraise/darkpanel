@@ -296,9 +296,12 @@ as it is.
 ## Containers, images, networks and volumes
 
 The tabs of the web page show the resources. The containers tab starts, stops,
-restarts and removes a container. One that runs and fails its health check is
+restarts and removes a container. An **Update available** there leads to the
+container's project in **Projects**, which has the **Update** button. One that runs and fails its health check is
 marked `unhealthy`, and its project counts it. One that Docker starts again and
-again is shown as `restarting`: **Stop** ends the loop. Opening a container shows:
+again is shown as `restarting`: **Stop** ends the loop. The container's name opens
+its page, which has **Restart** and **Stop**, or **Start**, for a container that no
+other module owns, and shows:
 
 - why its health check fails: how often in a row, the exit code of the last check
   and what it printed, with the values of its environment of eight characters or
@@ -642,8 +645,8 @@ keeps those with an update, or those whose state is unknown.
 | Current | The container runs the image the registry has for its tag. |
 | Update available | The registry has another image for the tag. |
 | Pinned | The image is named by its digest or ID, so there is no newer one to look for. |
-| Built locally | The host built the image itself, and no registry is asked for it. |
-| Unknown: needs registry sign-in | The registry gives the image only to a user, and this host has no sign-in to the registry that Darkpanel can read. An image that does not exist can look the same. |
+| Built locally | The host built the image itself. |
+| Not found, or private | The registry has no such image, as when the host built it, or gives it only to a user, and this host has no sign-in to the registry that Darkpanel can read. A registry answers both the same. |
 | Unknown: registry sign-in refused | The registry no longer takes the host's sign-in, so nothing uses it. |
 | Unknown: registry sign-in lacks access | The registry takes the host's sign-in, but does not give it this image. The token may lack the permission, or there is no such image. |
 | Unknown: not found | The registry has no such image or tag. |
@@ -657,8 +660,9 @@ keeps those with an update, or those whose state is unknown.
   5 minutes. A check that is cut off or needs longer keeps the answers it has,
   but does not count as the last check. A host that was never checked says
   "Not checked yet".
-- **Sign in**, **Sign in again** and **Replace the sign-in** stand below an image
-  that its registry keeps back. They are for admins and open the form of a
+- **Sign in again** and **Replace the sign-in** stand below an image that its
+  registry keeps back, and **Sign in** behind the info button of one that is not
+  found, or private. They are for admins and open the form of a
   [registry sign-in](#registry-sign-ins). Afterwards "Checking again" stands
   there until the registry was asked, which takes about half a minute. In
   **Projects** such a state begins with the registry's name instead of "Unknown".
@@ -670,6 +674,9 @@ keeps those with an update, or those whose state is unknown.
   and how the last automatic update went, with its error code and a link to its
   change. **Change** needs `admin` and sets a window of at least one hour, or
   turns it off. A database's window is set in the **Databases** tab.
+- **Last change by Darkpanel** is when an **Up**, **Down**, **Pull**, **Restart**
+  or **Update** last went through, or was undone. **View change** beside it leads to
+  that change, which has **Undo** when it can be undone.
 - The project of a Git stack or a database names it with a link, and has none of
   **Up**, **Down**, **Pull** and **Restart**: its own tab manages it. Nor has any
   other project whose name starts with `darkpanel`, which the agent refuses.
@@ -686,7 +693,8 @@ not recreate it.
 An image the host built itself is `local`, and no registry is asked for it. So is
 that of a service with a `build` section and no `image`, by the project's Compose
 files, when it has the name that Compose gives such an image and Darkpanel can
-read all of these files. For any other, under Docker's containerd image store, Darkpanel can tell such an image only
+read all of these files. One of a service with a `build` section and an `image` is
+`local` when the registry does not have it or keeps it back. For any other, under Docker's containerd image store, Darkpanel can tell such an image only
 when Docker reports where it came from. That needs Docker API 1.53 or later,
 and even then Docker reports nothing for some local builds. Darkpanel then
 asks the registry for the image's name as for any other. That usually shows

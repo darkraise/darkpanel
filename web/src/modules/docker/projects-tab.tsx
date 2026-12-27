@@ -1,16 +1,16 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
-import { CirclePlay, CircleStop, Download, RotateCw } from "lucide-react"
+import { Boxes, CirclePlay, CircleStop, Download, RotateCw } from "lucide-react"
 import { readResource } from "@/api/client"
 import { ComposeIssueNote } from "@/components/compose-issue"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
 import type { Status } from "@/components/visual/status"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -28,11 +28,12 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
+  loses?: string
 }
 
 const VERBS = [
   { verb: "Up", icon: CirclePlay, action: "docker.compose.up", title: (name: string) => `Start project ${name}` },
-  { verb: "Down", icon: CircleStop, action: "docker.compose.down", title: (name: string) => `Take down project ${name}` },
+  { verb: "Down", icon: CircleStop, action: "docker.compose.down", title: (name: string) => `Take down project ${name}`, loses: "Take down" },
   { verb: "Pull", icon: Download, action: "docker.compose.pull", title: (name: string) => `Pull images of project ${name}` },
   { verb: "Restart", icon: RotateCw, action: "docker.compose.restart", title: (name: string) => `Restart project ${name}` },
 ]
@@ -62,6 +63,8 @@ function sameList(a: string[], b: string[]): boolean {
 interface ProjectCardProps {
   hostId: string
   project: DockerProject
+  // Whether a link led to this project.
+  shown: boolean
   updates: ImageUpdates | undefined
   updating: boolean
   noCompose: boolean
@@ -71,11 +74,16 @@ interface ProjectCardProps {
   onSignIn: (offer: Offer) => void
 }
 
-function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, onUpdate, onWindow, onSignIn }: ProjectCardProps) {
+function ProjectCard({ hostId, project, shown, updates, updating, noCompose, onChange, onUpdate, onWindow, onSignIn }: ProjectCardProps) {
   const name = useRef<HTMLSpanElement>(null)
   // A check can take the project out of the list that the filter leaves.
   const card = useRef<HTMLElement>(null)
   useHandOver(card)
+  useEffect(() => {
+    if (!shown) return
+    card.current?.scrollIntoView({ block: "start" })
+    card.current?.focus({ preventScroll: true })
+  }, [shown])
   const [typed, setTyped] = useState(project.profiles.join(", "))
   const profiles = parseProfiles(typed)
   const edited = !sameList(profiles, project.profiles)
@@ -84,8 +92,8 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
     ["Compose files", listOrNone(project.files)],
     ["Env files", listOrNone(project.envFiles)],
     ["Containers", listOrNone(project.containers)],
-    ["Last run", project.lastRun === undefined ? "never" : formatTime(project.lastRun)],
   ]
+  const { lastChange = "" } = project
   const profilesId = `project-${project.name}-profiles`
   const update = updates === undefined ? undefined : projectUpdate(updates, project.name)
   // The module a project belongs to is the only one that changes it.
@@ -94,7 +102,7 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
   const offered = update !== undefined && update.updateAvailable && updatable(update) && (owner !== "docker" || project.containers.length > 0)
 
   return (
-    <section ref={card} aria-label={`Project ${project.name}`}>
+    <section ref={card} tabIndex={-1} aria-label={`Project ${project.name}`} className="scroll-mt-4 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -135,10 +143,16 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
               </AlertDescription>
             </Alert>
           )}
-          <div role="group" aria-label="Project details" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Project details" className="flex flex-wrap items-center gap-1">
             {rows.map(([label, value]) => (
-              <Fact key={label} label={label} value={value} mono={label !== "Last run"} />
+              <Fact key={label} label={label} value={value} mono />
             ))}
+            {owner === "docker" && <Fact label="Last change by Darkpanel" value={project.lastRun === undefined ? "never" : formatTime(project.lastRun)} />}
+            {owner === "docker" && lastChange !== "" && (
+              <Link to={`/changes/${encodeURIComponent(lastChange)}`} className="ms-1 text-sm underline underline-offset-4">
+                View change
+              </Link>
+            )}
           </div>
           {updates !== undefined && <ProjectUpdates updates={updates} name={project.name} updating={updating} of={name} onSignIn={onSignIn} />}
           {update !== undefined && <AutomaticUpdates hostId={hostId} update={update} onChange={() => onWindow(update)} />}
@@ -158,6 +172,7 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
                   onChange({
                     action: v.action,
                     title: v.title(project.name),
+                    loses: v.loses,
                     input: edited ? { project: project.name, profiles } : { project: project.name },
                   })
                 }
@@ -177,6 +192,8 @@ const NO_MATCH: Record<Filter, string> = { all: "No Compose projects", update_av
 
 interface ProjectsTabProps {
   hostId: string
+  // The project that the address names, if any.
+  shown?: string | null
   updates: ImageUpdatesView
   isUpdating: (update: ProjectUpdate) => boolean
   onUpdate: (update: ProjectUpdate) => void
@@ -187,7 +204,7 @@ interface ProjectsTabProps {
 // ProjectsTab lists the Compose projects found on the host with the state of
 // their images, and updates, starts, takes down, pulls or restarts one through
 // the change dialog.
-export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, onSignIn }: ProjectsTabProps) {
+export function ProjectsTab({ hostId, shown: named, updates, isUpdating, onUpdate, onWindow, onSignIn }: ProjectsTabProps) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
   const query = useQuery(dockerList<{ projects: DockerProject[] }>(hostId, "projects"))
@@ -211,12 +228,12 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, o
     content = (
       <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter}>
         {shown.length === 0 ? (
-          <EmptyState title={NO_MATCH[filter]} />
+          <Empty icon={Boxes} title={NO_MATCH[filter]} />
         ) : (
           <ul aria-label="Compose projects" className="flex flex-col gap-4">
             {shown.map((p) => (
               <li key={p.name}>
-                <ProjectCard hostId={hostId} project={p} updates={data} updating={updating(p.name)} noCompose={composeIssue !== undefined} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} onSignIn={onSignIn} />
+                <ProjectCard hostId={hostId} project={p} shown={p.name === named} updates={data} updating={updating(p.name)} noCompose={composeIssue !== undefined} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} onSignIn={onSignIn} />
               </li>
             ))}
           </ul>
@@ -235,6 +252,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, o
         action={pending?.action ?? "docker.compose.up"}
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
+        loses={pending?.loses}
         onClose={() => setPending(null)}
       />
     </div>

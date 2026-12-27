@@ -1,13 +1,13 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Lock, Trash2 } from "lucide-react"
+import { HardDrive, Lock, Trash2 } from "lucide-react"
 import { FormDialog } from "@/components/form-frame"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { formatTime } from "@/lib/format"
 import { DockerChange } from "./docker-change"
 import { dockerList, type DockerVolume } from "./types"
@@ -62,7 +62,7 @@ function VolumeForm({ hidden, onCancel, onPlan }: { hidden: boolean; onCancel: (
 }
 
 function VolumeTable({ volumes, onRemove }: { volumes: DockerVolume[]; onRemove: (v: DockerVolume) => void }) {
-  if (volumes.length === 0) return <EmptyState title="No volumes" />
+  if (volumes.length === 0) return <Empty icon={HardDrive} title="No volumes" />
   return (
     <Table aria-label="Docker volumes">
       <TableHeader>

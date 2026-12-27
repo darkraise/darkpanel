@@ -82,7 +82,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <SectionHeader icon={Container} title="Docker" status={containers.isSuccess ? { status: "ok", label: "Running" } : undefined} />
       {containers.data !== undefined && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -99,6 +99,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
           setParams(
             (now) => {
               now.set("tab", next)
+              now.delete("project")
               return now
             },
             { replace: true },
@@ -125,7 +126,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
           <VolumesTab hostId={hostId} />
         </TabsContent>
         <TabsContent value="projects">
-          <ProjectsTab hostId={hostId} updates={updates} isUpdating={isUpdating} onUpdate={update} onWindow={setWindowOf} onSignIn={signInFor} />
+          <ProjectsTab hostId={hostId} shown={params.get("project")} updates={updates} isUpdating={isUpdating} onUpdate={update} onWindow={setWindowOf} onSignIn={signInFor} />
         </TabsContent>
         <TabsContent value="registries">
           <RegistriesTab read={signIns} onSignIn={setSignIn} onRemove={(registry) => reviews.open(signOutOf(registry))} />

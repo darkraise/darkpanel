@@ -120,7 +120,9 @@ export interface DockerProject {
   running: number
   unhealthy?: number
   firstSeen: string
+  // When a Compose action of Darkpanel last changed the project, and in which change.
   lastRun?: string
+  lastChange?: string
 }
 
 // RegistrySignIn is one sign-in of docker.registry.list. unchecked says that the registry

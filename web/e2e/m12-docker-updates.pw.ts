@@ -73,13 +73,13 @@ test("an operator checks the images and updates a stack's project", async ({ pag
   await page.keyboard.press("Enter")
   await expect(page.getByText("Checking, up to 5 min")).toBeVisible()
   await expect(check).toBeFocused()
-  await expect(page.getByRole("table", { name: "Docker containers" }).getByText("Unknown: needs registry sign-in")).toBeVisible()
+  await expect(page.getByRole("table", { name: "Docker containers" }).getByText("Not found, or private")).toBeVisible()
   await expect(page.locator(".dr-toast-title", { hasText: "Images checked" })).toBeVisible()
   await expect(check).toBeFocused()
 
   await page.getByRole("tab", { name: "All" }).focus()
   await page.keyboard.press("ArrowRight")
-  await expect(page.getByRole("table", { name: "Docker containers" }).getByRole("link")).toHaveText(["darkpanel-db-shop-db", "shop-web-1"])
+  await expect(page.getByRole("table", { name: "Docker containers" }).getByRole("link", { name: /^(?!Update available)/ })).toHaveText(["darkpanel-db-shop-db", "shop-web-1"])
   await expect(page.getByRole("tab", { name: "Update available" })).toBeFocused()
 
   await projects(page)

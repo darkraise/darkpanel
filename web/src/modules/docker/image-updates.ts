@@ -84,6 +84,8 @@ export interface ImageState {
   // When its registry is asked about it again.
   again?: string
   offer?: Offer
+  // Whether the offer is a guess that stands behind a tip: nothing says that a sign-in helps.
+  perhaps?: boolean
   // What else the label may mean, or what helps where no sign-in does.
   or?: string
 }
@@ -131,10 +133,14 @@ function stateOf(image: ImageStatus, of?: ImageReference, chosenBy?: string, nam
   const again = retryAfter === undefined ? undefined : due ? "Checking again" : `Asked again at ${formatClock(retryAfter)}`
   if (of === undefined || image !== "unknown" || reason === "") return { image, status, label, again }
   const offer = offerOf(of, chosenBy)
-  const what = named && offer !== undefined ? registryName(registry) : label
-  const state = { image, status, label: `${what}: ${reason}`, again }
+  const from = named && offer !== undefined ? registryName(registry) : undefined
   const other = otherName(registry)
-  if (reason === NEEDS_SIGN_IN && other !== undefined) return { ...state, or: `no sign-in reaches it under this name: write ${other} in place of ${registry}` }
+  if (reason === NEEDS_SIGN_IN) {
+    // An image that was built on the host gets this answer too, and needs nothing.
+    const state: ImageState = { image, status: "off", label: from === undefined ? "Not found, or private" : `${from}: not found, or private`, again }
+    return other === undefined ? { ...state, offer, perhaps: true } : { ...state, or: `no sign-in reaches it under this name: write ${other} in place of ${registry}` }
+  }
+  const state = { image, status, label: `${from ?? label}: ${reason}`, again }
   return { ...state, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
 }
 

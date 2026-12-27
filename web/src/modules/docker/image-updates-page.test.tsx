@@ -57,7 +57,8 @@ function setup(updates: ImageUpdates, { scope = "admin", routes = {} }: { scope?
 }
 
 const table = () => screen.findByRole("table", { name: "Docker containers" })
-const names = async () => within(await table()).getAllByRole("link").map((l) => l.textContent)
+// The other links lead from an update to its project.
+const names = async () => within(await table()).getAllByRole("link").filter((l) => l.getAttribute("aria-label") === null).map((l) => l.textContent)
 const checkNow = () => screen.findByRole("button", { name: "Check now" })
 const toasted = (text: string) => waitFor(() => expect([...document.querySelectorAll(".dr-toast-title")].map((t) => t.textContent)).toContain(text))
 
@@ -80,6 +81,7 @@ describe("the Containers tab", () => {
     expect(within(await table()).getByText(/^Asked again at \d\d:\d\d$/)).toBeTruthy()
     await user.click(screen.getByRole("tab", { name: "Update available" }))
     expect(await names()).toEqual(["darkpanel-db-shop-db", "shop-web-1"])
+    expect(within(await table()).getByRole("link", { name: "Update available: go to project shop" })).toBeTruthy()
     await user.click(screen.getByRole("tab", { name: "Unknown" }))
       expect(await names()).toEqual(["api-1", "cron-1", "legacy-1", "mailer-1", "monitoring-prometheus-1", "payroll-1", "reports-1", "tools-1"])
     expect(screen.getByText(/^Checked /)).toBeTruthy()
@@ -177,14 +179,19 @@ describe("an image that its registry keeps back", () => {
       },
     })
     await within(await table()).findByText("Unknown: rate limited")
-    expect(await offers()).toEqual(["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com", "Sign in to ghcr.io", "Sign in to ghcr.io"])
+    expect(await offers()).toEqual(["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com"])
     const row = within(await table()).getByRole("link", { name: "shop-web-1" }).closest("tr")!
-    const offer = within(row).getByRole("button", { name: "Sign in to ghcr.io" })
-    await user.click(offer)
+    const why = within(row).getByRole("button", { name: "Why the image is unknown to ghcr.io" })
+    const offer = async () => {
+      await user.click(why)
+      expect(await screen.findByText("An image that was built on this host needs nothing.")).toBeTruthy()
+      await user.click(screen.getByRole("button", { name: "Sign in to ghcr.io" }))
+    }
+    await offer()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("User")))
     await user.click(screen.getByRole("button", { name: "Cancel" }))
-    expect(document.activeElement).toBe(offer)
-    await user.click(offer)
+    await waitFor(() => expect(document.activeElement).toBe(why))
+    await offer()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("User")))
     await user.keyboard("acme-bot")
     await user.type(screen.getByLabelText("Password or token"), "ghp_secret{Enter}")
@@ -199,7 +206,8 @@ describe("an image that its registry keeps back", () => {
 
   test("a registry that nobody knows is named by the offer and left for the admin to type, who is asked for the one it looks like", async () => {
     const { user, sent } = setup(imagesLookAlike)
-    await user.click(await screen.findByText("Sign in to ghcr.io.packages-cdn.example"))
+    await user.click((await screen.findAllByRole("button", { name: "Why the image is unknown to ghcr.io.packages-cdn.example" }))[0]!)
+    await user.click(await screen.findByRole("button", { name: "Sign in to ghcr.io.packages-cdn.example" }))
     const form = within(await screen.findByRole("dialog", { name: "Sign in to a registry" }))
     expect(form.getByText(/^ghcr\.io\.packages-cdn\.example gives .* Whoever writes the repository of stack shop chose this image and its registry\./)).toBeTruthy()
     const registry = form.getByLabelText<HTMLInputElement>("Registry")

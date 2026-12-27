@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Boxes } from "lucide-react"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
+import { Empty } from "@/components/visual/empty"
 import { useCanOnHost } from "@/session/can"
 
 // NoneYet is the list of a host without containers or projects. No action of
@@ -12,9 +13,10 @@ export function NoneYet({ hostId, title }: { hostId: string; title: string }) {
   const admin = useCanOnHost("admin")
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const stacks = hosts.data?.hosts.find((h) => h.id === hostId)?.modules.some((m) => m.id === "stacks" && m.enabled) === true
-  if (!admin || !stacks) return <EmptyState title={title} />
+  if (!admin || !stacks) return <Empty icon={Boxes} title={title} />
   return (
-    <EmptyState
+    <Empty
+      icon={Boxes}
       title={title}
       description="A stack deploys a Compose project from a Git repository."
       action={

@@ -22,7 +22,7 @@ function ptProjects(): DockerProject[] {
   return [
     dkProject({
       name: "blog", directory: "/srv/blog", files: ["/srv/blog/compose.yaml", "/srv/blog/compose.prod.yaml"], envFiles: ["/srv/blog/.env"],
-      profiles: ["web"], configHash: "abc123", hashChanged: true, containers: ["blog-web-1", "blog-db-1"], running: 1, lastRun: PT_RAN,
+      profiles: ["web"], configHash: "abc123", hashChanged: true, containers: ["blog-web-1", "blog-db-1"], running: 1, lastRun: PT_RAN, lastChange: "c-up",
     }),
     dkProject({
       name: "mail", directory: "/srv/mail", files: ["/srv/mail/compose.yaml"], envFiles: [], profiles: [], configHash: "", hashChanged: false,
@@ -69,12 +69,14 @@ test("shows each project's files, containers and last run", async () => {
   expect(ptValue(blog, "Compose files", "/srv/blog/compose.yaml, /srv/blog/compose.prod.yaml")).toBe("/srv/blog/compose.yaml, /srv/blog/compose.prod.yaml")
   expect(ptValue(blog, "Env files", "/srv/blog/.env")).toBe("/srv/blog/.env")
   expect(ptValue(blog, "Containers", "blog-web-1, blog-db-1")).toBe("blog-web-1, blog-db-1")
-  expect(ptValue(blog, "Last run", formatTime(PT_RAN))).toBe(formatTime(PT_RAN))
+  expect(ptValue(blog, "Last change by Darkpanel", formatTime(PT_RAN))).toBe(formatTime(PT_RAN))
   expect(within(blog).getByText("1 of 2 running").textContent).toBe("1 of 2 running")
   const mail = await ptProject("mail")
   expect(ptValue(mail, "Env files", "none")).toBe("none")
   expect(ptValue(mail, "Containers", "none")).toBe("none")
-  expect(ptValue(mail, "Last run", "never")).toBe("never")
+  expect(ptValue(mail, "Last change by Darkpanel", "never")).toBe("never")
+  expect(within(blog).getByRole("link", { name: "View change" }).getAttribute("href")).toBe("/changes/c-up")
+  expect(within(mail).queryByRole("link", { name: "View change" })).toBeNull()
 })
 
 test("a changed hash and unreadable files are called out", async () => {

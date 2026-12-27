@@ -1,10 +1,11 @@
-import { useRef, type ReactNode, type RefObject } from "react"
+import { useRef, useState, type ReactNode, type RefObject } from "react"
 import { Link } from "react-router"
 import { Button } from "darkraise-ui/components/button"
+import { Popover, PopoverContent, PopoverTrigger } from "darkraise-ui/components/popover"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { cn } from "darkraise-ui/lib"
-import { RotateCw } from "lucide-react"
+import { ArrowUpRight, Info, RotateCw } from "lucide-react"
 import { BusyButton } from "@/components/busy-button"
 import { ReadState } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
@@ -13,6 +14,8 @@ import { formatAgo } from "@/lib/format"
 import { FALLBACK_FOCUS, useHandOver } from "@/lib/return-focus"
 import { windowText } from "@/lib/update-window"
 import { Can } from "@/session/can"
+import { projectSearch } from "./project-link"
+import { registryName } from "./registry-name"
 import { attemptWords, FILTERS, OWNERS, projectStates, updatable, type Filter, type ImageState, type ImageUpdates, type NewImage, type Offer, type ProjectUpdate, type UpdateAttempt } from "./image-updates"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -95,13 +98,63 @@ function OfferButton({ offer, of, onSignIn }: { offer: Offer } & OfferProps) {
   )
 }
 
+// PerhapsSignIn keeps the sign-in that may help, and why, behind an info button. A
+// tooltip would not do: the keyboard does not reach a button in one.
+function PerhapsSignIn({ offer, of, onSignIn }: { offer: Offer } & OfferProps) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const picked = useRef(false)
+  useHandOver(trigger, of)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button ref={trigger} variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={`Why the image is unknown to ${registryName(offer.registry)}`}>
+          <Info aria-hidden className="size-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="flex max-w-xs flex-col items-start gap-2 text-sm wrap-anywhere"
+        onCloseAutoFocus={(e) => {
+          if (picked.current) e.preventDefault()
+          picked.current = false
+        }}
+      >
+        <p>{offer.why}</p>
+        <p>An image that was built on this host needs nothing.</p>
+        <Can need="admin">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              // The dialog gives the focus back to what has it now, and this button goes.
+              trigger.current?.focus()
+              picked.current = true
+              setOpen(false)
+              onSignIn(offer)
+            }}
+          >
+            {offer.words}
+          </Button>
+        </Can>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+interface ImageStateProps extends OfferProps {
+  state: ImageState
+  // The project whose update brings the container its new image.
+  update?: string
+}
+
 // ImageStateView is how an image stands, with the sign-in that may help where its registry
 // keeps it back. Once the registry is asked again, that takes the place of the offer.
-export function ImageStateView({ state, ...offers }: { state: ImageState } & OfferProps) {
-  const { status, label, or, again, offer } = state
+export function ImageStateView({ state, update, ...offers }: ImageStateProps) {
+  const { image, status, label, or, again, offer, perhaps } = state
   let next
   if (again !== undefined) next = <span className="text-xs text-muted-foreground">{again}</span>
-  else if (offer !== undefined) {
+  else if (offer !== undefined && perhaps !== true) {
     next = (
       <Can need="admin">
         <OfferButton offer={offer} {...offers} />
@@ -110,7 +163,16 @@ export function ImageStateView({ state, ...offers }: { state: ImageState } & Off
   }
   return (
     <div className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere @max-3xl:items-end">
-      <StatusPill status={status} label={label} />
+      <span className="flex min-w-0 items-center gap-1">
+        {image === "update_available" && update !== undefined ? (
+          <Link to={projectSearch(update)} aria-label={`${label}: go to project ${update}`} className="inline-flex rounded-md underline-offset-4 hover:underline">
+            <StatusPill status={status} label={label} icon={ArrowUpRight} />
+          </Link>
+        ) : (
+          <StatusPill status={status} label={label} />
+        )}
+        {again === undefined && offer !== undefined && perhaps === true && <PerhapsSignIn offer={offer} {...offers} />}
+      </span>
       {or !== undefined && <span className="text-xs text-muted-foreground">{or}</span>}
       {next}
     </div>

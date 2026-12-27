@@ -2,13 +2,13 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Trash2 } from "lucide-react"
+import { Layers2, Trash2 } from "lucide-react"
 import { FormDialog } from "@/components/form-frame"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { formatBytes, formatDay } from "@/lib/format"
 import { DockerChange } from "./docker-change"
 import { dockerList, type DockerImage } from "./types"
@@ -86,7 +86,7 @@ export function ImagesTab({ hostId }: { hostId: string }) {
 
   let content
   if (query.data?.images.length === 0) {
-    content = <EmptyState title="No images" />
+    content = <Empty icon={Layers2} title="No images" />
   } else if (query.data !== undefined) {
     content = (
       <ImageTable

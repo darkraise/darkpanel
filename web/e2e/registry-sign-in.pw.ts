@@ -171,7 +171,9 @@ for (const { tab, of, name, found } of [
   test(`a sign-in from an image in ${tab} is followed by its state without a click`, async ({ page }) => {
     const host = await open(page, { path: docker(tab), signIns: m12.signInsDefault })
     const place = of(page)
-    await press(page, place.getByRole("button", { name: "Sign in to ghcr.io" }))
+    const why = place.getByRole("button", { name: "Why the image is unknown to ghcr.io" })
+    await press(page, why)
+    await press(page, page.getByRole("button", { name: "Sign in to ghcr.io" }))
     const form = theDialog(page, "Sign in to a registry")
     await expect(form.getByText("ghcr.io gives acme/shop-web:3.2 only to a signed-in account, or has no such image.")).toBeVisible()
     await expect(form.getByLabel("Registry")).toHaveValue("ghcr.io")
@@ -183,7 +185,7 @@ for (const { tab, of, name, found } of [
     await typeCode(page, form)
     await press(page, theDialog(page, "Sign in to ghcr.io").getByRole("button", { name: "Apply" }))
     await expect(place.getByText("Checking again")).toBeVisible()
-    await expect(place.getByRole("button", { name: "Sign in to ghcr.io" })).toHaveCount(0)
+    await expect(why).toHaveCount(0)
     await expect(name(place), "the name in the same row has the focus").toBeFocused()
 
     // The controller's check has gone through.
@@ -195,6 +197,7 @@ for (const { tab, of, name, found } of [
 
 test("a registry that nobody knows is not filled in, and its name has to be typed", async ({ page }) => {
   const host = await open(page, { path: docker("containers"), signIns: m12.signInsDefault, updates: m12.imagesLookAlike })
+  await press(page, page.getByRole("button", { name: "Why the image is unknown to ghcr.io.packages-cdn.example" }))
   await press(page, page.getByRole("button", { name: "Sign in to ghcr.io.packages-cdn.example" }))
   const form = theDialog(page, "Sign in to a registry")
   await expect(form.getByText("Whoever writes the repository of stack shop chose this image and its registry. Enter the registry below only if you know whose it is.")).toBeVisible()

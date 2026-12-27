@@ -14,7 +14,7 @@ describe("the state of a container's image", () => {
     ["shop-web-1", "Update available", "info"],
     ["grafana", "Pinned", "off"],
     ["shop-worker-1", "Built locally", "off"],
-    ["api-1", "Unknown: needs registry sign-in", "warn"],
+    ["api-1", "Not found, or private", "off"],
     ["legacy-1", "Unknown: not found", "warn"],
     ["monitoring-prometheus-1", "Unknown: rate limited", "warn"],
     ["payroll-1", "Unknown: registry sign-in refused", "warn"],
@@ -69,8 +69,8 @@ describe("an image that its registry keeps back", () => {
   ])("one named under %s gets no offer of a sign-in that Docker would not find for it", (registry, stored) => {
     const named = { ...imagesRefused, references: imagesRefused.references.map((r) => (r.registry === "ghcr.io" ? { ...r, registry, ref: r.ref.replace("ghcr.io", registry) } : r)), containers: imagesRefused.containers.map((c) => ({ ...c, ref: c.ref.replace("ghcr.io", registry) })) }
     const { label, offer, or } = containerState(named, "shop-web-1")
-    expect([label, offer?.registry, or]).toEqual(["Unknown: needs registry sign-in", ...(stored === undefined ? [registry, undefined] : [undefined, `no sign-in reaches it under this name: write ${stored} in place of ${registry}`])])
-    expect(projectStates(named, "shop")[0]!.label).toBe(`${registry}: needs registry sign-in`)
+    expect([label, offer?.registry, or]).toEqual(["Not found, or private", ...(stored === undefined ? [registry, undefined] : [undefined, `no sign-in reaches it under this name: write ${stored} in place of ${registry}`])])
+    expect(projectStates(named, "shop")[0]!.label).toBe(`${registry}: not found, or private`)
   })
 
   test.each([-120, 0, 8 * 3600])("every image of a registry is asked about again after a sign-in there, whatever the browser's clock says (%i s)", (off) => {
@@ -88,14 +88,14 @@ describe("the state of a project's images", () => {
 
   test("tells an update, each reason once, or nothing", () => {
     expect(labels(every, "shop")).toEqual(["Update available"])
-    expect(labels(every, "api")).toEqual(["ghcr.io: needs registry sign-in"])
+    expect(labels(every, "api")).toEqual(["ghcr.io: not found, or private"])
     expect(labels(imagesCurrent, "shop")).toEqual([])
     const mixed = { ...every, references: every.references.map((r) => ({ ...r, projects: ["shop"], reason: r.status === "unknown" ? "unreachable" : r.reason })) }
     expect(labels(mixed, "shop")).toEqual(["Update available", "Unknown: unreachable"])
   })
 
   test("a project with images of two registries that keep them back names both", () => {
-    expect(labels(imagesRefused, "shop")).toEqual(["ghcr.io: needs registry sign-in", "registry.gitlab.com: registry sign-in refused"])
+    expect(labels(imagesRefused, "shop")).toEqual(["ghcr.io: not found, or private", "registry.gitlab.com: registry sign-in refused"])
     expect(labels(imagesRefused, "billing")).toEqual(["Docker Hub: registry sign-in lacks access"])
   })
 

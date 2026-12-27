@@ -10,6 +10,7 @@ export interface DockerChangeProps {
   action: string // a mutating docker action, such as "docker.network.remove"
   title: string
   input: Record<string, unknown> | null // null keeps the dialog closed
+  loses?: string // the verb of an action that takes something away, where its name does not say it
   onClose: () => void
   onBack?: () => void
 }
@@ -33,7 +34,7 @@ function Ended({ change: id }: { change: string }) {
 // DockerChange plans and applies one Docker action through the change
 // dialog. A Docker change is not reverted by a timer, so no revert timeout is
 // asked. The host's resources are read again when the dialog closes.
-export function DockerChange({ hostId, action, title, input, onClose, onBack }: DockerChangeProps) {
+export function DockerChange({ hostId, action, title, input, loses, onClose, onBack }: DockerChangeProps) {
   const client = useQueryClient()
   const [applied, setApplied] = useState<string | null>(null)
   return (
@@ -45,7 +46,7 @@ export function DockerChange({ hostId, action, title, input, onClose, onBack }: 
         void client.invalidateQueries({ queryKey: ["resource", hostId] })
       }}
       title={title}
-      target={{ name: action, version: DOCKER_ACTION_VERSION, hostId, module: DOCKER_MODULE }}
+      target={{ name: action, version: DOCKER_ACTION_VERSION, hostId, module: DOCKER_MODULE, ...(loses !== undefined && { applyLabel: loses, destructive: true }) }}
       input={input ?? undefined}
       onBack={onBack}
       onApplied={(change) => setApplied(change.id)}

@@ -2,13 +2,13 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Lock, Trash2 } from "lucide-react"
+import { Lock, Network, Trash2 } from "lucide-react"
 import { FormDialog } from "@/components/form-frame"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { DockerChange } from "./docker-change"
 import { dockerList, type DockerNetwork } from "./types"
 import { Can } from "@/session/can"
@@ -102,7 +102,7 @@ function NetworkForm({ hidden, onCancel, onPlan }: { hidden: boolean; onCancel: 
 }
 
 function NetworkTable({ networks, onRemove }: { networks: DockerNetwork[]; onRemove: (n: DockerNetwork) => void }) {
-  if (networks.length === 0) return <EmptyState title="No networks" />
+  if (networks.length === 0) return <Empty icon={Network} title="No networks" />
   return (
     <Table aria-label="Docker networks">
       <TableHeader>

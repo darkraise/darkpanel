@@ -3,18 +3,18 @@ import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
+import { Container, Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
 import { ReadState, Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
 import { useHandOver } from "@/lib/return-focus"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
-import { containerState, matches, type Filter, type ImageState, type Offer } from "./image-updates"
+import { containerState, matches, projectUpdate, type Filter, type ImageState, type Offer } from "./image-updates"
 import { NoneYet } from "./none-yet"
 import { containerPill, dockerList, hasProcess, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
 import { ImageStateView, UpdatesFrame } from "./updates"
@@ -57,12 +57,14 @@ interface ContainerRowProps {
   container: DockerContainer
   // Undefined while the image updates load, null when they cannot be read.
   image: ImageState | undefined | null
+  // The project whose update brings it another image, if one does.
+  update?: string
   operator: boolean
   onChange: (p: Pending) => void
   onSignIn: (offer: Offer) => void
 }
 
-function ContainerRow({ container: c, image, operator, onChange, onSignIn }: ContainerRowProps) {
+function ContainerRow({ container: c, image, update, operator, onChange, onSignIn }: ContainerRowProps) {
   const name = useRef<HTMLAnchorElement>(null)
   // A check can take the row out of the list that the filter leaves.
   const row = useRef<HTMLTableRowElement>(null)
@@ -90,7 +92,7 @@ function ContainerRow({ container: c, image, operator, onChange, onSignIn }: Con
     <TableRow ref={row} data-container={c.id} className={STACKED_ROW}>
       <TableCell data-label="Name" className={STACKED_CELL}>
         <div className="flex flex-col items-start gap-0.5 @max-3xl:items-end">
-          <Link ref={name} to={`containers/${encodeURIComponent(c.id)}`} className="underline-offset-4 hover:underline">
+          <Link ref={name} to={`containers/${encodeURIComponent(c.id)}`} className="underline underline-offset-4">
             <Truncated text={c.name} width="22ch" />
           </Link>
           {project(c) !== "" && (
@@ -111,8 +113,8 @@ function ContainerRow({ container: c, image, operator, onChange, onSignIn }: Con
           <Truncated text={c.image} width="24ch" />
         </span>
       </TableCell>
-      <TableCell data-label="Updates" className={`min-w-48 whitespace-normal ${STACKED_CELL}`}>
-        {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} of={name} onSignIn={onSignIn} />}
+      <TableCell data-label="Updates" className={`min-w-40 whitespace-normal ${STACKED_CELL}`}>
+        {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} of={name} update={update} onSignIn={onSignIn} />}
       </TableCell>
       <TableCell data-label="State" className={STACKED_CELL}>
         <span title={c.status} className="inline-flex">
@@ -188,9 +190,9 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
   if (query.data?.containers.length === 0) list = <NoneYet hostId={hostId} title={NO_MATCH.all} />
   else if (query.data !== undefined) {
     list = (
-      <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter} hint="Projects are updated in the Projects tab. Recreate any other container yourself.">
+      <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter} hint="An update leads to its project's Update button. Recreate any other container yourself.">
         {shown.length === 0 ? (
-          <EmptyState title={NO_MATCH[filter]} />
+          <Empty icon={Container} title={NO_MATCH[filter]} />
         ) : (
           <div className={STACKED_FRAME}>
             <Table aria-label="Docker containers" className={STACKED_TABLE}>
@@ -211,7 +213,7 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
               </TableHeader>
               <TableBody className={STACKED_BODY}>
                 {shown.map((c) => (
-                  <ContainerRow key={c.id} container={c} image={imageOf(c.name)} operator={operator} onChange={setPending} onSignIn={onSignIn} />
+                  <ContainerRow key={c.id} container={c} image={imageOf(c.name)} update={data !== undefined && c.project !== undefined && projectUpdate(data, c.project)?.updateAvailable === true ? c.project : undefined} operator={operator} onChange={setPending} onSignIn={onSignIn} />
                 ))}
               </TableBody>
             </Table>

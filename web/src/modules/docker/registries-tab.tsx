@@ -1,11 +1,11 @@
 import { useRef } from "react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { KeyRound, Trash2 } from "lucide-react"
 import { ApiError } from "@/api/client"
 import { LeavingButton } from "@/components/busy-button"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import type { Status } from "@/components/visual/status"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo } from "@/lib/format"
@@ -100,13 +100,13 @@ export function RegistriesTab({ read, onSignIn, onRemove }: RegistriesTabProps) 
   const add = { children: "Sign in to a registry", onClick: () => onSignIn(NEW_SIGN_IN), [FALLBACK_FOCUS]: "" }
   const signIns = read.data?.registries
   if (signIns === undefined && failure instanceof ApiError && failure.code === "module.unavailable") {
-    return <EmptyState icon={<KeyRound aria-hidden />} title="Agent too old" description="Update the agent on this host to use registry sign-ins." />
+    return <Empty icon={KeyRound} title="Agent too old" description="Update the agent on this host to use registry sign-ins." />
   }
   let list
   if (signIns?.length === 0) {
     list = (
-      <EmptyState
-        icon={<KeyRound aria-hidden />}
+      <Empty
+        icon={KeyRound}
         title="No registry sign-ins"
         description="Public images need none. Sign in to pull private images on this host."
         // The first sign-in puts the list with a button of its own here.
