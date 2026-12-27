@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -76,6 +76,15 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   // The job as another change left it since the form was opened.
   const [changed, setChanged] = useState<Job | null>(null)
   const client = useQueryClient()
+  // Counts the edits and the end of the form: a review that waits for the host is of the
+  // fields as they were at the click.
+  const edition = useRef(0)
+  useEffect(
+    () => () => {
+      edition.current += 1
+    },
+    [slug, description, schedule, user, command, timeoutText, delay, catchUp],
+  )
 
   const settled = useSettled(schedule.trim(), 400)
   const check = useQuery({ ...scheduleCheck(hostId, settled), enabled: settled !== "" })
@@ -102,6 +111,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
     e.preventDefault()
     setSubmitted(true)
     if (Object.values(errors).some((v) => v !== null) || busy) return
+    const asked = edition.current
     setBusy(true)
     try {
       await client.fetchQuery(scheduleCheck(hostId, schedule.trim()))
@@ -119,6 +129,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
     } finally {
       setBusy(false)
     }
+    if (edition.current !== asked) return
     onReview({
       slug,
       description: description.trim(),

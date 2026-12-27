@@ -132,6 +132,53 @@ describe("jobs flows", () => {
     await screen.findByRole("button", { name: "Apply" })
   })
 
+  describe("a review that waits for the host", () => {
+    async function waiting() {
+      let answer = () => {}
+      const asked = new Promise<void>((resolve) => (answer = resolve))
+      const plans: unknown[] = []
+      render("admin", {
+        [`${BASE}/jobs.schedule.check/v1/read`]: async () => {
+          await asked
+          return ok(scheduleNext)
+        },
+        [`${BASE}/jobs.job.create/v1/plan`]: (c) => {
+          plans.push((c.body as { input: { command: string } }).input.command)
+          return { body: makePlan("jobs.job.create", { hostId: "h1" }) }
+        },
+      })
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole("button", { name: "Add job" }))
+      await user.type(screen.getByLabelText("Name"), "nightly")
+      await user.type(screen.getByLabelText("Command"), "echo hi")
+      await user.type(screen.getByLabelText("Schedule"), "daily")
+      const review = screen.getByRole("button", { name: "Review change" })
+      await user.click(review)
+      expect(review.getAttribute("aria-busy")).toBe("true")
+      return { user, answer, plans, review }
+    }
+
+    test("ends with Cancel", async () => {
+      const { user, answer, plans } = await waiting()
+      await user.click(screen.getByRole("button", { name: "Cancel" }))
+      answer()
+      await user.click(screen.getByRole("button", { name: "Add job" }))
+      await user.type(screen.getByLabelText("Schedule"), "daily")
+      await screen.findByRole("list", { name: "Next runs" }, { timeout: 3000 })
+      expect(plans).toEqual([])
+    })
+
+    test("ends with an edit, and the next one plans what the form holds", async () => {
+      const { user, answer, plans, review } = await waiting()
+      await user.type(screen.getByLabelText("Command"), " there")
+      answer()
+      await waitFor(() => expect(review.getAttribute("aria-busy")).toBe("false"))
+      await user.click(review)
+      await screen.findByRole("button", { name: "Apply" })
+      expect(plans).toEqual(["echo hi there"])
+    })
+  })
+
   test("a job that somebody else changed since the form was opened is not planned", async () => {
     let list = jobsDefault
     const plans: unknown[] = []
