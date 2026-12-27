@@ -14,7 +14,7 @@ import { SessionSpinner } from "@/session/session"
 import { safeNext } from "@/session/safe-next"
 import { useSession } from "@/session/use-session"
 
-const GENERIC_ERROR = "Login failed. Check the username, password and code, then try again."
+const GENERIC_ERROR = "The sign-in failed. Check the username, password and code, then try again."
 const CODE_ERROR = "That code did not work. Try the current one, or sign in again."
 const METHOD_OFF = "This sign-in method is off. Use your username, password and code."
 const REFUSED = "The sign-in was refused. Try again, or use your username, password and code."
@@ -81,12 +81,20 @@ function Frame({ children }: { children: ReactNode }) {
             <span aria-hidden>D</span>
           </span>
           <CardTitle>
-            <h1 className="text-xl font-medium">Sign in</h1>
+            <h1 className="text-xl font-medium">Sign in to Darkpanel</h1>
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">{children}</CardContent>
       </Card>
     </main>
+  )
+}
+
+function CodeHint({ id }: { id: string }) {
+  return (
+    <p id={id} className="text-xs text-muted-foreground">
+      6 digits from your authenticator app
+    </p>
   )
 }
 
@@ -127,11 +135,12 @@ function CodeStep({ username, remember, onSession, onBack }: { username: string 
       <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
         <div className="flex flex-col gap-2">
           <Label htmlFor="step-code">Authentication code</Label>
-          <Input id="step-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6 digits that your authenticator app shows" maxLength={6} required autoFocus />
+          <Input id="step-code" name="code" aria-describedby="step-code-hint" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6 digits that your authenticator app shows" maxLength={6} required autoFocus />
+          <CodeHint id="step-code-hint" />
         </div>
         <ErrorAlert message={error} />
         <BusyButton type="submit" busy={busy}>
-          Log in
+          Sign in
         </BusyButton>
         <Button type="button" variant="ghost" onClick={onBack}>
           Use another way to sign in
@@ -247,11 +256,12 @@ export function LoginPage() {
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="login-code">Authentication code</Label>
-          <Input id="login-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6 digits that your authenticator app shows" maxLength={6} required />
+          <Input id="login-code" name="code" aria-describedby="login-code-hint" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6 digits that your authenticator app shows" maxLength={6} required />
+          <CodeHint id="login-code-hint" />
         </div>
         <ErrorAlert message={error} />
         <BusyButton type="submit" busy={busy}>
-          Log in
+          Sign in
         </BusyButton>
       </form>
       {methods.data?.oidc != null && (

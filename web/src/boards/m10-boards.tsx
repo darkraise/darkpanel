@@ -430,7 +430,7 @@ function SignInBoard() {
               <Field id="oidc-secret" label="Client secret" hint="Saved — enter a new value to replace it.">
                 <Input id="oidc-secret" type="password" placeholder="••••••••" />
               </Field>
-              <Field id="oidc-name" label="Button name" hint='Shown on the login page as "Sign in with Acme SSO".'>
+              <Field id="oidc-name" label="Button name" hint='Shown on the sign-in page as "Sign in with Acme SSO".'>
                 <Input id="oidc-name" defaultValue="Acme SSO" />
               </Field>
               <Field id="oidc-redirect" label="Redirect base" hint="The address users open Darkpanel at.">

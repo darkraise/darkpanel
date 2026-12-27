@@ -49,8 +49,8 @@ const VIEWS: View[] = [
       await page.getByLabel("Username").fill("admin")
       await page.getByLabel("Password", { exact: true }).fill("placeholder")
       await page.getByLabel("Authentication code").fill("000000")
-      await page.getByRole("button", { name: "Log in" }).click()
-      await expect(page.getByRole("alert")).toContainText("Login failed")
+      await page.getByRole("button", { name: "Sign in" }).click()
+      await expect(page.getByRole("alert")).toContainText("The sign-in failed")
     },
   },
   {

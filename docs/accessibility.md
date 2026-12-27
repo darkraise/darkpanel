@@ -35,7 +35,7 @@ The contrast evidence covers the default accent (blue) and surface (zinc) in bot
 | 3.3.2 Labels or instructions | A | automated | `web/src/pages/login.a11y.test.tsx` |
 | 4.1.2 Name, role, value | A | automated | `web/src/pages/login.a11y.test.tsx` |
 | 2.1.1 Keyboard | A | automated | `web/src/pages/login.a11y.test.tsx` |
-| 2.4.3 Focus order | A | automated | `web/src/pages/login.a11y.test.tsx`, `web/e2e/busy-buttons.pw.ts` (Log in keeps the focus while it works and when it is refused) |
+| 2.4.3 Focus order | A | automated | `web/src/pages/login.a11y.test.tsx`, `web/e2e/busy-buttons.pw.ts` (Sign in keeps the focus while it works and when it is refused) |
 | 2.4.2 Page titled | A | automated | `web/src/pages/login.a11y.test.tsx` |
 | 3.3.1 Error identification | A | automated | `web/src/pages/login.a11y.test.tsx` |
 | 4.1.3 Status messages | AA | automated | `web/src/pages/login.a11y.test.tsx` |

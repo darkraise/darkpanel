@@ -8,7 +8,7 @@ it signs in a user an admin already added, as
 
 ## OIDC
 
-With OIDC on, the login page shows a `Sign in with <name>` button below the
+With OIDC on, the sign-in page shows a `Sign in with <name>` button below the
 form. It sends the user to the provider and back.
 
 Set it up:
@@ -36,7 +36,7 @@ The client secret is write-only, so give it in the `--input` JSON as
 The first sign-in links a user by the provider's verified email. Later
 sign-ins match the provider's account id instead, so a changed or reassigned
 email at the provider cannot take over the user. Changing a user's email in
-Darkpanel ends that link. When no user matches, the login page says "No
+Darkpanel ends that link. When no user matches, the sign-in page says "No
 Darkpanel user is linked to this account. Ask an admin to add you."
 
 The button shows only on the redirect base's address. Turn off removes the
@@ -45,7 +45,7 @@ button and keeps the links.
 ## Tailscale identity
 
 With Tailscale identity on, a user who opens Darkpanel at its tailnet address
-sees `Continue as <user> (<login>, from <device>)` above the login form when
+sees `Continue as <user> (<login>, from <device>)` above the form when
 the device they browse from belongs to a tailnet login an admin set on that
 user.
 
@@ -73,8 +73,8 @@ the Sign-in page says so.
 It also works only while the controller's host is signed in to Tailscale itself.
 Whoever runs a control server of their own, such as
 [Headscale](modules/headscale.md), gives its users any login they like, so what
-such a server says proves nothing about a person. Then the login page offers no
-Continue as, every attempt is refused, and the Sign-in page in Settings says
+such a server says proves nothing about a person. Then the sign-in page offers no
+Continue as, every attempt is refused, and Sign-in in Settings says
 whose network the host is in. The same goes while the host is not connected to
 Tailscale's server: it may still be in the network that it is about to leave, as
 during a move back to Tailscale whose sign-in nobody has finished. An agent of an
@@ -112,7 +112,7 @@ sign in without a code.
 
 ## Sign-in outcomes
 
-| The login page says | Why |
+| The sign-in page says | Why |
 |---|---|
 | Your session ended. A change that you had not applied yet was not made. | The session ran out, or was ended elsewhere, while a page was open. The sign-in leads back to that page. |
 | No Darkpanel user is linked to this account. Ask an admin to add you. | No user has that email or tailnet login. |

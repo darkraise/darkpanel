@@ -202,8 +202,8 @@ for (const theme of THEMES) {
       await expect(page.getByRole("link", { name: "Sign in with Acme SSO" })).toBeVisible()
       const continueAs = page.getByRole("button", { name: "Continue as mia (mia@github, from laptop)" })
       await expect(continueAs).toBeVisible()
-      const logIn = (await page.getByRole("button", { name: "Log in" }).boundingBox())!.height
-      expect((await continueAs.boundingBox())!.height, "Continue as is as tall as Log in").toBeGreaterThanOrEqual(logIn)
+      const logIn = (await page.getByRole("button", { name: "Sign in" }).boundingBox())!.height
+      expect((await continueAs.boundingBox())!.height, "Continue as is as tall as Sign in").toBeGreaterThanOrEqual(logIn)
       await settle(page)
       await page.screenshot({ path: `${EVIDENCE}/login-${vp.width}-${theme}.png`, fullPage: true })
       await page.goto(url("/?signin=no_linked_user"))

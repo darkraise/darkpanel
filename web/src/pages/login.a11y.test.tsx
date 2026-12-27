@@ -46,8 +46,8 @@ test("the login form passes axe with its error shown", async () => {
   await user.type(await screen.findByLabelText("Username"), "admin")
   await user.type(screen.getByLabelText("Password"), "wrong horse")
   await user.type(screen.getByLabelText("Authentication code"), "123456")
-  await user.click(screen.getByRole("button", { name: "Log in" }))
-  expect((await screen.findByRole("alert")).textContent).toBe("Login failed. Check the username, password and code, then try again.")
+  await user.click(screen.getByRole("button", { name: "Sign in" }))
+  expect((await screen.findByRole("alert")).textContent).toBe("The sign-in failed. Check the username, password and code, then try again.")
   await expectNoAxeViolations(container)
 })
 
@@ -56,7 +56,7 @@ test("the keyboard reaches the fields in reading order, starting on the username
   const user = userEvent.setup()
   await screen.findByLabelText("Username")
   expect(focusedName()).toBe("Username")
-  expect(await tabSequence(user, 3)).toEqual(["Password", "Authentication code", "Log in"])
+  expect(await tabSequence(user, 3)).toEqual(["Password", "Authentication code", "Sign in"])
   expect(await tabSequence(user, 2, { backwards: true })).toEqual(["Authentication code", "Password"])
 })
 
@@ -69,7 +69,7 @@ test("the keyboard alone submits the form", async () => {
   await user.keyboard("correct horse battery")
   await user.tab()
   await user.keyboard("123456{Enter}")
-  expect((await screen.findByRole("alert")).textContent).toContain("Login failed")
+  expect((await screen.findByRole("alert")).textContent).toContain("The sign-in failed")
 })
 
 test("the page title is Sign in", async () => {

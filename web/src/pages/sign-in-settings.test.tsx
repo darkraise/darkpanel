@@ -40,7 +40,7 @@ test("UI-3 a configured OIDC card shows its fields, the code switch and a saved 
   expect(secret.value).toBe("")
   expect(secret.type).toBe("password")
   expect(within(oidc).getByText("Saved — enter a new value to replace it.")).toBeTruthy()
-  expect(within(oidc).getByText('Shown on the login page as "Sign in with Acme SSO".')).toBeTruthy()
+  expect(within(oidc).getByText('Shown on the sign-in page as "Sign in with Acme SSO".')).toBeTruthy()
   expect(within(oidc).getByRole("switch", { name: "Require Darkpanel code too" }).getAttribute("aria-checked")).toBe("true")
 
   await user.click(within(oidc).getByRole("button", { name: "Save" }))

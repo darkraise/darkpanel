@@ -132,7 +132,7 @@ function OIDCCard({ oidc, onPlan }: { oidc: OIDCSettings | null; onPlan: (p: Pen
     "aria-invalid": errors[key] !== undefined,
     "aria-describedby": errors[key] !== undefined || hint ? `${id}-note` : undefined,
   })
-  const buttonHint = displayName.trim() === "" ? "The text of the sign-in button on the login page." : `Shown on the login page as "Sign in with ${displayName.trim()}".`
+  const buttonHint = displayName.trim() === "" ? "The text of the sign-in button on the sign-in page." : `Shown on the sign-in page as "Sign in with ${displayName.trim()}".`
 
   return (
     <Card role="region" aria-labelledby="oidc-title">

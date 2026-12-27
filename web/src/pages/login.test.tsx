@@ -37,7 +37,7 @@ async function logIn(code = "123456") {
   await user.type(await screen.findByLabelText("Username"), "admin")
   await user.type(screen.getByLabelText("Password"), "correct horse battery")
   await user.type(screen.getByLabelText("Authentication code"), code)
-  await user.click(screen.getByRole("button", { name: "Log in" }))
+  await user.click(screen.getByRole("button", { name: "Sign in" }))
 }
 
 const location = () => screen.getByTestId("location").textContent
@@ -84,7 +84,7 @@ describe("session guard and login", () => {
     renderWithProviders(app(), { path: "/login" })
     await logIn()
     const alert = await screen.findByRole("alert")
-    expect(alert.textContent).toBe("Login failed. Check the username, password and code, then try again.")
+    expect(alert.textContent).toBe("The sign-in failed. Check the username, password and code, then try again.")
     expect(screen.queryByText(/server detail/)).toBeNull()
     expect(location()).toBe("/login")
   })
