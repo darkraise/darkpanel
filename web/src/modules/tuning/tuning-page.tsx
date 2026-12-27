@@ -1,9 +1,11 @@
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { ChevronRight, SlidersHorizontal } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "darkraise-ui/components/collapsible"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Progress } from "darkraise-ui/components/progress"
@@ -13,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { errorMessage, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { SectionHeader } from "@/components/visual/section-header"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
 import { useCanOnHost } from "@/session/can"
@@ -156,7 +159,6 @@ function KeyRow({ k, admin, draft, onDraft }: { k: SysctlKey; admin: boolean; dr
   const value = draft ?? k.set ?? ""
   const error = draft === undefined ? null : valueError(k, draft)
   const owner = k.owner ?? ""
-  const unavailable = k.unavailable ?? ""
   const later = k.laterFiles ?? []
   return (
     <TableRow className={STACKED_ROW}>
@@ -164,33 +166,68 @@ function KeyRow({ k, admin, draft, onDraft }: { k: SysctlKey; admin: boolean; dr
         <span className="font-mono text-xs">{k.key}</span>
         {(k.help ?? "") !== "" && <span className="block text-xs text-muted-foreground">{k.help}</span>}
       </TableCell>
-      <TableCell data-label="Live" className={`min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_CELL}`}>{(k.live ?? "") === "" && unavailable !== "" ? unavailable : k.live}</TableCell>
-      <TableCell data-label={unavailable !== "" ? undefined : "Value at boot"} className={`min-w-48 whitespace-normal ${STACKED_WIDE_CELL}`}>
-        {unavailable !== "" ? (
-          (k.live ?? "") !== "" && <span className="text-xs text-muted-foreground wrap-anywhere">{unavailable}</span>
-        ) : (
-          <div className="flex flex-col items-start gap-1">
-            {owner !== "" && <Badge variant="outline">{`Managed by ${owner}`}</Badge>}
-            {admin && owner === "" && (
-              <Input
-                id={id}
-                aria-label={`${k.key} at boot`}
-                value={value}
-                placeholder={k.live}
-                onChange={(e) => onDraft(e.target.value)}
-                aria-invalid={error !== null}
-                aria-describedby={error !== null ? `${id}-error` : undefined}
-                className="max-w-48 font-mono"
-                spellCheck={false}
-              />
-            )}
-            {!admin && owner === "" && <span className="font-mono text-xs">{(k.set ?? "") === "" ? "Not set by Darkpanel" : k.set}</span>}
-            {error !== null && <FieldError id={`${id}-error`}>{error}</FieldError>}
-            {owner === "" && later.length > 0 && <span className="text-xs text-warning-text wrap-anywhere">{`${later[later.length - 1] ?? ""} sets it later at boot and wins`}</span>}
-          </div>
-        )}
+      <TableCell data-label="Live" className={`min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_CELL}`}>{k.live}</TableCell>
+      <TableCell data-label="Value at boot" className={`min-w-48 whitespace-normal ${STACKED_WIDE_CELL}`}>
+        <div className="flex flex-col items-start gap-1">
+          {owner !== "" && <Badge variant="outline">{`Managed by ${owner}`}</Badge>}
+          {admin && owner === "" && (
+            <Input
+              id={id}
+              aria-label={`${k.key} at boot`}
+              value={value}
+              placeholder={k.live}
+              onChange={(e) => onDraft(e.target.value)}
+              aria-invalid={error !== null}
+              aria-describedby={error !== null ? `${id}-error` : undefined}
+              className="max-w-48 font-mono"
+              spellCheck={false}
+            />
+          )}
+          {!admin && owner === "" && <span className="font-mono text-xs">{(k.set ?? "") === "" ? "Not set by Darkpanel" : k.set}</span>}
+          {error !== null && <FieldError id={`${id}-error`}>{error}</FieldError>}
+          {owner === "" && later.length > 0 && <span className="text-xs text-warning-text wrap-anywhere">{`${later[later.length - 1] ?? ""} sets it later at boot and wins`}</span>}
+        </div>
       </TableCell>
     </TableRow>
+  )
+}
+
+// OutOfReach folds away the parameters that cannot be set on this host, each reason said once.
+function OutOfReach({ keys }: { keys: SysctlKey[] }) {
+  const [open, setOpen] = useState(false)
+  const reasons = new Map<string, SysctlKey[]>()
+  for (const k of keys) {
+    const text = (k.unavailable ?? "").split(k.key).join("it")
+    const reason = text.charAt(0).toUpperCase() + text.slice(1)
+    reasons.set(reason, [...(reasons.get(reason) ?? []), k])
+  }
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" className="-ms-2">
+          <ChevronRight aria-hidden className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          {`${keys.length} ${keys.length === 1 ? "parameter" : "parameters"} cannot be set here`}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4 pt-2">
+        {[...reasons].map(([reason, of]) => (
+          <div key={reason} className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground wrap-anywhere">{reason}</p>
+            <dl className="flex flex-col divide-y divide-border rounded-md border border-border">
+              {of.map((k) => (
+                <div key={k.key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2">
+                  <dt className="min-w-0">
+                    <span className="font-mono text-xs wrap-anywhere">{k.key}</span>
+                    {(k.help ?? "") !== "" && <span className="block text-xs text-muted-foreground">{k.help}</span>}
+                  </dt>
+                  <dd className="font-mono text-xs wrap-anywhere">{k.live}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -209,6 +246,9 @@ export function TuningPage({ hostId }: { hostId: string }) {
   useFocusFallback(pending !== null)
 
   const keys = sysctl.data?.keys ?? []
+  const outOfReach = keys.filter((k) => (k.unavailable ?? "") !== "")
+  // Those that can be set here come before those that another part of Darkpanel manages.
+  const inReach = keys.filter((k) => (k.unavailable ?? "") === "").sort((a, b) => Number((a.owner ?? "") !== "") - Number((b.owner ?? "") !== ""))
   const changed = keys.filter((k) => drafts[k.key] !== undefined && normalValue(drafts[k.key] ?? "") !== (k.set ?? ""))
   const invalid = changed.some((k) => valueError(k, drafts[k.key] ?? "") !== null)
 
@@ -232,7 +272,7 @@ export function TuningPage({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="sr-only">Tuning</h2>
+      <SectionHeader icon={SlidersHorizontal} title="Tuning" description="The swap file and the kernel parameters of this host." />
       {swap.isPending ? (
         <Skeleton role="status" aria-label="Loading swap" className="h-32 w-full" />
       ) : swap.isError ? (
@@ -257,32 +297,37 @@ export function TuningPage({ hostId }: { hostId: string }) {
           <Failed what="kernel parameters" error={sysctl.error} onRetry={() => void sysctl.refetch()} />
         ) : (
           <>
-            <div className={STACKED_FRAME}>
-              <Table aria-label="Kernel parameters" ref={focusableScroller("Kernel parameters table")} className={STACKED_TABLE}>
-                <TableHeader className={STACKED_HEAD}>
-                  <TableRow>
-                    <TableHead>Key</TableHead>
-                    <TableHead>Live</TableHead>
-                    <TableHead>Value at boot</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody className={STACKED_BODY}>
-                  {keys.map((k) => (
-                    <KeyRow key={k.key} k={k} admin={admin} draft={drafts[k.key]} onDraft={(v) => setDrafts((d) => ({ ...d, [k.key]: v }))} />
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            {admin && (
-              <div className="flex flex-wrap items-center gap-3">
-                <Button {...{ [FALLBACK_FOCUS]: "" }} disabled={changed.length === 0 || invalid} onClick={review}>
-                  Review changes
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  {changed.length === 0 ? "No changes yet" : invalid ? "Fix the values marked above" : `${changed.length} changed`}
-                </span>
-              </div>
+            {inReach.length > 0 && (
+              <>
+                <div className={STACKED_FRAME}>
+                  <Table aria-label="Kernel parameters" ref={focusableScroller("Kernel parameters table")} className={STACKED_TABLE}>
+                    <TableHeader className={STACKED_HEAD}>
+                      <TableRow>
+                        <TableHead>Key</TableHead>
+                        <TableHead>Live</TableHead>
+                        <TableHead>Value at boot</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className={STACKED_BODY}>
+                      {inReach.map((k) => (
+                        <KeyRow key={k.key} k={k} admin={admin} draft={drafts[k.key]} onDraft={(v) => setDrafts((d) => ({ ...d, [k.key]: v }))} />
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                {admin && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button {...{ [FALLBACK_FOCUS]: "" }} disabled={changed.length === 0 || invalid} onClick={review}>
+                      Review changes
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      {changed.length === 0 ? "No changes yet" : invalid ? "Fix the values marked above" : `${changed.length} changed`}
+                    </span>
+                  </div>
+                )}
+              </>
             )}
+            {outOfReach.length > 0 && <OutOfReach keys={outOfReach} />}
           </>
         )}
       </section>

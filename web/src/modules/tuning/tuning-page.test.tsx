@@ -132,12 +132,25 @@ describe("tuning flows", () => {
     expect(screen.queryByRole("button", { name: "Resize" })).toBeNull()
   })
 
-  test("a parameter of the machine around a container shows its value and why it has no field", async () => {
-    const why = "vm.swappiness is set on the machine around this container."
-    render({}, { sysctl: { ...sysctlDefault, keys: [{ key: "vm.swappiness", kind: "integer", min: "0", max: "200", live: "60", unavailable: why }] } })
-    expect(await screen.findByText(why)).toBeTruthy()
-    expect(screen.getByRole("cell", { name: "60" })).toBeTruthy()
-    expect(screen.queryByLabelText("vm.swappiness at boot")).toBeNull()
+  test("parameters that cannot be set here are folded away, with each reason said once", async () => {
+    const around = (key: string) => ({ key, kind: "integer", min: "0", max: "200", live: "60", unavailable: `${key} is set on the machine around this container.` })
+    const keys = [around("vm.swappiness"), { key: "net.core.somaxconn", kind: "integer", min: "1", max: "65535", live: "4096" }, around("vm.dirty_ratio"), { key: "fs.odd", live: "", unavailable: "Not in this kernel" }]
+    render({}, { sysctl: { ...sysctlDefault, keys } })
+    const table = await screen.findByRole("table", { name: "Kernel parameters" })
+    expect(within(table).getAllByRole("row")).toHaveLength(2)
+    expect(within(table).getByLabelText("net.core.somaxconn at boot")).toBeTruthy()
+    expect(screen.queryByText("vm.swappiness")).toBeNull()
+    await userEvent.setup().click(screen.getByRole("button", { name: "3 parameters cannot be set here" }))
+    expect(screen.getAllByText("It is set on the machine around this container.")).toHaveLength(1)
+    expect(screen.getByText("Not in this kernel")).toBeTruthy()
+    expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual(["60", "60", ""])
+  })
+
+  test("a host where no parameter can be set has no table and nothing to review", async () => {
+    render({}, { sysctl: { ...sysctlDefault, keys: [{ key: "vm.swappiness", live: "60", unavailable: "vm.swappiness is set on the machine around this container." }] } })
+    expect(await screen.findByRole("button", { name: "1 parameter cannot be set here" })).toBeTruthy()
+    expect(screen.queryByRole("table")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull()
   })
 
   test("a viewer sees the values without inputs or actions", async () => {

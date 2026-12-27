@@ -32,7 +32,9 @@ Darkpanel set (**Darkpanel**) and a **Value at boot** field. A value outside
 its range is refused inline, for example "Use 0 to 200" for `vm.swappiness`.
 A parameter another module manages is locked and says so, such as **Managed by
 firewall**. When a file read later at boot sets the same parameter, the row
-warns, naming the file, that it sets the parameter later and wins. One
+warns, naming the file, that it sets the parameter later and wins. The
+parameters that cannot be set on the host, such as those of the machine around a
+container, are folded away below the table with their values and the reason. One
 **Review changes** button plans every changed parameter as one change, with a
 count of what changed; the dialog applies it and then counts down to the
 deadline, and **Confirm** keeps it.
