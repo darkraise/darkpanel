@@ -1,18 +1,19 @@
 import { useId, useMemo, useState, type ReactNode } from "react"
 import { Link, useParams } from "react-router"
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query"
-import { Clock, SearchX } from "lucide-react"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Activity, Clock, SearchX } from "lucide-react"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, MONITORS_QUERY_KEY, readAction } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
+import { PageNotFound } from "@/components/page-not-found"
 import { MorePages, ReadState } from "@/components/section"
 import { DayStrip } from "@/components/visual/day-strip"
 import { Fact } from "@/components/visual/fact"
 import { InfoTip } from "@/components/visual/info-tip"
 import { MetricChart } from "@/components/visual/metric-chart"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatTile } from "@/components/visual/stat-tile"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatDay, formatDuration, formatTime } from "@/lib/format"
@@ -26,10 +27,10 @@ import { useAsk, type Ask } from "./ask"
 import { useCheckNow } from "./check-now"
 import { MonitorDialogs } from "./dialogs"
 import {
-  answerText, dayText, detailsKey, endText, everyText, isOpen, isYounger, KINDS, LEVELS, measuredText, momentText, percentText, placeText, RANGES, sentence, STATES,
+  answerText, dayText, detailsKey, endText, everyText, isOpen, isYounger, KINDS, LEVELS, measuredText, momentText, percentText, pillOf, placeText, RANGES, sentence, STATES,
   stateWords,
 } from "./monitors"
-import { MonitorMenu, StatePill } from "./parts"
+import { MonitorMenu } from "./parts"
 import type { Certificate, Day, Definition, EventList, History, Monitor, MonitorDetails, Range, Uptime } from "./types"
 
 const REFRESH_MS = 15_000
@@ -41,13 +42,7 @@ const LINK = "underline underline-offset-4"
 const NOTE = "text-sm text-muted-foreground"
 const TILES = "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
 
-function BackLink() {
-  return (
-    <Link to="/monitors" className="self-start text-sm underline-offset-4 hover:underline">
-      All monitors
-    </Link>
-  )
-}
+const BACK = [{ label: "Monitors", to: "/monitors" }]
 
 function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   const id = useId()
@@ -101,20 +96,29 @@ function Header({ monitor: m, admin, busy, said, onCheck, onAsk }: HeaderProps) 
   else if (m.placeId === "") place = "another host"
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="min-w-0 text-lg font-semibold wrap-anywhere">{m.name}</h1>
-        <StatePill live monitor={m} />
-        {m.certificate !== null && <StatusPill status={LEVELS[m.certificate.level]} label={`Certificate ${endText(m.certificate).toLowerCase()}`} />}
-        <div className="ms-auto flex items-center gap-2">
-          {/* One button for both, so that the focus stays on it when the page is read again. */}
-          {(paused ? admin : m.mayCheck) && (
-            <BusyButton {...{ [FALLBACK_FOCUS]: "" }} busy={busy && !paused} onClick={() => (paused ? onAsk({ kind: "resume", monitors: [m] }) : onCheck(m))}>
-              {paused ? "Resume" : "Check now"}
-            </BusyButton>
-          )}
-          {admin && <MonitorMenu monitor={m} items={paused ? ["edit", "delete"] : ["edit", "pause", "delete"]} busy={false} onCheck={onCheck} onAsk={onAsk} />}
+      <SectionHeader
+        level={1}
+        icon={Activity}
+        title={m.name}
+        breadcrumbs={BACK}
+        status={{ ...pillOf(m), live: true }}
+        actions={
+          <>
+            {/* One button for both, so that the focus stays on it when the page is read again. */}
+            {(paused ? admin : m.mayCheck) && (
+              <BusyButton {...{ [FALLBACK_FOCUS]: "" }} busy={busy && !paused} onClick={() => (paused ? onAsk({ kind: "resume", monitors: [m] }) : onCheck(m))}>
+                {paused ? "Resume" : "Check now"}
+              </BusyButton>
+            )}
+            {admin && <MonitorMenu monitor={m} items={paused ? ["edit", "delete"] : ["edit", "pause", "delete"]} busy={false} onCheck={onCheck} onAsk={onAsk} />}
+          </>
+        }
+      />
+      {m.certificate !== null && (
+        <div>
+          <StatusPill status={LEVELS[m.certificate.level]} label={`Certificate ${endText(m.certificate).toLowerCase()}`} />
         </div>
-      </div>
+      )}
       {words !== "" && <p className="text-sm wrap-anywhere">{words}</p>}
       <p className={`wrap-anywhere ${NOTE}`}>
         {`${everyText(m.intervalSeconds)} from `}
@@ -388,17 +392,13 @@ function Page({ id }: { id: string }) {
   let body
   if (unknown) {
     body = (
-      <>
-        <h1 className="sr-only">Monitor</h1>
-        <h2 className="sr-only">Monitor</h2>
-        <EmptyState icon={<SearchX aria-hidden />} title="No such monitor" description="It was deleted, or you may not see it." />
-      </>
+      <PageNotFound icon={SearchX} title="No such monitor" description="It was deleted, or you may not see it." to="/monitors" label="Go to Monitors" />
     )
   } else {
     body = (
       <>
         {data === undefined ? (
-          <h1 className="sr-only">Monitor</h1>
+          <SectionHeader level={1} icon={Activity} title="Monitor" breadcrumbs={BACK} />
         ) : (
           <Header monitor={data.monitor} admin={admin} busy={checking.includes(id)} said={said} onCheck={(m) => void check(m)} onAsk={asked.ask} />
         )}
@@ -410,7 +410,6 @@ function Page({ id }: { id: string }) {
   return (
     <>
       <div className="flex flex-col gap-6">
-        <BackLink />
         {body}
       </div>
       <MonitorDialogs asked={asked} />

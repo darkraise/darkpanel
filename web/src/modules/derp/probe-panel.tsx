@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
+import { RadioTower } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
+import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -100,7 +101,7 @@ function Report({ probe }: { probe: ServerProbe }) {
         </div>
       )}
       {probe.nodes.length === 0 ? (
-        <EmptyState title="No nodes" />
+        <Empty icon={RadioTower} title="No nodes" />
       ) : (
         <Table aria-label="Nodes">
           <TableHeader>

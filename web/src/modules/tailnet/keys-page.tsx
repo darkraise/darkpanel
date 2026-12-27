@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { KeyRound } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
@@ -8,7 +9,6 @@ import { ClipboardControl, ClipboardInput, ClipboardLabel, ClipboardTrigger } fr
 import { NotConnected } from "@/components/not-connected"
 import { SecretClipboard } from "@/components/secret-clipboard"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { changeError, changeInProgress, errorMessage, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { Empty } from "@/components/visual/empty"
 import type { Status } from "@/components/visual/status"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
@@ -87,7 +88,7 @@ function CreatedDialog({ created, open, onDone }: { created: CreatedKey | null; 
 }
 
 function KeysTable({ keys }: { keys: AuthKeyRow[] }) {
-  if (keys.length === 0) return <EmptyState title="No auth keys" description="Darkpanel has not created any auth keys." />
+  if (keys.length === 0) return <Empty icon={KeyRound} heading="Auth key list" title="No auth keys" description="Darkpanel has not created any auth keys." />
   return (
     <Table aria-label="Auth keys">
       <TableHeader>

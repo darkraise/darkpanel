@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { ArrowLeft, Router } from "lucide-react"
+import { Router } from "lucide-react"
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router"
 import { Button } from "darkraise-ui/components/button"
 import { toast } from "darkraise-ui/components/sonner"
@@ -135,22 +135,7 @@ function Backup({ server: { hostId, host } }: { server: Seen }) {
   )
 }
 
-function AllServers() {
-  return (
-    <Link to="/headscale" className="inline-flex items-center gap-1 self-start text-sm underline-offset-4 hover:underline">
-      <ArrowLeft aria-hidden className="size-4" />
-      All servers
-    </Link>
-  )
-}
-
-function NoServer({ host }: { host: string }) {
-  return (
-    <div className="dr-empty-state">
-      <h1 className="dr-empty-state-title wrap-anywhere">{`${host} runs no Headscale server.`}</h1>
-    </div>
-  )
-}
+const BACK = [{ label: "Headscale", to: "/headscale" }]
 
 // The pages of a server, by the end of their address.
 const PAGES = { "": "Overview", "/devices": "Devices", "/users": "Users", "/keys": "Keys", "/policy": "Policy" } as const
@@ -247,6 +232,7 @@ function RunningServer({ server, ours, docker, page }: RunningServerProps) {
         level={1}
         icon={Router}
         title={server.domain}
+        breadcrumbs={BACK}
         status={state}
         actions={
           <>
@@ -340,16 +326,18 @@ function HostServer({ hostId, page }: { hostId: string; page: Page }) {
   const open = [hosts, list, ...(asked ? [status] : [])].find((read) => read.isPending || read.isError || !read.isFetchedAfterMount)
   return (
     <div className="flex flex-col gap-4">
-      <AllServers />
       {server !== undefined ? (
         <>
           {asked && status.isError && <ReadState what="what the server says now" read={status} />}
           <RunningServer server={server} ours={row?.recorded} docker={docker} page={page} />
         </>
       ) : open !== undefined ? (
-        <ReadState what="the server" read={{ ...open, isPending: true }} />
+        <>
+          <SectionHeader level={1} icon={Router} title="Headscale server" breadcrumbs={BACK} />
+          <ReadState what="the server" read={{ ...open, isPending: true }} />
+        </>
       ) : (
-        <NoServer host={host?.name ?? hostId} />
+        <PageNotFound icon={Router} title={`${host?.name ?? hostId} runs no Headscale server`} description="It was removed, or it never ran here." to="/headscale" label="Go to Headscale" />
       )}
     </div>
   )

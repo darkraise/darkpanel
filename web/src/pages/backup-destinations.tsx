@@ -1,11 +1,9 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Archive, MoreHorizontal } from "lucide-react"
-import { PageHeader } from "darkraise-ui/layout"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
@@ -15,6 +13,8 @@ import { BusyButton } from "@/components/busy-button"
 import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, listDestinations, mustForget, type BackupDestination } from "@/lib/backup-destinations"
@@ -227,26 +227,24 @@ export function BackupDestinationsPage() {
 
   let body
   if (empty) {
-    // darkraise-ui's EmptyState title is an h3; the hidden h2 keeps the
-    // heading levels from skipping one.
     body = (
-      <>
-        <h2 className="sr-only">Destination list</h2>
-        <EmptyState
-          icon={<Archive aria-hidden />}
-          title="No backup destinations yet"
-          description="A destination is where hosts send backups: S3, B2 or an SFTP server."
-          action={<Button onClick={add}>Add destination</Button>}
-        />
-      </>
+      <Empty
+        icon={Archive}
+        heading="Destination list"
+        title="No backup destinations yet"
+        description="A destination is where hosts send backups: S3, B2 or an SFTP server."
+        action={<Button onClick={add}>Add destination</Button>}
+      />
     )
   } else if (destinations.data !== undefined) {
     body = <DestinationsTable destinations={destinations.data.destinations} hosts={hosts.data?.hosts} onPick={pick} />
   }
 
   return (
-    <>
-      <PageHeader
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        level={1}
+        icon={Archive}
         title="Backup destinations"
         description="Where hosts send their backups. Each host keeps its own repository there."
         actions={
@@ -266,6 +264,6 @@ export function BackupDestinationsPage() {
       )}
       {dialogue?.kind === "test" && <TestDialog destination={dialogue.destination} hosts={hosts.data?.hosts ?? []} onClose={close} />}
       <ReviewDialog reviews={reviews} />
-    </>
+    </div>
   )
 }

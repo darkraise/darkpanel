@@ -1,8 +1,8 @@
 import { Link } from "react-router"
 import { Globe, Unplug } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -17,8 +17,8 @@ export const ZonesHeader = ({ read }: { read?: ReadAtProps }) => <SectionHeader 
 // connected.
 export function NotConnected() {
   return (
-    <EmptyState
-      icon={<Unplug aria-hidden />}
+    <Empty
+      icon={Unplug}
       title="No Cloudflare account is connected"
       action={
         <Button asChild>
@@ -32,7 +32,7 @@ export function NotConnected() {
 // ZonesView lists the domains that the token may read.
 export function ZonesView({ zones }: { zones: Zone[] }) {
   if (zones.length === 0) {
-    return <EmptyState icon={<Globe aria-hidden />} title="The token sees no domains" description="Add one at Cloudflare, or give the token Zone Read for it." />
+    return <Empty icon={Globe} title="The token sees no domains" description="Add one at Cloudflare, or give the token Zone Read for it." />
   }
   return (
     <div className="flex flex-col gap-3">

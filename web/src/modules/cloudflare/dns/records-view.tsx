@@ -3,13 +3,13 @@ import { Link } from "react-router"
 import { Cloud, CloudOff, Lock, MoreHorizontal, NotebookText, SearchX } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { DeleteItem } from "@/components/delete-item"
 import { Picker } from "@/components/form-dialog"
 import { ShowMore, Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { FALLBACK_FOCUS, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
@@ -166,8 +166,8 @@ export function RecordsView({ list: { zone, records, total, truncated }, view, o
   const field = useRef<HTMLInputElement>(null)
   if (records.length === 0) {
     return (
-      <EmptyState
-        icon={<NotebookText aria-hidden />}
+      <Empty
+        icon={NotebookText}
         title="No records yet"
         action={
           zone.editable && (
@@ -194,8 +194,8 @@ export function RecordsView({ list: { zone, records, total, truncated }, view, o
         </div>
       </div>
       {found.length === 0 ? (
-        <EmptyState
-          icon={<SearchX aria-hidden />}
+        <Empty
+          icon={SearchX}
           title="No record matches"
           description={truncated ? `Only the first ${count(records.length)} records of this domain were searched.` : undefined}
           action={

@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from "react-router"
-import { PageHeader } from "darkraise-ui/layout"
+import { Waypoints } from "lucide-react"
 import { PageNotFound } from "@/components/page-not-found"
+import { SectionHeader } from "@/components/visual/section-header"
 import { usePageTitle } from "@/lib/page-title"
 import { AccountPanel } from "./account-panel"
 import { DevicesPage } from "./devices-page"
@@ -18,7 +19,7 @@ export default function TailnetGlobal() {
   usePageTitle("Tailnet")
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Tailnet" description="The Tailscale account, its devices, auth keys and access policy." />
+      <SectionHeader level={1} icon={Waypoints} title="Tailnet" description="The Tailscale account, its devices, auth keys and access policy." />
       <nav aria-label="Tailnet pages" className="flex gap-4">
         {LINKS.map((l) => (
           <NavLink

@@ -5,15 +5,15 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Trash2 } from "lucide-react"
+import { Globe, Trash2 } from "lucide-react"
 import { errorMessage, readAction } from "@/api/client"
 import { NotConnected } from "@/components/not-connected"
+import { Empty } from "@/components/visual/empty"
 import { formatTime } from "@/lib/format"
 import { CloudflareChange } from "./cloudflare-change"
 import { StateCell } from "./state-cell"
@@ -27,7 +27,7 @@ interface Pending {
 }
 
 function HostnamesTable({ hostnames, tunnels, onPlan }: { hostnames: HostnameView[]; tunnels: TunnelView[]; onPlan: (pending: Pending) => void }) {
-  if (hostnames.length === 0) return <EmptyState title="No hostnames yet" description="Add a hostname to publish a service through a tunnel." />
+  if (hostnames.length === 0) return <Empty icon={Globe} heading="Hostname list" title="No hostnames yet" description="Add a hostname to publish a service through a tunnel." />
   const names = new Map(tunnels.map((t) => [t.id, t.name]))
   return (
     <Table aria-label="Hostnames">

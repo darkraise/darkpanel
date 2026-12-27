@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { KeyRound } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage } from "@/api/client"
 import { CheckField } from "@/components/form-dialog"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { takeChangeOutput } from "@/lib/change-output"
@@ -119,7 +119,7 @@ export function KeysPage({ server, live }: OfServer) {
           }}
         />
       )}
-      {empty && <EmptyState icon={<KeyRound aria-hidden />} title="No unused keys" description="Adding a host makes its own key." action={create} />}
+      {empty && <Empty icon={KeyRound} title="No unused keys" description="Adding a host makes its own key." action={create} />}
       {keys.length > 0 && <KeysTable keys={keys.slice(0, limit)} live={live} onRevoke={(key) => reviews.open(revokeOf(server, key))} />}
       <More limit={limit} of={keys.length} thing="keys" onMore={() => setLimit((n) => n + AT_ONCE)} />
       {creating && <KeyForm server={server} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />}

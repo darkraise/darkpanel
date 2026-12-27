@@ -20,6 +20,9 @@ export const STATES: Record<State, { status: Status; label: string }> = {
 }
 const ORDER = Object.keys(STATES)
 
+export const pillOf = ({ state, pausedUntil }: Monitor) =>
+  state === "paused" && pausedUntil !== null ? { ...STATES[state], label: `Paused until ${momentText(pausedUntil)}` } : STATES[state]
+
 export const KINDS: Record<Kind, string> = { http: "Website", tcp: "TCP port", tls: "Certificate", ping: "Ping" }
 
 export const RANGES: Record<Range, { label: string; short: string; days: number }> = {

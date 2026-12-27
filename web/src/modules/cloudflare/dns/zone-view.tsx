@@ -1,24 +1,14 @@
 import type { Ref } from "react"
-import { Link } from "react-router"
-import { ArrowLeft, Globe } from "lucide-react"
+import { Globe } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { BusyButton } from "@/components/busy-button"
 import { Fact } from "@/components/visual/fact"
 import { SectionHeader } from "@/components/visual/section-header"
 import { UsageBar } from "@/components/visual/usage-bar"
-import { count, dnssecText, noticesOf, zoneState } from "./dns"
+import { count, dnssecText, noticesOf, TO_DOMAINS, zoneState } from "./dns"
 import { ReadAt, type ReadAtProps } from "./read-at"
 import type { Zone, ZoneDetails } from "./types"
-
-export function AllDomains() {
-  return (
-    <Link to="/cloudflare/dns" className="inline-flex items-center gap-1 self-start text-sm underline-offset-4 hover:underline">
-      <ArrowLeft aria-hidden className="size-4" />
-      All domains
-    </Link>
-  )
-}
 
 export interface ZoneHeaderProps extends ReadAtProps {
   zone: Zone
@@ -37,6 +27,7 @@ export function ZoneHeader({ zone, copying = false, addButton, onAdd, onChanges,
     <SectionHeader
       icon={Globe}
       title={zone.name}
+      breadcrumbs={TO_DOMAINS}
       status={zoneState(zone)}
       actions={
         <>

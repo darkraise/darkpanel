@@ -1,19 +1,19 @@
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Bell, CircleCheck, CircleX, Mail, MessageCircle, MoreHorizontal, Send, Webhook, type LucideIcon } from "lucide-react"
-import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { GROUPS_QUERY_KEY, errorMessage, listGroups, readAction } from "@/api/client"
 import type { ChannelKind, ChannelList, ChannelTestResult, HostGroup, NotifyChannel } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
 import { DeleteItem } from "@/components/delete-item"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { formatTime } from "@/lib/format"
@@ -141,6 +141,11 @@ export function NotificationsPage() {
   const close = () => setDialogue(null)
   const form = dialogue?.kind === "change" ? dialogue.form : dialogue?.kind === "form" ? dialogue : undefined
 
+  const add = (
+    <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setDialogue({ kind: "pick" })}>
+      Add channel
+    </Button>
+  )
   let body
   if (channels.isPending) {
     body = (
@@ -161,14 +166,7 @@ export function NotificationsPage() {
       </Alert>
     )
   } else if (channels.data.channels.length === 0) {
-    // darkraise-ui's EmptyState title is an h3; the hidden h2 keeps the
-    // heading levels from skipping one.
-    body = (
-      <>
-        <h2 className="sr-only">Channel list</h2>
-        <EmptyState icon={<Bell aria-hidden />} title="No channels yet" description="Add one to get notified of alerts and failed changes." />
-      </>
-    )
+    body = <Empty icon={Bell} heading="Channel list" title="No channels yet" description="Add one to get notified of alerts and failed changes." action={add} />
   } else {
     body = (
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -180,11 +178,13 @@ export function NotificationsPage() {
   }
 
   return (
-    <>
-      <PageHeader
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        level={1}
+        icon={Bell}
         title="Notifications"
         description="Where Darkpanel sends alerts, failed changes and failed updates."
-        actions={<Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setDialogue({ kind: "pick" })}>Add channel</Button>}
+        actions={channels.isPending || channels.data?.channels.length === 0 ? undefined : add}
       />
       {body}
       {dialogue?.kind === "pick" && <KindPicker onCancel={close} onPick={(k) => setDialogue({ kind: "form", channelKind: k, channel: null })} />}
@@ -217,6 +217,6 @@ export function NotificationsPage() {
           }}
         />
       )}
-    </>
+    </div>
   )
 }

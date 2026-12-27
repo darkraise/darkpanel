@@ -4,7 +4,6 @@ import { Activity, LoaderCircle } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
@@ -12,6 +11,7 @@ import type { Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { FormDialog } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { statusIcon, statusText } from "@/components/visual/status"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { refusedFields, useFormPlan } from "@/lib/form-plan"
@@ -89,8 +89,8 @@ export function SuggestDialog({ onAdd, ...frame }: FrameProps & { onAdd: () => v
         </DialogHeader>
         {none && known.data !== undefined ? (
           <>
-            <EmptyState
-              icon={<Activity aria-hidden />}
+            <Empty
+              icon={Activity}
               title="Nothing new to suggest"
               description="Darkpanel looked at proxy hosts, tunnels, DERP and Headscale servers and the panel's name."
               action={<Button onClick={onAdd}>Add monitor</Button>}

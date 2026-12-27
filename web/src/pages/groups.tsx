@@ -1,12 +1,10 @@
 import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Boxes, MoreHorizontal, Search } from "lucide-react"
-import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
@@ -16,6 +14,8 @@ import { GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listG
 import type { HostGroup } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { DeleteItem } from "@/components/delete-item"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
@@ -234,21 +234,20 @@ export function GroupsPage() {
       </Alert>
     )
   } else if (groups.data.groups.length === 0) {
-    // darkraise-ui's EmptyState title is an h3; the hidden h2 keeps the
-    // heading levels from skipping one.
-    body = (
-      <>
-        <h2 className="sr-only">Host group list</h2>
-        <EmptyState icon={<Boxes aria-hidden />} title="No host groups yet" description="Group hosts to grant access to them together." />
-      </>
-    )
+    body = <Empty icon={Boxes} heading="Host group list" title="No host groups yet" description="Group hosts to grant access to them together." action={create} />
   } else {
     body = <GroupsTable groups={groups.data.groups} onPick={setDialogue} />
   }
 
   return (
-    <>
-      <PageHeader title="Host groups" description="Sets of hosts that member grants and notification routes name." actions={create} />
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        level={1}
+        icon={Boxes}
+        title="Host groups"
+        description="Name a set of hosts once, then give access or send alerts for all of them."
+        actions={groups.isPending || groups.data?.groups.length === 0 ? undefined : create}
+      />
       {body}
       {form?.kind === "create" && (
         <NameForm
@@ -293,6 +292,6 @@ export function GroupsPage() {
           }}
         />
       )}
-    </>
+    </div>
   )
 }

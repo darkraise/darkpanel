@@ -1,9 +1,12 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { RadioTower } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { ApiError, errorMessage, readAction } from "@/api/client"
+import { SectionHeader } from "@/components/visual/section-header"
+import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { DeployDialog } from "./deploy-dialog"
 import { DerpChange } from "./derp-change"
 import { ProbePanel } from "./probe-panel"
@@ -121,19 +124,29 @@ export function DerpPage() {
   const regions = servers.filter((s) => s.regionId !== 0)
   const probed = probeHost === null ? undefined : servers.find((s) => s.hostId === probeHost)
   const close = () => setModal(null)
+  useFocusFallback(modal !== null)
+  const deploy = (
+    <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setModal({ kind: "deploy" })}>
+      Deploy a DERP server
+    </Button>
+  )
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-end">
-        <Button onClick={() => setModal({ kind: "deploy" })}>Deploy a DERP server</Button>
-      </div>
+      <SectionHeader
+        level={1}
+        icon={RadioTower}
+        title="DERP"
+        description="Your own relay servers for Tailscale, used when two devices cannot connect directly."
+        actions={query.isPending || (query.isSuccess && servers.length === 0) ? undefined : deploy}
+      />
       {query.isPending && <Spinner aria-label="Loading the DERP servers" />}
       {query.isError && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{messageOf(query.error)}</AlertDescription>
         </Alert>
       )}
-      {query.isSuccess && <ServersTable servers={query.data} onAction={onAction} />}
+      {query.isSuccess && <ServersTable servers={query.data} deploy={deploy} onAction={onAction} />}
       {regions.length > 0 && <PublishedRegions servers={regions} onRemove={removeRegion} />}
       {probed !== undefined && (
         <section aria-label={`Probe of ${probed.host}`} className="flex flex-col gap-3">

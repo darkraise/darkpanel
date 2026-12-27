@@ -1,12 +1,12 @@
 import { useState } from "react"
 import { Router } from "lucide-react"
 import { Link, useNavigate } from "react-router"
-import { PageHeader } from "darkraise-ui/layout"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ReadState, Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { usePageTitle } from "@/lib/page-title"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
@@ -139,15 +139,18 @@ export function ServersPage() {
     </Button>
   )
   return (
-    <>
-      <PageHeader title="Headscale" description="A private network for your hosts and devices, run by you." actions={empty ? undefined : deploy} />
+    <div className="flex flex-col gap-6">
+      <SectionHeader level={1} icon={Router} title="Headscale" description="A private network for your hosts and devices, run by you." actions={empty ? undefined : deploy} />
       <div className="flex flex-col gap-4">
         <ReadState what="the servers" read={list} />
         {empty && (
-          <>
-            <h2 className="sr-only">Server list</h2>
-            <EmptyState icon={<Router aria-hidden />} title="No Headscale server" description="Deploy one to give your hosts a private network without a Tailscale account." action={deploy} />
-          </>
+          <Empty
+            icon={Router}
+            heading="Server list"
+            title="No Headscale server"
+            description="Deploy one to give your hosts a private network without a Tailscale account."
+            action={deploy}
+          />
         )}
         {rows.length > 0 && <ServersTable rows={rows} onUse={(from) => setDeploying({ from })} onDelete={(server) => reviews.open(deleteDataOf(server))} />}
         {list.data !== undefined && <News lines={rows.map(({ server, state }) => `${server.deployed ? server.domain : server.host}: ${state.label}`)} />}
@@ -170,6 +173,6 @@ export function ServersPage() {
         />
       )}
       <ReviewServer reviews={reviews} />
-    </>
+    </div>
   )
 }

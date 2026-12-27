@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from "react"
+import { Laptop } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage } from "@/api/client"
 import type { TailnetDevice } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
 import { formatTime } from "@/lib/format"
 import { deviceName, firstLabel } from "@/lib/tailnet-devices"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -77,14 +78,7 @@ export function TailnetDevicesTable({ devices, isLoading, error, onForget, forgo
     )
   }
   if (devices === undefined || devices.length === 0) {
-    // darkraise-ui's EmptyState title is an h3, so a hidden h2 keeps the
-    // heading levels under the h1 from skipping one.
-    return (
-      <>
-        <h2 className="sr-only">Device list</h2>
-        <EmptyState title="No remembered devices" description={emptyText} />
-      </>
-    )
+    return <Empty icon={Laptop} heading="Device list" title="No remembered devices" description={emptyText} />
   }
   return (
     <div className={STACKED_FRAME}>

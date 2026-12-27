@@ -72,7 +72,7 @@ test.each<[string, keyof typeof fx.pages, Session, string[]]>([
   show(name, { session })
   const { monitor } = fx.pages[name].details
   await title(monitor.name)
-  expect(screen.getAllByRole("link", { name: "All monitors" })).toHaveLength(1)
+  expect(screen.getAllByRole("link", { name: "Monitors" })).toHaveLength(1)
   expect(screen.queryAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(buttons)
 })
 
@@ -90,7 +90,7 @@ test("the button keeps the focus when the monitor was resumed", async () => {
 test("an unknown monitor leads back to the list", async () => {
   show("up", { get: { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "there is no such monitor", code: "not_found" } } })
   expect(await screen.findByText("No such monitor")).toBeTruthy()
-  expect(screen.getByRole("link", { name: "All monitors" }).getAttribute("href")).toBe("/monitors")
+  expect(screen.getByRole("link", { name: "Go to Monitors" }).getAttribute("href")).toBe("/monitors")
 })
 
 test("after a failed refresh the monitor stays under the error", async () => {

@@ -16,7 +16,7 @@ import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
 import { visible } from "@/lib/visible"
 import { ChangesList } from "./changes-list"
-import { FIRST_VIEW, namesIn, reviewOf, viewWith, type RecordPick, type RecordReview } from "./dns"
+import { FIRST_VIEW, namesIn, type RecordPick, type RecordReview, reviewOf, TO_DOMAINS, viewWith } from "./dns"
 import { isNotConnected, readExport, recordsRead, zoneRead } from "./reads"
 import { RecordDetails } from "./record-details"
 import { RecordForm } from "./record-form"
@@ -25,7 +25,7 @@ import { ReviewFailure } from "./refusal"
 import { ServedBy } from "./served-by"
 import type { DnsRecord } from "./types"
 import { useServers } from "./use-servers"
-import { AllDomains, ZoneFacts, ZoneHeader, ZoneNotices } from "./zone-view"
+import { ZoneFacts, ZoneHeader, ZoneNotices } from "./zone-view"
 import { NotConnected } from "./zones-view"
 
 type Dialogue = { kind: "add" | "changes" } | { kind: "details" | "edit"; record: DnsRecord }
@@ -86,8 +86,7 @@ export function ZonePage({ id }: { id: string }) {
   if (list.data === undefined || isNotConnected(list.error)) {
     return (
       <>
-        <AllDomains />
-        <SectionHeader icon={Globe} title="Domain" />
+        <SectionHeader icon={Globe} title="Domain" breadcrumbs={TO_DOMAINS} />
         {isNotConnected(list.error) ? <NotConnected /> : <ReadState what="the records" read={list} loading={<Loading label="Loading records" />} />}
       </>
     )
@@ -103,7 +102,6 @@ export function ZonePage({ id }: { id: string }) {
 
   return (
     <>
-      <AllDomains />
       <ZoneHeader
         zone={zone}
         at={readAt}

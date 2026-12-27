@@ -61,8 +61,8 @@ test("the page of a network that somebody else deletes says so, also with a dial
   await screen.findByRole("dialog", { name: "Add a device" })
   deleted = true
   await act(() => client.invalidateQueries({ queryKey: wireguardKey() }))
-  await screen.findByText("There is no network office.")
-  expect(screen.getByRole("link", { name: "All networks" }).getAttribute("href")).toBe("/wireguard")
+  await screen.findByText("There is no network office")
+  expect(screen.getByRole("link", { name: "Go to WireGuard" }).getAttribute("href")).toBe("/wireguard")
   expect([screen.queryByRole("dialog"), screen.queryByRole("table"), screen.queryByRole("button")]).toEqual([null, null, null])
 })
 

@@ -2,9 +2,7 @@ import { useId, useRef, useState, type RefObject } from "react"
 import { Link, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Activity, CircleCheck, CircleX, FileBadge, SearchX, TriangleAlert } from "lucide-react"
-import { PageHeader } from "darkraise-ui/layout"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
@@ -15,6 +13,8 @@ import { LeavingButton } from "@/components/busy-button"
 import { Picker } from "@/components/form-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState, ShowMore, Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatTile } from "@/components/visual/stat-tile"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo } from "@/lib/format"
@@ -29,11 +29,11 @@ import { useCheckNow } from "./check-now"
 import { MonitorDialogs } from "./dialogs"
 import { DELETED_HOST } from "./links"
 import {
-  dayText, DUE, endText, filterOf, isDue, isOpen, isYounger, KINDS, LEVELS, LIST_KEY, matching, measuredText, NO_HOST, percentText, placeText,
+  dayText, DUE, endText, filterOf, isDue, isOpen, isYounger, KINDS, LEVELS, LIST_KEY, matching, measuredText, NO_HOST, percentText, pillOf, placeText,
   STATES, stateWords, type Filter,
 } from "./monitors"
 import { Notices } from "./notices"
-import { MonitorMenu, StatePill, type Item } from "./parts"
+import { MonitorMenu, type Item } from "./parts"
 import type { Monitor, MonitorList, State } from "./types"
 
 const REFRESH_MS = 30_000
@@ -167,7 +167,7 @@ function Row({ monitor: m, admin, menu, busy, onCheck, onAsk }: RowProps) {
       </TableCell>
       <TableCell data-label="State" className={STACKED_CELL}>
         <div className={STACK}>
-          <StatePill monitor={m} />
+          <StatusPill {...pillOf(m)} />
           {words !== "" && <span className={`${WORDS} ${SMALL}`}>{words}</span>}
         </div>
       </TableCell>
@@ -288,8 +288,8 @@ function Monitors({ list, admin, hosts, onAsk }: { list: MonitorList; admin: boo
           {admin && ofHost && found.length > 0 && <Bulk monitors={found} onAsk={onAsk} />}
         </div>
         {found.length === 0 ? (
-          <EmptyState
-            icon={<SearchX aria-hidden />}
+          <Empty
+            icon={SearchX}
             title="No monitor matches"
             action={
               <Button
@@ -341,15 +341,13 @@ export function MonitorsPage() {
       <>
         <ReadState what="the monitors" read={list} loading={<MonitorsLoading />} />
         {empty && (
-          <>
-            <h2 className="sr-only">Monitor list</h2>
-            <EmptyState
-              icon={<Activity aria-hidden />}
-              title={admin ? "No monitors yet" : "No monitors on your hosts"}
-              description={admin ? "Add a website, a port, a certificate or a ping." : undefined}
-              action={admin ? <LeavingButton busy={false} next={button} {...add} /> : undefined}
-            />
-          </>
+          <Empty
+            icon={Activity}
+            heading="Monitor list"
+            title={admin ? "No monitors yet" : "No monitors on your hosts"}
+            description={admin ? "Add a website, a port, a certificate or a ping." : undefined}
+            action={admin ? <LeavingButton busy={false} next={button} {...add} /> : undefined}
+          />
         )}
         {list.data !== undefined && !empty && <Monitors list={list.data} admin={admin} hosts={hosts} onAsk={asked.ask} />}
       </>
@@ -357,8 +355,10 @@ export function MonitorsPage() {
   }
 
   return (
-    <>
-      <PageHeader
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        level={1}
+        icon={Activity}
         title="Monitors"
         description={admin ? "Websites, services and certificates, checked from your hosts." : "Websites and services of the hosts you can see."}
         actions={
@@ -372,8 +372,8 @@ export function MonitorsPage() {
           ) : undefined
         }
       />
-      <div className="flex flex-col gap-6">{body}</div>
+      {body}
       <MonitorDialogs asked={asked} list={list.data} />
-    </>
+    </div>
   )
 }

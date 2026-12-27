@@ -4,13 +4,13 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Clock, Route, ShieldCheck, Trash2 } from "lucide-react"
+import { Clock, Laptop, Route, ShieldCheck, Trash2 } from "lucide-react"
 import { ApiError, errorMessage, readAction } from "@/api/client"
 import { NotConnected } from "@/components/not-connected"
+import { Empty } from "@/components/visual/empty"
 import { StatusDot } from "@/components/visual/status-dot"
 import { formatTime } from "@/lib/format"
 import { TailnetChange } from "./tailnet-change"
@@ -125,7 +125,7 @@ export function DevicesPage() {
   return (
     <>
       {devices.length === 0 ? (
-        <EmptyState title="No devices" description="No device has joined this tailnet." />
+        <Empty icon={Laptop} heading="Device list" title="No devices" description="No device has joined this tailnet." />
       ) : (
         <Table aria-label="Tailnet devices">
           <TableHeader>

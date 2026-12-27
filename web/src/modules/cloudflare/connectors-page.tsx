@@ -3,15 +3,15 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Square } from "lucide-react"
+import { Plug, Server, Square } from "lucide-react"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { NotConnected } from "@/components/not-connected"
+import { Empty } from "@/components/visual/empty"
 import { CloudflareChange } from "./cloudflare-change"
 import { connectorListKey, tunnelLabel, type Connector, type ConnectorList } from "./connector-types"
 import { StateCell } from "./state-cell"
@@ -117,7 +117,7 @@ function ConnectorsCard({
           <>
             {connectors.isError && <ErrorAlert error={connectors.error} />}
             {connectors.data.connectors.length === 0 ? (
-              <EmptyState title="No connectors on this host" description="Deploy a connector to serve a tunnel from this host." />
+              <Empty icon={Plug} title="No connectors on this host" description="Deploy a connector to serve a tunnel from this host." />
             ) : (
               <ConnectorsTable connectors={connectors.data.connectors} tunnels={tunnels.data?.tunnels ?? []} onPlan={onPlan} />
             )}
@@ -266,7 +266,7 @@ export function ConnectorsPage() {
     return (
       <>
         {hosts.isError && <ErrorAlert error={hosts.error} />}
-        <EmptyState title="No host runs the Cloudflare module" description="Enable the module on a host to run a connector there." />
+        <Empty icon={Server} heading="Connector list" title="No host runs the Cloudflare module" description="Enable the module on a host to run a connector there." />
       </>
     )
   }

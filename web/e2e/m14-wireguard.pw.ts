@@ -271,9 +271,9 @@ inEveryView("hosts, devices and the network are changed and removed", async (pag
   // Somebody else has the page of a network that is deleted.
   await open(page, OFFICE, { network: "settingUp" }, heading(page, "office"))
   await become(page, { network: "worst" })
-  await expect(page.getByText("There is no network office.")).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("There is no network office")).toBeVisible({ timeout: 30_000 })
   await expect(button(page, "Add host")).toHaveCount(0)
-  await page.getByRole("link", { name: "All networks" }).click()
+  await page.getByRole("link", { name: "Go to WireGuard" }).click()
   await expect(heading(page, "WireGuard")).toBeVisible()
 })
 
@@ -515,7 +515,7 @@ inEveryView("every state of a network", async (page, here) => {
     await load(page, OFFICE, shown)
     await shot(`network-${state}`)
   }
-  await open(page, "/wireguard/gone", {}, page.getByText("There is no network gone."))
+  await open(page, "/wireguard/gone", {}, page.getByText("There is no network gone"))
   await shot("network-unknown")
   for (const network of PAGES) {
     await open(page, OFFICE, { network }, button(page, "Add host"))

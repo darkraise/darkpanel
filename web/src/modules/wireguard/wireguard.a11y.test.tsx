@@ -56,7 +56,7 @@ describe("the page of a network", () => {
   test.each<[string, StubHandler, () => Promise<unknown>]>([
     ["loading", hang, loading("Loading the network")],
     ["error", broken, text("Couldn't load the network: boom")],
-    ["unknown name", absent, text("There is no network office.")],
+    ["unknown name", absent, text("There is no network office")],
     ["one host and no device", ok(networks.oneHost), text("Add another host or a device.")],
     ["no devices", ok(networks.noDevices), text("Add a phone or laptop.")],
   ])("%s", async (_, get, shown) => {

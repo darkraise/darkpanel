@@ -34,7 +34,7 @@ import { RecordsView, RowItemText } from "@/modules/cloudflare/dns/records-view"
 import { ReviewFailure } from "@/modules/cloudflare/dns/refusal"
 import { ServedBy } from "@/modules/cloudflare/dns/served-by"
 import type { DnsRecord, RecordChange, Zone, ZoneList } from "@/modules/cloudflare/dns/types"
-import { AllDomains, ZoneFacts, ZoneHeader, ZoneNotices } from "@/modules/cloudflare/dns/zone-view"
+import { ZoneFacts, ZoneHeader, ZoneNotices } from "@/modules/cloudflare/dns/zone-view"
 import { NotConnected, ZonesHeader, ZonesView } from "@/modules/cloudflare/dns/zones-view"
 import { Boards, Bubble, DialogFrame, MenuFrame, MenuItemFrame, PAGE, Tag, type Views } from "./frames"
 
@@ -86,7 +86,6 @@ function Domain({ domain, facts, find, read, head = false }: DomainProps) {
   return (
     <div className={PAGE}>
       {head && <CloudflareHead links={LINKS} />}
-      <AllDomains />
       {list === undefined ? (
         <SectionHeader icon={Globe} title="Domain" />
       ) : (

@@ -1,15 +1,15 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Ban, Eye, KeyRound, ShieldCheck, Wrench, type LucideIcon } from "lucide-react"
 import { TOKENS_QUERY_KEY, errorMessage, listTokens } from "@/api/client"
 import type { TokenInfo } from "@/api/types"
+import { Empty } from "@/components/visual/empty"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusDot } from "@/components/visual/status-dot"
 import type { Status } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
@@ -50,14 +50,7 @@ function TokensBody() {
     )
   }
   if (tokens.data.tokens.length === 0) {
-    // darkraise-ui's EmptyState title is an h3, so a hidden h2 keeps the
-    // heading levels under the page's h1 from skipping one.
-    return (
-      <>
-        <h2 className="sr-only">Token list</h2>
-        <EmptyState title="No API tokens yet" />
-      </>
-    )
+    return <Empty icon={KeyRound} heading="Token list" title="No API tokens yet" description="Create one to use Darkpanel from a terminal or a script." />
   }
   return (
     <>
@@ -116,9 +109,9 @@ function TokensBody() {
 export function TokensPage() {
   usePageTitle("API tokens")
   return (
-    <>
-      <PageHeader title="API tokens" description="Tokens let the CLI and scripts call the API." actions={<CreateTokenDialog />} />
+    <div className="flex flex-col gap-6">
+      <SectionHeader level={1} icon={KeyRound} title="API tokens" description="Tokens let the CLI and scripts call the API." actions={<CreateTokenDialog />} />
       <TokensBody />
-    </>
+    </div>
   )
 }

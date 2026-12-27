@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { MoreHorizontal } from "lucide-react"
-import { PageHeader } from "darkraise-ui/layout"
+import { MoreHorizontal, Users } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
@@ -21,6 +20,7 @@ import { ChangeDialog, type ChangeTarget } from "@/components/change-dialog"
 import { DeleteItem } from "@/components/delete-item"
 import { TailnetDevicesTable } from "@/components/tailnet-devices-table"
 import { FieldProblem } from "@/components/field-problem"
+import { SectionHeader } from "@/components/visual/section-header"
 import { EMAIL, WRONG_EMAIL } from "@/lib/form"
 import { usePageTitle } from "@/lib/page-title"
 import { deviceName } from "@/lib/tailnet-devices"
@@ -311,12 +311,12 @@ export function UsersPage() {
     )
   } else {
     body = (
-      <>
+      <div className="flex flex-col gap-3">
         <UsersTable users={users.data.users} groups={groups.data?.groups} onPick={setDialogue} />
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Only root on the controller's host deletes a user: <code className="font-mono">{"darkpanel user delete --username <name>"}</code>
         </p>
-      </>
+      </div>
     )
   }
 
@@ -324,8 +324,8 @@ export function UsersPage() {
   const form = dialogue?.kind === "change" ? dialogue.form : dialogue?.kind === "devices" ? undefined : dialogue
   const hidden = dialogue?.kind === "change"
   return (
-    <>
-      <PageHeader title="Users" description="People who sign in to this panel, and what they may do." actions={<InviteUser onDone={focusLater} />} />
+    <div className="flex flex-col gap-6">
+      <SectionHeader level={1} icon={Users} title="Users" description="People who sign in to this panel, and what they may do." actions={<InviteUser onDone={focusLater} />} />
       {body}
       {form?.kind === "role" && (
         <RoleForm user={form.user} hidden={hidden} onCancel={close} onPlan={(role) => plan(form, `Change the role of ${form.user.username}`, "core.user.set-role", { role })} />
@@ -370,6 +370,6 @@ export function UsersPage() {
           focusLater(name)
         }}
       />
-    </>
+    </div>
   )
 }

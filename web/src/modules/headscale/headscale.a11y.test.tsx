@@ -94,7 +94,7 @@ describe("the page of a server", () => {
   test.each<[string, StubHandler, StubHandler, () => Promise<unknown>]>([
     ["loading", hang, hang, loading("Loading the server")],
     ["error", broken, broken, text("Couldn't load the server: boom")],
-    ["no server", ok(serverLists.empty), ok(empties.none), text("web-1 runs no Headscale server.")],
+    ["no server", ok(serverLists.empty), ok(empties.none), text("web-1 runs no Headscale server")],
     ["just deployed, before the controller has looked", ok(serverLists.empty), ok(servers.fine.status), text("Name not checked yet")],
     ["its host does not answer now", ok(serverLists.one), broken, text("Couldn't load what the server says now: boom")],
   ])("%s", async (_, list, status, shown) => {

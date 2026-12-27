@@ -1,5 +1,6 @@
 import { NavLink } from "react-router"
-import { PageHeader } from "darkraise-ui/layout"
+import { Cloud } from "lucide-react"
+import { SectionHeader } from "@/components/visual/section-header"
 
 export interface PageLink {
   to: string
@@ -12,7 +13,7 @@ export interface PageLink {
 export function CloudflareHead({ links }: { links: PageLink[] }) {
   return (
     <>
-      <PageHeader title="Cloudflare" description="The Cloudflare account, its tunnels and hostnames, and the DNS records of its domains." />
+      <SectionHeader level={1} icon={Cloud} title="Cloudflare" description="The Cloudflare account, its tunnels and hostnames, and the DNS records of its domains." />
       <nav aria-label="Cloudflare pages" className="flex flex-wrap gap-x-4 gap-y-2">
         {links.map((l) => (
           <NavLink

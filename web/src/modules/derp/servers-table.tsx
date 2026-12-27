@@ -1,6 +1,7 @@
+import type { ReactNode } from "react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Activity, KeyRound, MapPin, RadioTower, Trash2, CircleArrowUp } from "lucide-react"
+import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
 import { ResourceCard } from "@/components/visual/resource-card"
 import type { Status } from "@/components/visual/status"
@@ -25,12 +26,19 @@ function certificateText(server: DerpServerView): string {
   return `Expires ${server.certNotAfter === null ? "—" : formatTime(server.certNotAfter)}`
 }
 
+export interface ServersTableProps {
+  servers: DerpServers
+  // The button of the empty state.
+  deploy?: ReactNode
+  onAction: (action: ServerAction, server: DerpServerView) => void
+}
+
 // ServersTable shows each DERP server as a card with its health, facts and
 // the actions it offers. It fetches nothing; the page owns the data and the
 // actions.
-export function ServersTable({ servers, onAction }: { servers: DerpServers; onAction: (action: ServerAction, server: DerpServerView) => void }) {
+export function ServersTable({ servers, deploy, onAction }: ServersTableProps) {
   if (servers.servers.length === 0) {
-    return <EmptyState title="No DERP servers" description="Deploy a DERP server to a host to relay your tailnet's traffic through it." />
+    return <Empty icon={RadioTower} heading="Server list" title="No DERP servers" description="Deploy one to a host to relay your tailnet's traffic through it." action={deploy} />
   }
   return (
     <section aria-label="DERP servers" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">

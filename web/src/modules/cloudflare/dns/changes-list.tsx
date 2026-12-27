@@ -1,7 +1,7 @@
 import { Link } from "react-router"
 import { History } from "lucide-react"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
@@ -15,7 +15,7 @@ export function ChangesList({ changes }: { changes: RecordChange[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {changes.length === 0 ? (
-        <EmptyState icon={<History aria-hidden />} title="No changes made here yet" />
+        <Empty icon={History} title="No changes made here yet" />
       ) : (
         <div className={STACKED_FRAME}>
           <Table aria-label="Recent changes" className={STACKED_TABLE}>

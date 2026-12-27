@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Cable } from "lucide-react"
+import { Cable, Laptop, Server } from "lucide-react"
 import { Link, useNavigate, useParams } from "react-router"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError } from "@/api/client"
+import { PageNotFound } from "@/components/page-not-found"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, ShowMore, Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
@@ -208,22 +209,7 @@ function DevicesTable({ of, onOpen, onReview }: { of: NetworkDetails; onOpen: On
   )
 }
 
-function AllNetworks() {
-  return (
-    <Link to="/wireguard" className="inline-flex items-center gap-1 self-start text-sm underline-offset-4 hover:underline">
-      <ArrowLeft aria-hidden className="size-4" />
-      All networks
-    </Link>
-  )
-}
-
-function Unknown({ name }: { name: string }) {
-  return (
-    <div className="dr-empty-state">
-      <h1 className="dr-empty-state-title wrap-anywhere">{`There is no network ${name}.`}</h1>
-    </div>
-  )
-}
+const BACK = [{ label: "WireGuard", to: "/wireguard" }]
 
 interface NetworkBodyProps {
   of: NetworkDetails
@@ -248,7 +234,7 @@ function NetworkBody({ of, addDevice, onOpen, onReview }: NetworkBodyProps) {
       <Facts of={of} />
       <section aria-label="Hosts" className="flex flex-col gap-3">
         <SectionHeader title="Hosts" />
-        {members.length === 0 ? <EmptyState title="No hosts" description="Every host of this network is gone." /> : <HostsTable network={network} members={members} onOpen={onOpen} onReview={onReview} />}
+        {members.length === 0 ? <Empty icon={Server} title="No hosts" description="Every host of this network is gone." /> : <HostsTable network={network} members={members} onOpen={onOpen} onReview={onReview} />}
         <div className="text-sm text-muted-foreground">
           <p>To be told when a host drops out, add a ping monitor for its tunnel address.</p>
           <p>
@@ -262,7 +248,7 @@ function NetworkBody({ of, addDevice, onOpen, onReview }: NetworkBodyProps) {
       <section aria-label="Devices" className="flex flex-col gap-3">
         <SectionHeader title="Devices" />
         {devices.length === 0 ? (
-          <EmptyState title="No devices" description={members.length === 1 ? "Add another host or a device." : "Add a phone or laptop."} action={addDevice} />
+          <Empty icon={Laptop} title="No devices" description={members.length === 1 ? "Add another host or a device." : "Add a phone or laptop."} action={addDevice} />
         ) : (
           <DevicesTable of={of} onOpen={onOpen} onReview={onReview} />
         )}
@@ -335,12 +321,11 @@ function NamedNetwork({ name }: { name: string }) {
   const form = { hidden, onCancel: close, onReview: review }
   return (
     <div className="flex flex-col gap-4">
-      <AllNetworks />
       {gone ? (
-        <Unknown name={name} />
+        <PageNotFound icon={Cable} title={`There is no network ${name}`} description="It was deleted, or it never existed." to="/wireguard" label="Go to WireGuard" />
       ) : (
         <>
-          <SectionHeader level={1} icon={Cable} title={name} actions={actions} />
+          <SectionHeader level={1} icon={Cable} title={name} breadcrumbs={BACK} actions={actions} />
           <ReadState what="the network" read={read} />
         </>
       )}

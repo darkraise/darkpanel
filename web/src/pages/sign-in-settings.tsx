@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { PageHeader } from "darkraise-ui/layout"
+import { LogIn } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
@@ -13,6 +13,7 @@ import { HOSTS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, errorMessage, getListenerS
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { OIDCSettings, TailscaleSettings } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { SectionHeader } from "@/components/visual/section-header"
 import { usePageTitle } from "@/lib/page-title"
 import { applied } from "@/lib/users"
 import { otherControl, TAILSCALE_MODULE, type TailscaleStatus } from "@/modules/tailscale/types"
@@ -285,8 +286,8 @@ export function SignInSettingsPage() {
   }
 
   return (
-    <>
-      <PageHeader title="Sign-in" description="Ways to sign in besides a password and an authenticator code." />
+    <div className="flex flex-col gap-6">
+      <SectionHeader level={1} icon={LogIn} title="Sign-in" description="Ways to sign in besides a password and an authenticator code." />
       {body}
       {pending !== null && (
         <ChangeDialog
@@ -302,6 +303,6 @@ export function SignInSettingsPage() {
           }}
         />
       )}
-    </>
+    </div>
   )
 }

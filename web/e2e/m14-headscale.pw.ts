@@ -511,8 +511,8 @@ inEveryView("a server is removed in two steps, and its data after it", async (pa
   await expect(page.getByText("No Headscale server")).toBeVisible()
   expect(unhandled).toEqual([])
 
-  await load(page, SERVER, page.getByText("web-1 runs no Headscale server."))
-  await link(page, "All servers").click()
+  await load(page, SERVER, page.getByText("web-1 runs no Headscale server"))
+  await link(page, "Go to Headscale").click()
   await expect(heading(page, "Headscale")).toBeVisible()
 })
 
@@ -556,7 +556,7 @@ test("a member sees no Headscale entry, page, field or join, and the control ser
   await begin(page, { viewport: WIDE, theme: "light" })
   await mockApi(page, { signedIn: true, m11: "operate", headscale: { node: "headscale", member: true } })
   await load(page, LIST, page.getByText("Only admins can see this page."))
-  await expect(link(page, "Headscale")).toHaveCount(0)
+  await expect(link(page, "Go to Headscale")).toHaveCount(0)
   await load(page, TAB, page.getByLabel(`Control server: ${NAME}`))
   await expect(link(page, NAME)).toHaveCount(0)
   await page.getByRole("tab", { name: "Preferences" }).click()
@@ -796,7 +796,7 @@ inEveryView("every state of a server", async (page, here) => {
     await load(page, SERVER, shown)
     await shot(state)
   }
-  await open(page, SERVER, { list: "empty" }, page.getByText("web-1 runs no Headscale server."))
+  await open(page, SERVER, { list: "empty" }, page.getByText("web-1 runs no Headscale server"))
   await shot("none")
   for (const server of Object.keys(fx.servers) as (keyof typeof fx.servers)[]) {
     await open(page, SERVER, { server }, heading(page, NAME))

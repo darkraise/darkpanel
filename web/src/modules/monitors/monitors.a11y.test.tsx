@@ -60,7 +60,7 @@ const LIST: Record<string, State> = {
 }
 
 const PAGE: Record<string, State> = {
-  loading: { answers: [hang], text: "All monitors" },
+  loading: { answers: [hang], text: "Monitor" },
   error: { answers: [busy], text: "Couldn't load the monitor: The controller is busy; try again" },
   unknown: { answers: [unknown], text: "No such monitor" },
   stale: {

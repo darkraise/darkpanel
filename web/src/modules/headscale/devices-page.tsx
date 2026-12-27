@@ -2,11 +2,11 @@ import { useId, useRef, useState } from "react"
 import { Laptop, SearchX } from "lucide-react"
 import { Link } from "react-router"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { useFocusFallback } from "@/lib/return-focus"
@@ -128,7 +128,7 @@ export function DevicesPage({ server, live }: OfServer) {
     <section aria-label="Devices" className="flex min-w-0 flex-col gap-4">
       <SectionHeader title="Devices" />
       <ListState what="the devices" read={list} live={live} truncated={list.data?.truncated} />
-      {list.data !== undefined && rows.length === 0 && <EmptyState icon={<Laptop aria-hidden />} title="No devices" description="Add a host, a laptop or a phone." />}
+      {list.data !== undefined && rows.length === 0 && <Empty icon={Laptop} title="No devices" description="Add a host, a laptop or a phone." />}
       {rows.length > 0 && (
         <>
           <div className="flex max-w-80 flex-col gap-2">
@@ -136,8 +136,8 @@ export function DevicesPage({ server, live }: OfServer) {
             <Input ref={field} id={id} autoComplete="off" spellCheck={false} value={text} onChange={(e) => find(e.target.value)} />
           </div>
           {found.length === 0 ? (
-            <EmptyState
-              icon={<SearchX aria-hidden />}
+            <Empty
+              icon={SearchX}
               title="No device matches"
               action={
                 <Button

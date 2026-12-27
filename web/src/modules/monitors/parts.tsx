@@ -3,16 +3,9 @@ import { LoaderCircle, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { DeleteItem } from "@/components/delete-item"
-import { StatusPill } from "@/components/visual/status-pill"
 import { useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import type { Ask } from "./ask"
-import { momentText, STATES } from "./monitors"
 import type { Monitor } from "./types"
-
-export function StatePill({ monitor: { state, pausedUntil }, live }: { monitor: Monitor; live?: boolean }) {
-  const { status, label } = STATES[state]
-  return <StatusPill live={live} status={status} label={state === "paused" && pausedUntil !== null ? `Paused until ${momentText(pausedUntil)}` : label} />
-}
 
 const ITEMS = { check: "Check now", edit: "Edit", pause: "Pause", resume: "Resume", delete: "Delete" }
 export type Item = keyof typeof ITEMS

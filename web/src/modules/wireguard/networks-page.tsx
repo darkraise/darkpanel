@@ -2,13 +2,12 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Cable } from "lucide-react"
 import { Link, useNavigate } from "react-router"
-import { PageHeader } from "darkraise-ui/layout"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { usePageTitle } from "@/lib/page-title"
@@ -88,15 +87,12 @@ export function NetworksPage() {
   const { networks, removals } = list.data ?? { networks: [], removals: [] }
   const empty = list.data !== undefined && networks.length === 0
   return (
-    <>
-      <PageHeader title="WireGuard" description="Private networks between your hosts, kept by Darkpanel." actions={empty ? undefined : create} />
+    <div className="flex flex-col gap-6">
+      <SectionHeader level={1} icon={Cable} title="WireGuard" description="Private networks between your hosts, kept by Darkpanel." actions={empty ? undefined : create} />
       <div className="flex flex-col gap-4">
         <ReadState what="the networks" read={list} />
         {empty && (
-          <>
-            <h2 className="sr-only">Network list</h2>
-            <EmptyState icon={<Cable aria-hidden />} title="No networks yet" description="Connect your hosts to each other through encrypted tunnels." action={create} />
-          </>
+          <Empty icon={Cable} heading="Network list" title="No networks yet" description="Connect your hosts to each other through encrypted tunnels." action={create} />
         )}
         {networks.length > 0 && <NetworksTable networks={networks} />}
         {removals.length > 0 && (
@@ -128,6 +124,6 @@ export function NetworksPage() {
         />
       )}
       <ReviewDialog reviews={reviews} />
-    </>
+    </div>
   )
 }

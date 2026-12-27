@@ -4,13 +4,12 @@ import { expect, test, vi } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
 import * as fx from "./fixtures"
-import { AllDomains, ZoneFacts, ZoneHeader, ZoneNotices, type ZoneHeaderProps } from "./zone-view"
+import { ZoneFacts, ZoneHeader, ZoneNotices, type ZoneHeaderProps } from "./zone-view"
 
 function show({ details, list }: fx.Domain, over: Partial<ZoneHeaderProps> = {}) {
   const picked = { onAdd: vi.fn(), onRefresh: vi.fn(), onChanges: vi.fn(), onCopy: vi.fn() }
   const page = renderWithProviders(
     <>
-      <AllDomains />
       <ZoneHeader zone={list.zone} at={list.readAt} busy={false} {...picked} {...over} />
       <ZoneNotices zone={list.zone} details={details} total={list.total} />
       <ZoneFacts details={details} total={list.total} />
@@ -26,7 +25,7 @@ const notices = () => screen.queryAllByRole("note").map((n) => [n.dataset.varian
 test("a domain has its state, its facts and what can be done with it", async () => {
   const { container, ...picked } = show(fx.domains.default)
   const user = userEvent.setup()
-  expect(screen.getByRole("link", { name: "All domains" }).getAttribute("href")).toBe("/cloudflare/dns")
+  expect(screen.getByRole("link", { name: "Domains" }).getAttribute("href")).toBe("/cloudflare/dns")
   expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("example.com")
   expect(screen.getByText("Active").closest<HTMLElement>("[data-status]")!.dataset.status).toBe("ok")
   expect(buttons()).toEqual(["Add record", "Refresh", "Recent changes", "Download a copy"])

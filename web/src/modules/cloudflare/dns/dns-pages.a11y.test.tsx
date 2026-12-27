@@ -57,7 +57,7 @@ test("Tab goes from the domain to its records", async () => {
   await screen.findByRole("button", { name: "Recent changes" })
   screen.getByRole("link", { name: "DNS" }).focus()
   expect(await tabSequence(user, 9)).toEqual([
-    "All domains", "Add record", "Refresh", "Recent changes", "Download a copy", "Find records", "Type", "DNS records table", "Actions for the A record example.com",
+    "Domains", "Add record", "Refresh", "Recent changes", "Download a copy", "Find records", "Type", "DNS records table", "Actions for the A record example.com",
   ])
 }, 20_000)
 

@@ -238,6 +238,8 @@ export type RecordPick = "details" | "edit" | "delete"
 // reason cannot be chosen, and says why.
 export type RowItem = { label: string; reason?: string } & ({ pick: RecordPick; to?: undefined } | { to: string; pick?: undefined })
 
+export const TO_DOMAINS = [{ label: "Domains", to: "/cloudflare/dns" }]
+
 export function rowItems({ type, lock }: DnsRecord, { editable }: Zone): RowItem[] {
   const items: RowItem[] = [{ label: "Details", pick: "details" }]
   if (!editable) return items

@@ -188,7 +188,7 @@ for (const theme of THEMES) {
         await snap(own, here, "monitor", state)
       }
       await boot(page, here)
-      await open(page, "loading", "up", "hang", "All monitors")
+      await open(page, "loading", "up", "hang", /^Monitor$/)
       await open(page, "error", "up", busy, "Couldn't load the monitor: The controller is busy; try again")
       await open(page, "unknown", "up", problem(404, "not_found", "there is no such monitor"), "No such monitor")
       for (const name of Object.keys(fx.pages) as (keyof typeof fx.pages)[]) {

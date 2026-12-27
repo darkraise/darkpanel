@@ -3,12 +3,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Check, Plus, Trash2 } from "lucide-react"
+import { Check, Plus, Trash2, Waypoints } from "lucide-react"
 import { errorMessage, readAction } from "@/api/client"
 import { NotConnected } from "@/components/not-connected"
+import { Empty } from "@/components/visual/empty"
 import { formatTime } from "@/lib/format"
 import { CloudflareChange } from "./cloudflare-change"
 import { StateCell } from "./state-cell"
@@ -28,7 +28,7 @@ function connections(t: TunnelView): string {
 }
 
 function TunnelsTable({ tunnels, onPlan }: { tunnels: TunnelView[]; onPlan: (pending: Pending) => void }) {
-  if (tunnels.length === 0) return <EmptyState title="No tunnels yet" description="Create a tunnel to publish a service." />
+  if (tunnels.length === 0) return <Empty icon={Waypoints} heading="Tunnel list" title="No tunnels yet" description="Create a tunnel to publish a service." />
   return (
     <Table aria-label="Tunnels">
       <TableHeader>

@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { Users } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { FormDialog, TextField } from "@/components/form-dialog"
 import { Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { formatDay } from "@/lib/format"
 import { useFormPlan } from "@/lib/form-plan"
@@ -136,7 +136,7 @@ export function UsersPage({ server, live }: OfServer) {
     <section aria-label="Users" className="flex min-w-0 flex-col gap-4">
       <SectionHeader title="Users" actions={empty ? undefined : add} />
       <ListState what="the users" read={list} live={live} truncated={list.data?.truncated} />
-      {empty && <EmptyState icon={<Users aria-hidden />} title="No users" description="Users own laptops and phones. Servers need none." action={add} />}
+      {empty && <Empty icon={Users} title="No users" description="Users own laptops and phones. Servers need none." action={add} />}
       {users.length > 0 && <UsersTable users={users.slice(0, limit)} live={live} onDelete={(user) => reviews.open(deleteUserOf(server, user))} />}
       <More limit={limit} of={users.length} thing="users" onMore={() => setLimit((n) => n + AT_ONCE)} />
       {adding && <NewUser server={server} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />}

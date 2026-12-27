@@ -25,7 +25,7 @@ test("what was typed is there again after a look at other pages, and the browser
   await press("Devices", "link")
   await screen.findByRole("table", { name: "Devices" })
   expect(leaving()).toBe(true)
-  await press("All servers", "link")
+  await press("Headscale", "link")
   await press("hs.example.com", "link")
   await press("Policy", "link")
   expect((await editor()).value).toBe(policies.tags.text + TYPED)
@@ -156,7 +156,7 @@ test("what was typed for one server is not offered for another", async () => {
     [onHost("headscale.policy.get", "read", "web-2")]: ok(policies.changed),
   })
   await type(LABEL, TYPED)
-  await press("All servers", "link")
+  await press("Headscale", "link")
   await press("lab.example.com", "link")
   await press("Policy", "link")
   expect((await editor()).value).toBe(policies.changed.text)
