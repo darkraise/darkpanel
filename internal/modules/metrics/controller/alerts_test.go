@@ -367,6 +367,11 @@ func TestOfflineAfterRestart(t *testing.T) {
 				got[0].Body != "name-c is connected to the controller again." {
 				t.Fatalf("minute 4: events %+v, want c resolved", got)
 			}
+			// It had been away for 30 minutes an hour before t0, and came back at minute 2.
+			var away float64
+			if err := e.db.Read().QueryRow(`SELECT value FROM metrics_alerts WHERE host_id = 'c'`).Scan(&away); err != nil || away != 92 {
+				t.Fatalf("the resolved alert says %v minutes away (%v), want 92", away, err)
+			}
 		case 5:
 			if len(got) != 1 || got[0].Kind != core.NotifyAlertFiring || got[0].HostID != "b" {
 				t.Fatalf("minute 5: events %v, want b firing", kinds(got))

@@ -421,7 +421,7 @@ func (e *evaluator) evaluateOffline(r Rule, host string, alerts map[alertKey]str
 	k := alertKey{r.ID, host, ""}
 	if alerts[k] == stateFiring {
 		if since, ok := e.onlineSince[host]; ok && now.Sub(since) >= resolveMinutes*time.Minute {
-			return []transition{{rule: r, key: k}}
+			return []transition{{rule: r, key: k, value: float64(int(now.Sub(since).Minutes()))}}
 		}
 		return nil
 	}

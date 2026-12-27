@@ -35,7 +35,7 @@ type Alert struct {
 	Subject  string    `json:"subject" jsonschema_description:"The mount point of a disk alert; empty otherwise."`
 	State    string    `json:"state" jsonschema:"enum=firing,enum=resolved"`
 	Since    time.Time `json:"since" jsonschema_description:"When the alert fired, or when it resolved."`
-	Value    float64   `json:"value" jsonschema_description:"The figure at that moment: a percent, load per logical CPU, or minutes offline."`
+	Value    float64   `json:"value" jsonschema_description:"The figure at that moment: a percent, load per logical CPU, or minutes offline. A resolved offline alert has the minutes the host was away, or 0 when it resolved under a controller that did not keep them."`
 }
 
 // AlertList is the output of metrics.alert.list/v1.
@@ -107,7 +107,8 @@ func loadAlerts(ctx context.Context, q querier) (map[alertKey]string, error) {
 	return out, rows.Err()
 }
 
-// transition is one alert firing or resolving.
+// transition is one alert firing or resolving. The value of an offline alert that
+// resolves is the minutes since the host came back.
 type transition struct {
 	rule   Rule
 	key    alertKey
@@ -127,6 +128,11 @@ func record(ctx context.Context, tx *sql.Tx, n core.Notifier, t transition, now 
 			since = excluded.since, value = excluded.value WHERE metrics_alerts.state <> 'firing'`,
 			t.key.rule, t.key.host, t.key.subject, at, t.value)
 	} else {
+		if t.rule.Metric == metricOffline {
+			if t.value, err = minutesAway(ctx, tx, t, now); err != nil {
+				return err
+			}
+		}
 		res, err = tx.ExecContext(ctx, `UPDATE metrics_alerts SET state = 'resolved', since = ?, value = ?
 			WHERE rule_id = ? AND host_id = ? AND subject = ? AND state = 'firing'`, at, t.value, t.key.rule, t.key.host, t.key.subject)
 	}
@@ -141,6 +147,26 @@ func record(ctx context.Context, tx *sql.Tx, n core.Notifier, t transition, now 
 		return err
 	}
 	return n.Emit(ctx, tx, e)
+}
+
+// minutesAway is how long the host of offline alert t had no connection until it
+// came back, which was t.value minutes before now.
+func minutesAway(ctx context.Context, tx *sql.Tx, t transition, now time.Time) (float64, error) {
+	var since string
+	var before float64
+	err := tx.QueryRowContext(ctx, `SELECT since, value FROM metrics_alerts WHERE rule_id = ? AND host_id = ? AND subject = ?
+		AND state = 'firing'`, t.key.rule, t.key.host, t.key.subject).Scan(&since, &before)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("metrics: read the alert of rule %s on host %s: %w", t.key.rule, t.key.host, err)
+	}
+	fired, err := time.Parse(tsFormat, since)
+	if err != nil {
+		return 0, fmt.Errorf("metrics: the stored time %q: %w", since, err)
+	}
+	return max(before, before+float64(int(now.Sub(fired).Minutes()))-t.value), nil
 }
 
 // alertEvent is t's notification. Its key ends in the transition time in
