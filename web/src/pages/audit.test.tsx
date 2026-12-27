@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import type { AuditEntry } from "@/api/types"
@@ -101,15 +101,36 @@ test("names who did what to which object, with the ids in the titles", async () 
     },
   })
   renderWithProviders(<AuditPage />)
-  expect((await screen.findByLabelText("Actor: ann")).getAttribute("title")).toBe("user:u1")
+  expect((await screen.findByLabelText("User: ann")).getAttribute("title")).toBe("user:u1")
   screen.getByLabelText("Object: shop-db")
   expect(screen.getByLabelText("Host: web-1").getAttribute("title")).toBe("h1")
   screen.getByLabelText("Object: Databases")
-  screen.getByLabelText("Actor: API token laptop")
-  screen.getByLabelText("Actor: root on web-1")
+  screen.getByLabelText("User: API token laptop")
+  screen.getByLabelText("User: root on web-1")
   screen.getByLabelText("Host: gone")
-  screen.getByLabelText("Actor: user:u9")
+  screen.getByLabelText("User: a deleted user")
   expect(screen.getAllByLabelText(/^Object: /)).toHaveLength(2)
+})
+
+test("a revoked token keeps its name, though its id was typed", async () => {
+  const id = "01KBXYZ7ABCDEFGH1234567890"
+  stubFetch({
+    "POST /api/v1/actions/core.token.list/v1/read": { body: { output: { tokens: [{ id, name: "laptop" }] } } },
+    [AUDIT]: { body: { output: { entries: [entry("a1", "core.token.revoke", { input: { id }, object: id })], nextBefore: null } } },
+  })
+  renderWithProviders(<AuditPage />)
+  expect((await screen.findByLabelText("Object: laptop")).getAttribute("title")).toBe(id)
+})
+
+test("a deleted user is said to be one, and the log can be narrowed to its entries", async () => {
+  const calls = stubFetch({
+    "POST /api/v1/actions/core.user.directory/v1/read": { body: { output: { users: [{ id: "u1", username: "ann" }] } } },
+    [AUDIT]: { body: { output: { entries: [entry("a1", "core.auth.login", { actor: "user:01GONE" })], nextBefore: null } } },
+  })
+  renderWithProviders(<AuditPage />)
+  expect((await screen.findByLabelText("User: a deleted user")).getAttribute("title")).toBe("user:01GONE")
+  await choose(userEvent.setup(), "User", "Deleted user …GONE")
+  await waitFor(() => expect(calls.at(-1)?.body).toEqual({ input: { limit: 50, actor: "user:01GONE" } }))
 })
 
 test("a member reads the names of its own tokens, and no name of others", async () => {
@@ -119,10 +140,10 @@ test("a member reads the names of its own tokens, and no name of others", async 
     [AUDIT]: { body: { output: { entries: ["user:u-member", "user:u1", "token:t1", "token:t2"].map((actor, i) => entry(`a${i}`, "docker.container.stop", { hostId: "h1", actor })), nextBefore: null } } },
   })
   renderWithProviders(<AuditPage />, { session: memberSession() })
-  await screen.findByLabelText("Actor: API token laptop")
-  screen.getByLabelText("Actor: mia")
-  expect(screen.getByLabelText("Actor: another user").getAttribute("title")).toBe("user:u1")
-  expect(screen.getByLabelText("Actor: an API token").getAttribute("title")).toBe("token:t2")
+  await screen.findByLabelText("User: API token laptop")
+  screen.getByLabelText("User: mia")
+  expect(screen.getByLabelText("User: another user").getAttribute("title")).toBe("user:u1")
+  expect(screen.getByLabelText("User: an API token").getAttribute("title")).toBe("token:t2")
   expect(calls.some((c) => /core\.(user|group)\./.test(c.path))).toBe(false)
 })
 
@@ -268,7 +289,7 @@ test("the log is narrowed to a host, a user and an action, which the address kee
   const user = userEvent.setup()
   renderWithProviders(<AuditPage />, { path: "/?host=h1" })
   // Named once the hosts and the users are known, which the filters offer too.
-  await screen.findByLabelText("Actor: ann")
+  await screen.findByLabelText("User: ann")
   await choose(user, "User", "ann")
   const action = screen.getByRole("combobox", { name: "Action" })
   await user.click(action)

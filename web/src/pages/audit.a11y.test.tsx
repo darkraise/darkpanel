@@ -83,7 +83,7 @@ test("the audit log has a level-one heading, a named timeline and the page title
   expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Audit log"])
   const item = within(screen.getByRole("list", { name: OCT_19 })).getByRole("listitem")
   expect(within(item).getByRole("img", { name: "Succeeded" })).toBeTruthy()
-  expect(within(item).getByLabelText("Actor: user:u1")).toBeTruthy()
+  expect(within(item).getByLabelText("User: user:u1")).toBeTruthy()
   expect(within(item).getByLabelText("Host: h1")).toBeTruthy()
   expect(item.querySelector("time")?.getAttribute("dateTime")).toBe("2026-10-19T12:00:00Z")
   expect(document.title).toBe("Audit log · Darkpanel")

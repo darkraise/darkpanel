@@ -68,8 +68,9 @@ function ActionPicker({ value, onChange }: { value: string; onChange: (action: s
 }
 
 // AuditFilters narrows the log to a host, to who did it and to an action. Below admin
-// nobody may list the users, so a member is offered itself and its own tokens.
-export function AuditFilters({ hosts, filter, onFilter }: { hosts: Host[]; filter: AuditFilter; onFilter: (changed: Partial<AuditFilter>) => void }) {
+// nobody may list the users, so a member is offered itself and its own tokens. seen are
+// the actors of the entries in sight, who can be deleted since.
+export function AuditFilters({ hosts, seen, filter, onFilter }: { hosts: Host[]; seen: string[]; filter: AuditFilter; onFilter: (changed: Partial<AuditFilter>) => void }) {
   const id = useId()
   const { session } = useSession()
   const admin = isAdmin(session)
@@ -82,6 +83,8 @@ export function AuditFilters({ hosts, filter, onFilter }: { hosts: Host[]; filte
     ...(tokens.data?.tokens ?? []).map((t): [string, string] => [`token:${t.id}`, `API token ${t.name}`]),
     ...(own !== undefined ? [[`local:root@${own.id}`, `root on ${own.name}`] as [string, string]] : []),
   ]
+  const gone = users.data === undefined ? [] : [...new Set([...seen, filter.user])].filter((a) => a.startsWith("user:") && !actors.some(([v]) => v === a))
+  actors.push(...gone.map((a): [string, string] => [a, `Deleted user …${a.slice(-4)}`]))
   const places = hosts.map((h): [string, string] => [h.id, h.name])
   // What the address asks for can be gone.
   const offered = (all: string, choices: [string, string][], chosen: string): [string, string][] => [

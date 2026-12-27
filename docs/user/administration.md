@@ -286,7 +286,8 @@ controller did itself, such as adding a host. Each entry names the user or token
 the host and the object, and shows what is behind a name when you point at it.
 Where an action knows its object only by an id, the page looks up the name. That
 of a deleted object comes from its deletion, where it had to be typed in; an
-object without a name keeps its id. Of a list, such as the hosts of a
+object without a name keeps its id, and somebody whose account is gone reads "a
+deleted user". Of a list, such as the hosts of a
 rollout, it shows the first three. The rest of an input is only in the command's
 list. An entry leads to its change, except for what root did with `sudo darkpanel
 user` on the controller's host: the web and the API do not show those changes.

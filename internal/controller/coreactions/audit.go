@@ -112,6 +112,13 @@ func (h auditList) Read(ctx context.Context, env core.Env, in AuditListInput) (A
 		if len(e.Input) > 0 && h.m.adminRecords[e.Action] && !access.On(e.HostID).Allows(core.ScopeAdmin) {
 			e.Input, e.Object = json.RawMessage(`"`+secret.Redacted+`"`), ""
 		}
+		// The phrase of some, such as the revocation of a token, is the id and no name.
+		var about struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(e.Input, &about) == nil && about.ID == e.Object {
+			e.Object = ""
+		}
 		out.Entries = append(out.Entries, AuditEntry{
 			ID: e.ID, At: e.At, Actor: e.Actor, HostID: nonEmpty(e.HostID), Action: e.Action, Version: e.Version,
 			Phase: e.Phase, ChangeID: nonEmpty(e.ChangeID), Input: AuditInput(e.Input), Object: nonEmpty(e.Object), Result: e.Result,

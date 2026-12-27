@@ -179,7 +179,7 @@ function Summary({ change }: { change: Change }) {
       <div className="flex flex-wrap gap-1">
         {object !== undefined && <Fact label="Object" value={object} title={id} mono />}
         {change.hostId === null ? <Fact label="Host" value={hosts ?? "The controller"} /> : <Fact label="Host" value={names.host(change.hostId)} title={change.hostId} mono />}
-        <Fact label="Actor" value={names.actor(change.actor)} title={change.actor} mono />
+        <Fact label="User" value={names.actor(change.actor)} title={change.actor} mono />
         {change.compensatedBy === null && <Fact label="Kind" value={classText(change)} />}
         <Fact label="Created" value={formatTime(change.createdAt)} />
         <Fact label="Updated" value={formatTime(change.updatedAt)} />

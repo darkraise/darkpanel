@@ -148,7 +148,7 @@ export function SnapshotsPanel({ hostId }: { hostId: string }) {
             </TableHead>
             <TableHead>Taken</TableHead>
             <TableHead>Before change</TableHead>
-            <TableHead>Actor</TableHead>
+            <TableHead>User</TableHead>
             <TableHead>Kept</TableHead>
             <TableHead>
               <span className="sr-only">Actions</span>

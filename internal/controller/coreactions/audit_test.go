@@ -194,6 +194,22 @@ func TestAuditListHidesAdminRecords(t *testing.T) {
 	}
 }
 
+// The revocation of a token has its id typed, which names nothing.
+func TestAuditListAnswersNoIDAsTheObject(t *testing.T) {
+	e := newTestEnv(t)
+	if err := e.audit.Record(context.Background(), core.AuditEntry{Actor: "user:u1", Action: "core.token.revoke", Version: 1,
+		Phase: "apply", Result: "ok", Object: "01ABC", Input: json.RawMessage(`{"id":"01ABC"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	var got AuditList
+	if err := e.read(operator, "core.audit.list", AuditListInput{}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Entries) != 1 || got.Entries[0].Object != nil {
+		t.Errorf("got %+v, want one entry without an object", got.Entries)
+	}
+}
+
 // The name that a deletion's confirmation repeated is part of the same record.
 func TestAuditListHidesTheObjectOfAdminRecords(t *testing.T) {
 	e := newTestEnv(t, placeModule{})

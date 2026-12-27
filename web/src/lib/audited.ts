@@ -61,7 +61,7 @@ export function useAbout(entries: AuditEntry[], names: Names): (e: AuditEntry) =
   for (const e of entries) {
     const { id, name, hostId, destination, destinationName } = inputOf(e)
     const learn = (of: unknown, called: unknown) => {
-      if (typeof of === "string" && ID.test(of) && typeof called === "string" && called !== "" && !known.has(of)) known.set(of, called)
+      if (typeof of === "string" && ID.test(of) && typeof called === "string" && called !== "" && !ID.test(called) && !known.has(of)) known.set(of, called)
     }
     learn(id, name)
     learn(destination, destinationName)

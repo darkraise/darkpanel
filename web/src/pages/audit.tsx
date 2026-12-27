@@ -68,7 +68,7 @@ function Entry({ entry: e, words: { names, about, titleOf } }: { entry: AuditEnt
         </TimelineTitle>
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
           {object !== undefined && <Fact label="Object" value={object} title={id} mono />}
-          <Fact label="Actor" value={names.actor(e.actor)} title={e.actor} mono />
+          <Fact label="User" value={names.actor(e.actor)} title={e.actor} mono />
           {e.hostId !== null && <Fact label="Host" value={names.host(e.hostId)} title={e.hostId} mono />}
           {e.hostId === null && hosts !== undefined && <Fact label="Host" value={hosts} mono />}
           {e.errorCode !== null && <Fact label="Error" value={e.errorCode} mono />}
@@ -155,7 +155,7 @@ function AuditBody() {
     )
   return (
     <div className="flex flex-col gap-4">
-      <AuditFilters hosts={hosts} filter={filter} onFilter={narrow} />
+      <AuditFilters hosts={hosts} seen={entries.map((e) => e.actor)} filter={filter} onFilter={narrow} />
       {body}
       {byDay(entries).map(({ key, day, entries: ofDay }) => (
         <section key={key} aria-labelledby={`day-${key}`} className="flex flex-col gap-3">

@@ -11,7 +11,8 @@ export interface Names {
 }
 
 // useNames puts names in the place of the ids that the records of changes hold.
-// An id without a name, as of a host that was deleted, stays as it is. Below admin
+// An id without a name, as of a host that was deleted, stays as it is, but a user who is
+// not in the list was deleted. Below admin
 // nobody may list the users, the groups and the tokens of others, so a member reads
 // that another user did it, or an API token: one that is not in the list may have
 // been its own, as old tokens are deleted.
@@ -30,7 +31,7 @@ export function useNames(): Names {
     switch (actor.slice(0, at)) {
       case "user":
         if (id === session?.user.id) return session.user.username
-        return users.data?.users.find((u) => u.id === id)?.username ?? (member ? "another user" : actor)
+        return users.data?.users.find((u) => u.id === id)?.username ?? (member ? "another user" : users.data === undefined ? actor : "a deleted user")
       case "token": {
         const name = tokens.data?.tokens.find((t) => t.id === id)?.name
         if (name !== undefined) return `API token ${name}`
