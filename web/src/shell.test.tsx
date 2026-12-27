@@ -255,6 +255,15 @@ test("the user menu says how the own password and code are changed, and takes th
   await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("button", { name: "Account menu" })[0]))
 })
 
+test("Help opens the user guide in a new tab, with the sidebar collapsed too", async () => {
+  renderShell({ body: bound })
+  await screen.findByText("Hosts content")
+  const help = () => screen.getByRole("link", { name: /^Help/ })
+  expect([help().getAttribute("href"), help().getAttribute("target"), help().getAttribute("rel")]).toEqual(["https://github.com/darkraise/darkpanel/blob/main/docs/user/README.md", "_blank", "noopener"])
+  await userEvent.setup().click(screen.getByRole("button", { name: "Collapse sidebar" }))
+  expect(help().textContent).toBe("Help, the user guide in a new tab")
+})
+
 test("logging out ends the session and returns to the login page", async () => {
   const calls = renderShell({ body: bound })
   await screen.findByText("Hosts content")

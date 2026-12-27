@@ -3,11 +3,12 @@ import { ApiError, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Host, ModuleState } from "@/api/types"
 import { formatClock, formatTime } from "@/lib/format"
 import { useReviews, type Review, type Reviews, type ReviewsOptions } from "@/lib/reviews"
+import { USER_GUIDE } from "@/lib/user-guide"
 import { CLOUDFLARE_ACTION_VERSION, cloudflareKey, type CloudflareAccountStatus } from "@/modules/cloudflare/types"
 import type { Devices, HostOption, HostOptions, JoinKeys, Policy, Server, Servers, ServerStatus, Users } from "./types"
 
 export const HEADSCALE = "headscale"
-export const guideAt = (section: string) => `https://github.com/darkraise/darkpanel/blob/main/docs/user/modules/headscale.md#${section}`
+export const guideAt = (section: string) => `${USER_GUIDE}/modules/headscale.md#${section}`
 
 // The names of the server's container and network, and of its volume, are the same on
 // every host.

@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Outlet } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Activity, Archive, Bell, BellRing, Boxes, History, KeyRound, Laptop, LogIn, RefreshCw, Server, ShieldCheck, Users } from "lucide-react"
+import { Activity, Archive, Bell, BellRing, Boxes, CircleHelp, ExternalLink, History, KeyRound, Laptop, LogIn, RefreshCw, Server, ShieldCheck, Users } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Toaster } from "darkraise-ui/components/sonner"
-import type { NavGroup, NavItem } from "darkraise-ui/layout"
+import { Tooltip, TooltipContent, TooltipTrigger } from "darkraise-ui/components/tooltip"
+import { useSidebar, type NavGroup, type NavItem } from "darkraise-ui/layout"
 import { HOSTS_QUERY_KEY, errorMessage, getListenerState, listHosts } from "@/api/client"
 import { connectEvents } from "@/api/events"
 import type { Host } from "@/api/types"
@@ -19,6 +20,7 @@ import { AdminExposureBanner } from "@/modules/npm/banner"
 import { PanelExposureBanner } from "@/modules/panel/banner"
 import { hostTabs, moduleRegistry } from "@/modules/registry"
 import { useSeenHosts } from "@/lib/seen-hosts"
+import { USER_GUIDE } from "@/lib/user-guide"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 
@@ -127,6 +129,30 @@ function placesOf(nav: NavGroup[]): Place[] {
   )
 }
 
+const GUIDE = `${USER_GUIDE}/README.md`
+
+function HelpLink() {
+  const { collapsed } = useSidebar()
+  const link = (
+    <a href={GUIDE} target="_blank" rel="noopener" className="dr-sidebar-nav-item dr-sidebar-nav-link" data-collapsed={collapsed || undefined}>
+      <span className="dr-sidebar-nav-icon">
+        <CircleHelp aria-hidden className="dr-sidebar-nav-icon-svg" />
+      </span>
+      <span className={collapsed ? "sr-only" : "dr-sidebar-nav-label"}>
+        Help<span className="sr-only">, the user guide in a new tab</span>
+      </span>
+      {!collapsed && <ExternalLink aria-hidden className="ms-auto size-3.5 shrink-0 text-muted-foreground" />}
+    </a>
+  )
+  if (!collapsed) return link
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      <TooltipContent side="end">Help</TooltipContent>
+    </Tooltip>
+  )
+}
+
 // ListenerNotice says where the controller listens; without a Tailscale
 // address it serves loopback only, and the footer says so (spec section 13).
 // The chip carries the state; the controller's own message sits in the tip.
@@ -176,6 +202,7 @@ export function Shell() {
   const places: Place[] = [
     ...placesOf(nav),
     { label: "Password and code", where: "Your account", icon: KeyRound, words: "authenticator totp", open: () => setAccount(true) },
+    { label: "Help", where: "User guide", icon: CircleHelp, words: "docs manual", open: () => void window.open(GUIDE, "_blank", "noopener") },
   ]
   return (
     <Frame
@@ -193,6 +220,7 @@ export function Shell() {
               {`Host list unavailable: ${errorMessage(hosts.error)}`}
             </p>
           )}
+          <HelpLink />
           <ListenerNotice />
         </>
       }
