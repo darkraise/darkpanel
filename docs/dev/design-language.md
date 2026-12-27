@@ -44,10 +44,15 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `ResourceCard` | One resource: icon tile, title, status, figures, actions | `icon`, `title`, `status`, `figures?`, `actions?`, `children?` |
 | `Stepper` | The progress of a change: `ChangeDialog`, the change page, reboot and Docker install | `steps: {id, label}[]`, `current`, `failed?`, `done?` |
 | `InfoTip` | Explanation behind an info button; opens on hover, keyboard focus or tap | `label`, `icon?`, `children` |
-| `SectionHeader` | A section title (`h2`, or `h1` with `level={1}`) with an optional icon, status and actions | `icon?`, `title`, `status?`, `actions?`, `level?` |
+| `SectionHeader` | The one header: of a page with `level={1}` (an `h1`), else of a section or of a page of a host (an `h2`) | `icon?`, `title`, `status?`, `description?`, `breadcrumbs?: {label, to}[]`, `actions?`, `level?` |
+| `Empty` | The state without content: an icon, one line and one action; `heading` is a hidden `h2` for a page that has none | `icon`, `title`, `description?`, `action?`, `heading?` |
+| `NotInstalled` | `Empty` in place of the page of a program that the host lacks, such as "Tailscale is not installed" | `icon`, `name`, `description?`, `action?`, `heading?` |
 | `ModuleIcon` | The icon of a module or resource kind; `dimmed` marks an unavailable module | `module`, `dimmed?` |
 | `Fact` | A labelled value as an outline badge; `secret` keeps the value out of `aria-label`, `to` makes it a link | `label`, `value`, `mono?`, `secret?`, `to?` |
 | `SkeletonTiles` | The loading state of a row of tiles | `count`, `label?` |
+
+`Empty` and `NotInstalled` share `empty.tsx`. A status pill beside a missing
+program says "Not installed", never "Not available".
 
 Figures (counts, sizes, percentages, versions) are set in the tabular
 monospace face, so columns of numbers line up.
@@ -59,6 +64,33 @@ monospace face, so columns of numbers line up.
 - Tiles flow on a 12-column grid: 4 per row at 1440 px, 2 at 768 px and 1 at
   375 px.
 - No page scrolls horizontally at 375 × 812.
+
+## Forms and changes
+
+- A form in a dialog is a `FormDialog` (`web/src/components/form-frame.tsx`). Its
+  title and its buttons stay in sight while the fields scroll. Its buttons are
+  Cancel and "Review change", and it asks "Discard your changes?" before it
+  throws away what was typed. Keep it mounted and `hidden` while its change is
+  reviewed.
+- A button that sends a form is never grey for want of a value. The field says
+  what is missing, or `missing` of `FormDialog` does: "Enter a name" for an empty
+  name, the rule only for a wrong one. A limit stands under its field beforehand,
+  as `note`.
+- Fields come from `web/src/components/form-dialog.tsx`: `TextField`, `Picker`,
+  `Segments` for two to four short choices in sight, `Ticks` and `CheckField`. No
+  page uses the browser's own `select`.
+- `ChangeDialog` reviews and applies a change. Its first button is Back where a
+  form stands behind it, else Cancel. Its second is Apply, or the red verb of an
+  action that takes something away (`web/src/lib/change-verb.ts`);
+  `applyLabel` and `destructive` of its target override both.
+- A plan line that warns has the op `!` (`core.DiffWarning`). It is shown first,
+  with an icon.
+- A secret that is shown once closes by its button or the X alone, not by Escape
+  or a press beside the dialog.
+- A change that went through is told by `toast.success`.
+- An action is named in words by `useActionTitle`
+  (`web/src/lib/use-action-title.ts`), its id at most beside them. A new action
+  needs a line in `web/src/lib/action-titles.ts`.
 
 ## Colour and tokens
 
@@ -73,7 +105,7 @@ monospace face, so columns of numbers line up.
 ### The darkpanel preset
 
 `darkpanel` is the kit's Glass "Mica Desk" preset (darkraise-ui 7.2.3), defined
-in `web/src/theme.config.ts`, with four changes:
+in `web/src/theme.config.ts`, with five changes:
 
 | Setting | Mica Desk | darkpanel | Why |
 |---|---|---|---|
@@ -81,11 +113,15 @@ in `web/src/theme.config.ts`, with four changes:
 | `font` | Inter | `hanken-grotesk` | Darkpanel's face, shipped by the kit |
 | `density` | default | `compact` | an operations panel shows more rows per screen |
 | `fieldBorder` | `underline` | `box` | the underline left a field's boundary at 1.00:1, under the 3:1 that WCAG 1.4.11 asks for |
+| `dialogFill`, light | the popover at 0.4 | the popover at 0.9 | the scrim shone through as a flat grey that looked disabled |
 
 All other axes, signatures and tokens are Mica Desk's: blue accent, zinc
 surfaces, no accent tint, `subtle` radius, `inset` shell, pill navigation
 selection and underline tabs. Status colours come from the kit's colour engine,
 which solves their lightness for contrast in both modes.
+`web/src/styles/globals.css` corrects three tokens of the kit: the accent fill and the
+input border for contrast, and `--border` in light mode, which frames tables and
+facts.
 
 `web/public/theme-init.js` paints this look before React mounts. Once per
 browser (marker key `darkpanel-theme-v2`) it removes every stored `theme-*` key
@@ -94,7 +130,7 @@ except `theme-accent`.
 ## States
 
 - **Loading:** a skeleton shaped like the content.
-- **Empty:** an icon, one line and one action.
+- **Empty:** an icon, one line and one action (`Empty`).
 - **Error:** an inline alert with a retry.
 
 ## Accessibility
