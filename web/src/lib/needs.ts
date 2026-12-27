@@ -23,11 +23,17 @@ export interface Needs {
   pending: boolean
   // What could not be asked for, in words: without it nobody can say that all is well.
   unknown: string[]
+  // The host carries a mark of its own, such as Unsupported, so it is not all well.
+  marked: boolean
+  // Asks again for what failed; none where asking again would change nothing.
+  retry?: () => void
+  retrying: boolean
 }
 
 const MAX_ALERTS = 3
-// A host works out its updates and its containers anew for every answer.
-const HOST_READS = { staleTime: 60_000, refetchInterval: 300_000 }
+// A host works out its updates and its containers anew for every answer. One that does not
+// answer would hold back the others while it is asked three times.
+const HOST_READS = { staleTime: 60_000, refetchInterval: 300_000, retry: false }
 
 const direct: Lane = (read, signal) => read(signal)
 
@@ -47,13 +53,16 @@ function useFiring(enabled: boolean) {
   const reads = [useQuery({ ...ruleAlerts, enabled }), useQuery({ ...monitorAlerts, enabled })] as const
   const [rules, monitors] = reads
   const rows = [...(rules.data?.alerts ?? []).map(ruleRow), ...(monitors.data?.alerts ?? []).map(monitorRow)].filter((a) => a.state === "firing")
-  return { rows, pending: enabled && reads.some((r) => r.isPending), failed: reads.some((r) => r.isError) }
+  return { rows, reads, pending: enabled && reads.some((r) => r.isPending), failed: reads.some((r) => r.isError) }
 }
 
 // useFleetNeeds is what belongs to no host, such as a monitor of the controller's that is down.
 export function useFleetNeeds(enabled: boolean): Need[] {
   return alertNeeds(useFiring(enabled).rows.filter((a) => a.hostId === ""))
 }
+
+// The states of a report that say nothing about the host. "off" is somebody's choice.
+const UNREAD: (string | undefined)[] = [undefined, "old_agent", "pending"]
 
 function findingNeeds(row: Row | undefined, page: string): Need[] {
   if (row === undefined) return []
@@ -62,6 +71,7 @@ function findingNeeds(row: Row | undefined, page: string): Need[] {
   return [
     ...(critical > 0 ? [{ key: "critical", status: "error" as const, label: count(critical, "critical security finding", "critical security findings"), to }] : []),
     ...(high > 0 ? [{ key: "high", status: "warn" as const, label: count(high, "high security finding", "high security findings"), to }] : []),
+    ...(row.state === "never" ? [{ key: "check", status: "warn" as const, label: "Security never checked", to }] : []),
     ...(row.state === "failed" ? [{ key: "check", status: "warn" as const, label: "Security check failed", to }] : []),
   ]
 }
@@ -99,7 +109,9 @@ function updateNeeds({ upgradable }: Updates, page: string): Need[] {
 export function useNeeds(host: Host, run: Lane = direct): Needs {
   const page = hostPath(host.id)
   const enrolled = host.state === "enrolled"
-  const has = (id: string) => enrolled && host.online && host.modules.some((m) => m.id === id && m.enabled && m.available)
+  const on = (id: string) => enrolled && host.online && host.modules.some((m) => m.id === id && m.enabled)
+  const has = (id: string) => on(id) && host.modules.some((m) => m.id === id && m.available)
+  const away = (id: string) => on(id) && !has(id)
   const firing = useFiring(enrolled)
   const reports = useQuery({
     // As the Security page reads it.
@@ -109,8 +121,8 @@ export function useNeeds(host: Host, run: Lane = direct): Needs {
     refetchInterval: 60_000,
   })
   // Docker's own reads start one that somebody has stopped, so its containers are asked
-  // for only where the host says that it runs.
-  const asksDocker = has("docker") && has("system")
+  // for only where the host says that it runs. That says as well whether there is one at all.
+  const asksDocker = on("docker") && has("system")
   const docker = useQuery({
     queryKey: ["resource", host.id, "system.docker"],
     queryFn: ({ signal }) => run((s) => readResource<DockerState>(host.id, "system", "docker", s), signal),
@@ -126,32 +138,38 @@ export function useNeeds(host: Host, run: Lane = direct): Needs {
   const [updates, containers, plans, jobs] = useQueries({
     queries: [
       read("system", "updates", has("system"), (s) => readResource<Updates>(host.id, "system", "updates", s)),
-      read("docker", "containers", docker.data?.running === true && asksDocker, (s) =>
+      read("docker", "containers", docker.data?.running === true && asksDocker && has("docker"), (s) =>
         readResource<{ containers: DockerContainer[] }>(host.id, "docker", "containers", s),
       ),
       read("backups", "plan.list", has("backups"), (s) => readAction<{ plans: BackupPlan[] }>("backups.plan.list", 1, {}, host.id, s)),
       read("jobs", "job.list", has("jobs"), (s) => readAction<JobList>("jobs.job.list", 1, {}, host.id, s)),
     ],
   })
+  const row = reports.data?.hosts.find((r) => r.hostId === host.id)
   const needs = [
     ...alertNeeds(firing.rows.filter((a) => a.hostId === host.id)),
     ...(updates.data === undefined ? [] : updateNeeds(updates.data, page)),
-    ...findingNeeds(reports.data?.hosts.find((r) => r.hostId === host.id), page),
+    ...findingNeeds(row, page),
+    ...(docker.data?.running === false ? [{ key: "docker", status: "warn" as const, label: "Docker is not running", to: `${page}/docker` }] : []),
     ...(containers.data === undefined ? [] : containerNeeds(containers.data.containers, page)),
     ...(plans.data === undefined ? [] : backupNeeds(plans.data.plans, page)),
     ...(jobs.data === undefined ? [] : jobNeeds(jobs.data, page)),
   ]
   const unknown: [string, boolean][] = [
     ["alerts", firing.failed],
-    ["security findings", reports.isError],
-    ["updates", updates.isError],
-    ["containers", containers.isError || (has("docker") && containers.data === undefined && docker.data?.running === undefined)],
-    ["backups", plans.isError],
-    ["jobs", jobs.isError],
+    ["security findings", reports.isError || (reports.data !== undefined && UNREAD.includes(row?.state))],
+    ["updates", updates.isError || away("system")],
+    ["containers", containers.isError || (on("docker") && containers.data === undefined && docker.data?.state !== "absent" && docker.data?.running !== false)],
+    ["backups", plans.isError || away("backups")],
+    ["jobs", jobs.isError || away("jobs")],
   ]
+  const failed = [...firing.reads, reports, docker, updates, containers, plans, jobs].filter((q) => q.isError)
   return {
     needs: [...needs.filter((n) => n.status === "error"), ...needs.filter((n) => n.status === "warn")],
     pending: firing.pending || [reports, docker, updates, containers, plans, jobs].some((q) => q.isLoading),
-    unknown: unknown.filter(([, failed]) => failed).map(([what]) => what),
+    unknown: unknown.filter(([, missed]) => missed).map(([what]) => what),
+    marked: (!host.supported && host.agentVersion !== null) || host.ingestion?.ok === false,
+    retry: failed.length === 0 ? undefined : () => failed.forEach((q) => void q.refetch()),
+    retrying: failed.some((q) => q.isFetching),
   }
 }

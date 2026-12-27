@@ -1,6 +1,7 @@
 import { Link } from "react-router"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import type { Need, Needs } from "@/lib/needs"
+import { BusyButton } from "@/components/busy-button"
 import { StatusDot } from "./status-dot"
 import { statusIcon, statusText } from "./status"
 
@@ -34,12 +35,19 @@ export function NeedList({ needs, pending }: { needs: Need[]; pending?: boolean 
 
 // Attention is what needs attention on a host, each a link to where it is dealt with,
 // or a calm line. It says that all is well only when everything was asked for.
-export function Attention({ needs, pending, unknown, reads }: Needs & { reads: boolean }) {
+export function Attention({ needs, pending, unknown, marked, retry, retrying, reads }: Needs & { reads: boolean }) {
   const missed = unknown.length > 0 && !pending && (
-    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-      <StatusDot status="off" label="Unknown" />
-      {`Could not check: ${unknown.join(", ")}`}
-    </p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <StatusDot status="off" label="Unknown" />
+        {`Could not check: ${unknown.join(", ")}`}
+      </p>
+      {retry !== undefined && (
+        <BusyButton size="sm" variant="outline" busy={retrying} onClick={retry}>
+          Retry
+        </BusyButton>
+      )}
+    </div>
   )
   if (needs.length > 0)
     return (
@@ -56,6 +64,7 @@ export function Attention({ needs, pending, unknown, reads }: Needs & { reads: b
         <Skeleton className="h-5 w-40" />
       </div>
     )
+  if (marked && !missed) return null
   return (
     missed || (
       <p className="flex min-h-7 items-center gap-1.5 text-sm">

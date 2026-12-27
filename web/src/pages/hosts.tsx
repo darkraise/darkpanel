@@ -18,6 +18,7 @@ import { formatTime } from "@/lib/format"
 import { useFleetNeeds } from "@/lib/needs"
 import { usePageTitle } from "@/lib/page-title"
 import { useSeenHosts } from "@/lib/seen-hosts"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { CreateHostDialog } from "./create-host-dialog"
@@ -59,11 +60,9 @@ function HostsBody({ view }: { view: View }) {
     )
   }
   return (
-    <div className="overflow-x-auto">
-      {/* darkraise-ui lets table cells break anywhere, so without a minimum width
-          a narrow table squeezes its words apart instead of scrolling. */}
-      <Table className="min-w-[44rem]">
-        <TableHeader>
+    <div className={STACKED_FRAME}>
+      <Table className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
           <TableRow>
             <TableHead>Host</TableHead>
             <TableHead>Status</TableHead>
@@ -72,15 +71,15 @@ function HostsBody({ view }: { view: View }) {
             <TableHead>Memory</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className={STACKED_BODY}>
           {hosts.data.hosts.map((h) => (
-            <TableRow key={h.id}>
-              <TableCell className="max-w-48">
+            <TableRow key={h.id} className={STACKED_ROW}>
+              <TableCell className="max-w-48 @max-3xl:h-auto @max-3xl:max-w-none @max-3xl:p-0">
                 <div className="flex flex-col items-start gap-1">
                   <Link
                     to={`/hosts/${encodeURIComponent(h.id)}`}
                     title={h.name}
-                    className="block max-w-full truncate font-medium underline-offset-4 hover:underline"
+                    className="block max-w-full truncate font-medium underline underline-offset-4"
                   >
                     {h.name}
                   </Link>
@@ -91,8 +90,8 @@ function HostsBody({ view }: { view: View }) {
                   )}
                 </div>
               </TableCell>
-              <TableCell>
-                <div className="flex flex-col items-start gap-1">
+              <TableCell data-label="Status" className={STACKED_CELL}>
+                <div className="flex flex-col items-start gap-1 @max-3xl:items-end">
                   <StatusPill {...hostStatus(h)} />
                   {h.state === "enrolled" && !h.online && (
                     <span className="text-xs text-muted-foreground">{h.lastSeenAt === null ? "Never seen" : `Last seen ${formatTime(h.lastSeenAt)}`}</span>
@@ -106,11 +105,11 @@ function HostsBody({ view }: { view: View }) {
                   )}
                 </div>
               </TableCell>
-              <TableCell className="min-w-56 whitespace-normal">
+              <TableCell data-label="Attention" className={`min-w-56 whitespace-normal ${STACKED_WIDE_CELL}`}>
                 <HostNeeds host={h} />
               </TableCell>
-              <TableCell>{h.os === null || h.arch === null ? "—" : `${h.os} · ${h.arch}`}</TableCell>
-              <TableCell className="min-w-40">
+              <TableCell data-label="System" className={STACKED_CELL}>{h.os === null || h.arch === null ? "—" : `${h.os} · ${h.arch}`}</TableCell>
+              <TableCell className="min-w-40 @max-3xl:h-auto @max-3xl:p-0">
                 <MemoryCell host={h} />
               </TableCell>
             </TableRow>
