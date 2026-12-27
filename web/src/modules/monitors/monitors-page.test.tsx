@@ -151,7 +151,9 @@ describe("Check now", () => {
     const button = await menuOf("wiki")
     button.focus()
     await user.keyboard("{Enter}")
-    await screen.findByRole("menuitem", { name: "Check now" })
+    const check = await screen.findByRole("menuitem", { name: "Check now" })
+    // The menu hands its first entry the focus a moment after it shows.
+    await waitFor(() => expect(document.activeElement).toBe(check))
     await user.keyboard("{Enter}")
     await waitFor(() => expect(button.isConnected).toBe(false), { timeout: 3000 })
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Monitor list" })))
