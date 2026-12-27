@@ -375,6 +375,8 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 export function ChangeDialogBody({ target, note, choices, input, plan: given, applying, doing, refusal, onApplied, onBack, after, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
+  // Whether the field was left since the last letter: a word half typed is no mistake.
+  const [left, setLeft] = useState(false)
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
   const [error, setError] = useState<Failure | null>(null)
   const [applied, setApplied] = useState<Change | null>(null)
@@ -431,6 +433,7 @@ export function ChangeDialogBody({ target, note, choices, input, plan: given, ap
   }
   const guardsOk = plan !== null && plan.guards.every((g) => g.ok)
   const confirmed = plan === null || plan.confirmation === null || typed === plan.confirmation
+  const mismatch = left && typed !== "" && !confirmed
   const revertible = target.revertible === true
   const timeoutSeconds = confirmTimeout(timeoutText)
   const timeoutOk = !revertible || timeoutSeconds !== null
@@ -545,7 +548,23 @@ export function ChangeDialogBody({ target, note, choices, input, plan: given, ap
       {applied === null && plan !== null && plan.confirmation !== null && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="change-confirmation" className="wrap-anywhere">{`Type ${plan.confirmation} to confirm`}</Label>
-          <Input id="change-confirmation" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Input
+            id="change-confirmation"
+            autoComplete="off"
+            value={typed}
+            aria-invalid={mismatch}
+            aria-describedby={mismatch ? "change-confirmation-error" : undefined}
+            onChange={(e) => {
+              setTyped(e.target.value)
+              setLeft(false)
+            }}
+            onBlur={() => setLeft(true)}
+          />
+          {mismatch && (
+            <p id="change-confirmation-error" className="text-sm text-destructive-text">
+              Does not match
+            </p>
+          )}
         </div>
       )}
       {/* Mounted before the first announcement: a live region inserted
