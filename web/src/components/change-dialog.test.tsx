@@ -473,6 +473,15 @@ test("a change that failed shows its error", async () => {
   expect((await within(dialog).findByRole("alert")).textContent).toBe("ufw exited with status 1")
 })
 
+test("an error of several lines, such as one with the end of a log, keeps them", async () => {
+  const child = cdxChange({ id: "k2", state: "failed", error: { code: "cdx.refused", message: "it was put back\nThe end of the log:\nline one" } })
+  const step = "the step failed\nline two"
+  await cdxFailedComposite({}, [cdxNetwork, { ...cdxPorts, error: { code: "core.child_failed", message: step } }], { [CDX_CHILD]: { body: child } })
+  const told = within(await screen.findByRole("alert")).getByText(/^it was put back\nThe end of the log:\nline one$/, { normalizer: String })
+  const ofStep = screen.getByText(step, { normalizer: String })
+  for (const e of [told, ofStep]) expect(e.className).toContain("whitespace-pre-line")
+})
+
 test("a plan given as a prop is shown and applied without planning", async () => {
   const { calls } = cdxRender({ [APPLY]: { body: cdxChange() } }, { input: undefined, plan: cdxPlan({ planId: "r1" }) })
   const dialog = await screen.findByRole("dialog")

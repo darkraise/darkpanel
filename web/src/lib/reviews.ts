@@ -38,7 +38,7 @@ export interface ReviewsOptions<R> {
   // What to expect of a change whose dialog closes while it runs.
   later?: (review: R) => string | undefined
   // What a toast says of one that failed after that, unless it is nothing: words in
-  // place of the error's own.
+  // place of the first line of the error's own.
   explain?: (failure: Failure) => ReactNode
 }
 
@@ -71,7 +71,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, o
     if (failure !== null) {
       if (shown === change.id) return
       toast.error(`Failed: ${of.title}`, {
-        description: explain?.({ code: "", message: failure, ...change.error, fields: [], hostId: change.hostId, changeId: change.id, state: change.state }) ?? failure,
+        description: explain?.({ code: "", message: failure, ...change.error, fields: [], hostId: change.hostId, changeId: change.id, state: change.state }) ?? failure.split("\n", 1)[0],
         action: { label: "View change", onClick: () => void navigate(`/changes/${encodeURIComponent(change.id)}`) },
         // Nothing else on the page says it.
         duration: Infinity,

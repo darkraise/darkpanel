@@ -163,7 +163,7 @@ function FailureAlert({ failure, refusal }: { failure: Failure } & Pick<ChangeDi
   if (typeof told !== "string") return told
   return (
     <Alert variant="destructive" role="alert">
-      <AlertDescription className="wrap-anywhere">{told}</AlertDescription>
+      <AlertDescription className="whitespace-pre-line wrap-anywhere">{told}</AlertDescription>
     </Alert>
   )
 }
@@ -184,7 +184,7 @@ function Steps({ changeId }: { changeId: string }) {
         <li key={s.id} className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{`${s.id} (${s.action})`}</span>
           <StatusPill status={stateStatus(s.state)} label={stateLabel(s.state)} />
-          {s.error !== null && <span className="wrap-anywhere text-destructive-text">{s.error.message}</span>}
+          {s.error !== null && <span className="whitespace-pre-line wrap-anywhere text-destructive-text">{s.error.message}</span>}
         </li>
       ))}
     </ol>

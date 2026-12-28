@@ -61,10 +61,11 @@ test.each([null, false, "", [[]]])("a page that has learned nothing draws no box
   }
 })
 
-test.each<[string, cause: string | undefined, said: string]>([
+test.each<[string, cause: string | undefined, said: string, rest?: string]>([
   ["in the words of the page", "cloud.uncertain_outcome", "Nobody knows whether it is stored."],
   ["in its own where the page has none", undefined, "unresolved effects: 1 cloudflare.record:?e0cca/A/www.example.com (uncertain)"],
-])("a change that fails once its dialog is closed says so %s, and leads to its page", async (_, cause, said) => {
+  ["with no more than the first line of its own", undefined, "the images were put back", "\nThe end of the log:\nline one"],
+])("a change that fails once its dialog is closed says so %s, and leads to its page", async (_, cause, said, rest = "") => {
   const running = makeChange(DELETE, null, { id: "c-lost", state: "applying" })
   let change = running
   stubFetch({
@@ -94,7 +95,7 @@ test.each<[string, cause: string | undefined, said: string]>([
   await screen.findByText("Applying")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  change = { ...running, state: "needs_repair", error: { code: "core.needs_repair", message: "unresolved effects: 1 cloudflare.record:?e0cca/A/www.example.com (uncertain)", cause } }
+  change = { ...running, state: "needs_repair", error: { code: "core.needs_repair", message: (cause === undefined ? said : "unresolved effects: 1") + rest, cause } }
   await act(() => client.invalidateQueries({ queryKey: changeQueryKey("c-lost") }))
   const told = await waitFor(() => {
     const toast = [...document.querySelectorAll(".dr-toast")].find((t) => t.querySelector(".dr-toast-title")!.textContent === "Failed: Delete A record www.example.com")
