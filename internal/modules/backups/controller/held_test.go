@@ -658,7 +658,7 @@ func TestDeleteGivesUpWhoCannotForget(t *testing.T) {
 			}
 			text := diffText(pv)
 			for _, want := range []string{"\n- the repository passwords the controller still holds for web-1, web-2\n",
-				"given up without having forgotten their repository, so they may need the password again: web-1\n"} {
+				"given up without word from them that they forgot their repository, so they may need the password again: web-1\n"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("the delete's plan lacks %q:\n%s", want, text)
 				}

@@ -1449,7 +1449,7 @@ func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (
 			": nothing else opens a repository such a setup left behind"})
 	}
 	if len(d.givenUp) > 0 {
-		diff = append(diff, core.DiffLine{Op: " ", Text: "given up without having forgotten their repository, so they may need the password again: " +
+		diff = append(diff, core.DiffLine{Op: " ", Text: "given up without word from them that they forgot their repository, so they may need the password again: " +
 			strings.Join(d.givenUp, ", ")})
 	}
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: d.hash(), Confirmation: d.r.Name}, nil

@@ -441,7 +441,7 @@ function DestinationsBoard() {
                   [" ", "repositories already at this location are not touched"],
                   ["-", "the repository passwords the controller still holds for old-1"],
                   [" ", "afterwards only the recovery kits of these hosts open their backups; a deleted password cannot be brought back"],
-                  [" ", "given up without having forgotten their repository, so they may need the password again: old-1, web-1"],
+                  [" ", "given up without word from them that they forgot their repository, so they may need the password again: old-1, web-1"],
                 ]}
               />
               <Phrase id="d-giveup-phrase" phrase="Backblaze archive" value="" />

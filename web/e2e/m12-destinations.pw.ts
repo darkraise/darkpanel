@@ -201,7 +201,7 @@ test("a destination whose hosts never free it is deleted by keyboard, giving the
   await open(page, () => destinations)
   const plan = [
     { op: "-", text: "the repository passwords the controller still holds for old-1" },
-    { op: " ", text: "given up without having forgotten their repository, so they may need the password again: old-1, web-1" },
+    { op: " ", text: "given up without word from them that they forgot their repository, so they may need the password again: old-1, web-1" },
   ]
   await page.route(/\/actions\/backups\.destination\.delete\/v1\/plan$/, (route) => {
     planned.push((route.request().postDataJSON() as { input: unknown }).input)

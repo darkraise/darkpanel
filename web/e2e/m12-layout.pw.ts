@@ -262,7 +262,7 @@ for (const theme of THEMES) {
       const refused = (path: string, message: string) =>
         json({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path, message }] }, 422)
       await page.route(/\/actions\/backups\.destination\.delete\/v1\/plan$/, (r) =>
-        r.fulfill(planned("delete", [{ op: "-", text: "b2 destination Backblaze archive" }, { op: " ", text: "given up without having forgotten their repository, so they may need the password again: old-1, web-1" }], "Backblaze archive")),
+        r.fulfill(planned("delete", [{ op: "-", text: "b2 destination Backblaze archive" }, { op: " ", text: "given up without word from them that they forgot their repository, so they may need the password again: old-1, web-1" }], "Backblaze archive")),
       )
       await page.route(/\/actions\/backups\.destination\.update\/v1\/plan$/, (r) => {
         const { sftp, withhold } = (r.request().postDataJSON() as { input: { sftp?: object; withhold?: string[] } }).input
