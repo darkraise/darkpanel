@@ -729,6 +729,13 @@ connected it to by hand, and the plan says so, with the image each service
 runs. A container that uses the network, processes, IPC or volumes of another
 service's container, such as one behind a VPN container, is recreated with it.
 
+Until an update has ended, its wait for healthy containers and a rollback
+included, every other Docker change on the host is refused with `lock.held`, one
+of another project too. One change at a time is what makes an undo possible: it
+goes by what Docker had before and after. An update that fails its health check
+holds the others for the whole 3 minutes, because a container that is unhealthy
+now can still get healthy. Try again when it has ended.
+
 An update pulls an image also when the service's `pull_policy` says to pull only
 one that is missing. These keep the image that the host has under their name,
 and the plan says so:
