@@ -75,7 +75,7 @@ func TestRenderSanitizes(t *testing.T) {
 		{"section key", `{"e` + esc + `":[{"a":1}],"b":2}`, "e" + shown + ":\na\n1\nb: 2\n"},
 		{"list scalar", `["s` + esc + `"]`, "s" + shown + "\n"},
 		{"top-level scalar", `"v` + esc + `"`, "v" + shown + "\n"},
-		{"newline in a value", `{"m":"one\ntwo"}`, `m: one\x0atwo` + "\n"},
+		{"newline in a value", `{"m":"one\ntwo"}`, "m: one\n    two\n"},
 	}
 	for _, c := range cases {
 		var b bytes.Buffer

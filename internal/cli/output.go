@@ -64,7 +64,7 @@ func render(w io.Writer, raw json.RawMessage, columns ...string) error {
 
 func writeLines(w io.Writer, lines []string) error {
 	for _, l := range lines {
-		if _, err := fmt.Fprintln(w, sanitize(l)); err != nil {
+		if _, err := fmt.Fprintln(w, sanitizeLines(l)); err != nil {
 			return err
 		}
 	}

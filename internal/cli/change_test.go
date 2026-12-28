@@ -47,7 +47,7 @@ func TestChangeList(t *testing.T) {
 
 func TestChangeShow(t *testing.T) {
 	interrupted := changeJSON("c2", "demo.item.add", "compensable", "interrupted",
-		`"object":"web","revertDeadline":null,"output":null,"error":{"code":"internal","message":"Internal error"},"compensatedBy":"demo.item.remove"`)
+		`"object":"web","revertDeadline":null,"output":null,"error":{"code":"internal","message":"it was put back\nThe end of the log: \nstate: completed"},"compensatedBy":"demo.item.remove"`)
 	base := newFakeAPI(t, testToken,
 		exchange{method: "GET", path: "/api/v1/changes/c2", reply: interrupted},
 		exchange{method: "GET", path: "/api/v1/changes/nope", status: 404, problem: true,
@@ -56,6 +56,7 @@ func TestChangeShow(t *testing.T) {
 	cli := cliEnv{env: tokenEnv}
 	out, errOut, code := cli.run(t, "change", "show", "c2", "--url", base)
 	for _, line := range []string{"id: c2\n", "object: web\n", "state: interrupted\n", "error.code: internal\n", "compensatedBy: demo.item.remove\n",
+		"error.message: it was put back\n    The end of the log: \n    state: completed\n",
 		"\nThis change was interrupted and may be partly applied; its compensating action is demo.item.remove:\n" +
 			"  darkpanel demo item remove\n"} {
 		if !strings.Contains(out, line) {
