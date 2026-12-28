@@ -11,7 +11,7 @@ import { fail2banInstalled } from "@/modules/m11-fixtures"
 import { enabledModules, globalPages, hostCreateExtensions, moduleRegistry, moduleView } from "@/modules/registry"
 import { rebootFixture } from "@/modules/system/fixtures"
 import type { ModuleEntry } from "@/modules/types"
-import { adminSession, makePlan, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { adminSession, makeChange, makePlan, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { HostPage } from "./host"
 
 // What xterm hands the console for each key, as the surface opened last.
@@ -406,6 +406,36 @@ describe("switching to another host", () => {
     expect(plans().map((c) => c.body)).toEqual([{ input: { hostId: "h1" } }])
     expect(screen.queryByRole("img", { name: /^CPU/ })).toBeNull()
     expect(screen.getByRole("status", { name: "Loading the metrics" })).toBeTruthy()
+  })
+
+  test("a module that is off by default is turned off below its pages, and the dialog tells the end", async () => {
+    let modules = [state("jobs", true, true)]
+    const calls = stubFetch({
+      [HOSTS]: () => ({ body: { output: { hosts: [host(modules)] } } }),
+      "POST /api/v1/hosts/h1/actions/jobs.job.list/v1/read": { body: { output: { jobs: [], timers: [], cron: [] } } },
+      "POST /api/v1/actions/core.module.disable/v1/plan": { body: makePlan("core.module.disable") },
+      "POST /api/v1/actions/core.module.disable/v1/apply": () => {
+        modules = [state("jobs", false, true)]
+        return { body: makeChange("core.module.disable", null) }
+      },
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+      </Routes>,
+      { path: "/hosts/h1/jobs" },
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Turn off Jobs" }))
+    const dialog = await screen.findByRole("dialog", { name: "Turn off Jobs on web-1" })
+    expect(within(dialog).getByText(/^No Darkpanel job runs on this host/)).toBeTruthy()
+    await user.click(await within(dialog).findByRole("button", { name: "Turn off" }))
+    expect(await screen.findByText("Off on this host")).toBeTruthy()
+    expect(await within(dialog).findByText("Completed")).toBeTruthy()
+    expect(calls.find((c) => c.path.includes("core.module.disable/v1/plan"))?.body).toEqual({ input: { hostId: "h1", moduleId: "jobs" } })
+    await user.click(within(dialog).getAllByRole("button", { name: "Close" })[0]!)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Enable" })))
+    expect(screen.queryByRole("button", { name: "Turn off Jobs" })).toBeNull()
   })
 
   test("turning on one module is not planned for another that is off too", async () => {

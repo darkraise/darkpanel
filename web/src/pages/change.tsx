@@ -24,6 +24,7 @@ import {
   stepsQueryKey,
 } from "@/api/client"
 import type { AuditList, Change, ChangeError, Effect, EffectKind, StateDoc } from "@/api/types"
+import { CommandBlock } from "@/components/command-block"
 import { PageNotFound } from "@/components/page-not-found"
 import { RegistryHelp } from "@/components/registry-help"
 import { Fact } from "@/components/visual/fact"
@@ -40,6 +41,7 @@ import { useNames } from "@/lib/use-names"
 import { hasWords, inWordsFor, ownWordsFor } from "@/lib/refusal"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { visible } from "@/lib/visible"
+import { moduleRegistry } from "@/modules/registry"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { ChangeActions, OPEN_EFFECT } from "./change-actions"
@@ -163,6 +165,28 @@ function classText({ class: kind, noUndo, nothingLeft }: Change): string {
   return kind === "composite" ? "Made of several steps" : stateLabel(kind)
 }
 
+interface WayBack {
+  // The page of a host where the action that takes the change back is found.
+  to?: string
+  command?: string
+}
+
+// wayBackOf tells where the action that takes a change back is found. input is that of the
+// change.
+function wayBackOf({ hostId, compensatedBy }: Change, input: unknown): WayBack {
+  if (compensatedBy === null) return {}
+  const { hostId: host, moduleId } = (typeof input === "object" && input !== null ? input : {}) as Partial<Record<string, unknown>>
+  const pageOf = (id: string, module: string) => `/hosts/${encodeURIComponent(id)}/${encodeURIComponent(module)}`
+  if (compensatedBy.startsWith("core.module.")) {
+    if (typeof host !== "string" || typeof moduleId !== "string") return {}
+    // Only a module that is off by default is turned on and off on its page.
+    if (moduleRegistry.some((m) => m.id === moduleId && m.off !== undefined)) return { to: pageOf(host, moduleId) }
+    return { command: `darkpanel module ${compensatedBy.slice("core.module.".length)} --host-id ${host} --module-id ${moduleId}` }
+  }
+  const module = compensatedBy.slice(0, compensatedBy.indexOf("."))
+  return hostId !== null && moduleRegistry.some((m) => m.id === module && m.routes !== undefined) ? { to: pageOf(hostId, module) } : {}
+}
+
 function Summary({ change }: { change: Change }) {
   const names = useNames()
   const titleOf = useActionTitle()
@@ -173,6 +197,7 @@ function Summary({ change }: { change: Change }) {
   })
   const entries = log.data?.entries ?? []
   const about = useAbout(entries, names)
+  const wayBack = wayBackOf(change, entries.find((e) => e.changeId === change.id && e.input !== null)?.input)
   const { object, id, hosts } = entries.map(about).find((a) => a.object !== undefined || a.hosts !== undefined) ?? {}
   return (
     <div className="flex flex-col gap-4">
@@ -189,10 +214,11 @@ function Summary({ change }: { change: Change }) {
         {change.parentChangeId !== null && <LinkFact label="Step of" id={change.parentChangeId} />}
         {change.repairedBy !== null && <LinkFact label="Repaired by" id={change.repairedBy} />}
         {change.repairOutcome !== null && <Fact label="Repair outcome" value={stateLabel(change.repairOutcome)} />}
-        {change.compensatedBy !== null && <Fact label="Way back" value={titleOf(change.compensatedBy)} title={change.compensatedBy} />}
+        {change.compensatedBy !== null && <Fact label="Way back" value={titleOf(change.compensatedBy)} title={change.compensatedBy} to={wayBack.to} />}
         <Fact label="Action" value={change.action} mono />
         <Fact label="Change" value={change.id} mono />
       </div>
+      {wayBack.command !== undefined && <CommandBlock label="Way back, on the command line" text={wayBack.command} />}
       {change.error !== null && <ChangeErrorAlert action={change.action} error={change.error} />}
       {change.error !== null && <RegistryHelp error={change.error} hostId={change.hostId} />}
     </div>

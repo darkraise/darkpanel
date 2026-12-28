@@ -159,10 +159,10 @@ darkpanel services journal query --host web-1 --unit darkpanel-job-db-backup.ser
 
 ### Turning the module off
 
-When the module is turned off on a host, the agent stops every job timer and
-remembers which were active; turning it on again starts those again, and an
-agent that starts with the module off stops them. Off on a host means no
-Darkpanel job runs there.
+An admin turns the module off for a host with **Turn off Jobs** below its tab.
+The agent then stops every job timer and remembers which were active; turning it
+on again starts those again, and an agent that starts with the module off stops
+them. Off on a host means no Darkpanel job runs there.
 
 A create, update or enable that reaches the host while the module is turning
 off, or after the host's policy file denied jobs, still saves the job but leaves

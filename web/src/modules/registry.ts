@@ -49,7 +49,10 @@ export const moduleRegistry: ModuleEntry[] = [
     icon: ShieldCheck,
     routes: lazy(() => import("./baseline/routes")),
     unreported: lazy(() => import("./baseline/agent-too-old").then((m) => ({ default: m.AgentTooOld }))),
-    off: { allows: "Turning it on checks this host once a day. It changes nothing." },
+    off: {
+      allows: "Turning it on checks this host once a day. It changes nothing.",
+      stops: "The daily check stops. The last report and what was accepted stay.",
+    },
   },
   {
     id: "firewall",
@@ -101,7 +104,10 @@ export const moduleRegistry: ModuleEntry[] = [
     routes: lazy(() => import("./wireguard/routes")),
     global: { path: "wireguard", label: "WireGuard", routes: lazy(() => import("./wireguard/global")) },
     scope: "admin",
-    off: { allows: "Turning it on lets Darkpanel keep this host's networks. Tunnels that are up go on." },
+    off: {
+      allows: "Turning it on lets Darkpanel keep this host's networks. Tunnels that are up go on.",
+      stops: "Its networks go on as they are. Changes to them wait until it is on again.",
+    },
   },
   {
     id: "npm",
@@ -138,14 +144,20 @@ export const moduleRegistry: ModuleEntry[] = [
     icon: SquareTerminal,
     routes: lazy(() => import("./console/routes")),
     scope: "admin",
-    off: { allows: "Turning it on lets admins open a root terminal and manage files on this host." },
+    off: {
+      allows: "Turning it on lets admins open a root terminal and manage files on this host.",
+      stops: "Every open terminal and transfer of this host ends.",
+    },
   },
   {
     id: "jobs",
     label: "Jobs",
     icon: CalendarClock,
     routes: lazy(() => import("./jobs/routes")),
-    off: { allows: "Turning it on lets admins schedule commands to run on this host." },
+    off: {
+      allows: "Turning it on lets admins schedule commands to run on this host.",
+      stops: "No Darkpanel job runs on this host until it is on again. The jobs are kept.",
+    },
   },
   { id: "backups", label: "Backups", icon: DatabaseBackup, routes: lazy(() => import("./backups/routes")) },
   { id: "tuning", label: "Tuning", icon: SlidersHorizontal, routes: lazy(() => import("./tuning/routes")) },

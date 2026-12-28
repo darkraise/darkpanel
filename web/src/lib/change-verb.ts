@@ -17,6 +17,7 @@ const LOSES: Partial<Record<string, string>> = {
 
 // These differ from what the last word says.
 const NAMED: Partial<Record<string, { label: string; destructive: boolean }>> = {
+  "core.module.disable": { label: "Turn off", destructive: true },
   "docker.registry.logout": { label: "Remove", destructive: true },
   "fail2ban.ban.remove": { label: "Unban", destructive: false },
   "headscale.server.unpublish": { label: "Stop publishing", destructive: true },

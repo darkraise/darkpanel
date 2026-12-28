@@ -58,7 +58,7 @@ const HOST: Host = {
   id: "h1", name: "web-1", scope: "admin", isLocal: false, state: "enrolled", online: true, lastSeenAt: fx.baselineNow, agentVersion: "1.0.0", protocolVersion: 1,
   os: "debian-12", arch: "amd64", supported: true, modules: [], ingestion: null,
 }
-const ENTRY = { id: "baseline", label: "Security", icon: ShieldCheck, routes: lazy(async () => ({ default: () => null })), off: { allows: "Turning it on checks this host once a day. It changes nothing." } }
+const ENTRY = { id: "baseline", label: "Security", icon: ShieldCheck, routes: lazy(async () => ({ default: () => null })), off: { allows: "Turning it on checks this host once a day. It changes nothing.", stops: "The daily check stops." } }
 
 function Off({ scope }: { scope: Scope }) {
   return (

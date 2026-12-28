@@ -341,3 +341,20 @@ test("a change says in words what it did to what, and keeps the ids as facts", a
   screen.getByLabelText("Action: backups.destination.delete")
   expect(calls.find((c) => c.path.includes("core.audit.list"))?.body).toEqual({ input: { changeId: "c1", limit: 20 } })
 })
+
+test.each<[what: string, change: Partial<Change>, input: object, way: string]>([
+  ["a module that its page turns off", { action: "core.module.enable", hostId: null, compensatedBy: "core.module.disable" }, { hostId: "h9", moduleId: "console" }, "/hosts/h9/console"],
+  ["an action of a host's module", { action: "docker.container.start", compensatedBy: "docker.container.stop" }, { container: "web" }, "/hosts/h1/docker"],
+  ["a module that no page turns off", { action: "core.module.enable", hostId: null, compensatedBy: "core.module.disable" }, { hostId: "h9", moduleId: "metrics" }, "darkpanel module disable --host-id h9 --module-id metrics"],
+])("the way back leads to where it is: %s", async (_, change, input, way) => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ state: "completed", error: null, ...change }) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+    "POST /api/v1/actions/core.audit.list/v1/read": {
+      body: { output: { entries: [{ id: "a1", at: "2026-10-19T08:00:00Z", actor: "user:u1", hostId: null, action: change.action, version: 1, phase: "apply", changeId: "c1", input, result: "ok", errorCode: null, source: null }], nextBefore: null } },
+    },
+  })
+  const title = change.compensatedBy === "core.module.disable" ? "Turn off a module" : "Stop a container"
+  if (way.startsWith("/")) expect((await screen.findByRole("link", { name: title })).getAttribute("href")).toBe(way)
+  else expect((await screen.findByRole("group", { name: "Way back, on the command line" })).textContent).toContain(way)
+})

@@ -42,8 +42,9 @@ turn them back on.
 darkpanel module enable --host-id <host-id> --module-id console
 ```
 
-That runs `core.module.enable`; `darkpanel module disable` turns it off
-again and closes every open terminal and transfer of the host.
+That runs `core.module.enable`. **Turn off Console** below the tab, or
+`darkpanel module disable` with the same flags, turns it off again and closes
+every open terminal and transfer of the host.
 
 ## Use it in the web UI
 

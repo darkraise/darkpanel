@@ -20,7 +20,7 @@ import { useRecheck } from "@/lib/use-recheck"
 import { HostScope, canOnHost, isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { hostTabs, moduleRegistry, moduleView, type ModuleView } from "@/modules/registry"
-import { ModuleOff } from "@/modules/module-off"
+import { ModuleOff, TurnOff } from "@/modules/module-off"
 import { AdapterLink } from "@/router/adapter-link"
 import { HostOverview } from "./host-overview"
 import { hostStatus } from "./host-status"
@@ -180,7 +180,17 @@ export function HostPage() {
   let body
   if (moduleId === undefined) body = <HostOverview host={host} />
   else if (entry !== undefined && !canOnHost(host, entry.scope ?? "read", session)) body = <OnlyAdmins />
-  else body = <ModuleBody view={moduleView(moduleRegistry, host, moduleId)} host={host} />
+  else {
+    const view = moduleView(moduleRegistry, host, moduleId)
+    body = (
+      <>
+        <ModuleBody view={view} host={host} />
+        {scope === "admin" && entry?.off !== undefined && (
+          <TurnOff host={host} entry={{ ...entry, off: entry.off }} on={view.kind === "pages" || view.kind === "unavailable"} />
+        )}
+      </>
+    )
+  }
   return (
     <HostScope value={scope}>
       {header}

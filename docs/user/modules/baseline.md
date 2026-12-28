@@ -157,7 +157,8 @@ renews its own cache under `/var/cache/apt` when it is asked for the waiting
 updates, as it does for the page Updates. The reports are in the controller's
 database, and those of a host go when you delete the host.
 
-An admin turns the module off for a host with
+An admin turns the module off for a host with **Turn off Security** below its
+**Security** tab, or with
 `darkpanel module disable --host-id <id> --module-id baseline`. That stops its
 checks and keeps its last report and what was accepted.
 
