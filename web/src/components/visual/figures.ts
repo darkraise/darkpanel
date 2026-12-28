@@ -5,8 +5,14 @@ export function percent(value: number, max: number): number {
   return Math.round(Math.min(100, Math.max(0, (value / max) * 100)))
 }
 
-export function figureLabel(label: string, value: number, max: number, unit?: string, pct = percent(value, max)): string {
-  return `${label}: ${value} of ${max}${unit ? ` ${unit}` : ""} (${pct}%)`
+// From here on a limit is near: the share above which the rule that every installation
+// starts with calls a disk almost full.
+const NEARLY_FULL = 90
+
+export const nearlyFull = (pct: number) => pct > NEARLY_FULL
+
+export function figureLabel(label: string, value: number, max: number, unit?: string, pct = percent(value, max), full = nearlyFull(pct)): string {
+  return `${label}: ${value} of ${max}${unit ? ` ${unit}` : ""} (${pct}%${full ? ", almost full" : ""})`
 }
 
 export interface Amount {

@@ -165,7 +165,7 @@ function RolloutCard({ rollout, names }: { rollout: Rollout; names: Map<string, 
             <Fact label="Created" value={formatTime(rollout.createdAt)} />
             <Fact label="Updated" value={formatTime(rollout.updatedAt)} />
           </div>
-          <UsageBar used={rollout.hosts.filter((h) => h.state === "committed").length} total={rollout.hosts.length} label="Hosts updated" />
+          <UsageBar used={rollout.hosts.filter((h) => h.state === "committed").length} total={rollout.hosts.length} label="Hosts updated" progress />
           {rollout.error !== null && (
             <Alert variant="destructive">
               <AlertDescription>{rollout.error.message}</AlertDescription>

@@ -25,7 +25,7 @@ test("a gauge of bytes works its share out before it rounds", () => {
 
 test("A6: a gauge clamps an over-limit value and a zero limit", () => {
   render(<><Gauge value={9} max={8} label="Swap" /><Gauge value={0} max={0} label="Empty" /></>)
-  screen.getByRole("img", { name: "Swap: 9 of 8 (100%)" })
+  screen.getByRole("img", { name: "Swap: 9 of 8 (100%, almost full)" })
   screen.getByRole("img", { name: "Empty: 0 of 0 (0%)" })
 })
 
@@ -55,4 +55,23 @@ test("A6: graphics pass axe in light and dark", async () => {
     await expectNoAxeViolations(container)
     unmount()
   }
+})
+
+test("a value near its limit warns by colour, icon and name, and progress does not", () => {
+  render(
+    <>
+      <Gauge value={99} max={100} label="Swap" />
+      <Gauge value={90} max={100} label="Memory" />
+      <UsageBar used={95} total={100} label="Disk" />
+      <UsageBar used={3} total={3} label="Hosts updated" progress />
+    </>,
+  )
+  const drawn = (name: string) => {
+    const figure = screen.getByRole("img", { name })
+    return [figure.querySelector(".stroke-warning-solid, .bg-warning-solid") !== null, figure.querySelector(".lucide-triangle-alert") !== null]
+  }
+  expect(drawn("Swap: 99 of 100 (99%, almost full)")).toEqual([true, true])
+  expect(drawn("Memory: 90 of 100 (90%)")).toEqual([false, false])
+  expect(drawn("Disk: 95 of 100 (95%, almost full)")).toEqual([true, true])
+  expect(drawn("Hosts updated: 3 of 3 (100%)")).toEqual([false, false])
 })
