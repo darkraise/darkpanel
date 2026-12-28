@@ -187,6 +187,7 @@ function DestinationsTable({ destinations, hosts, onPick }: { destinations: Back
                 <span className="block max-w-[40ch] truncate font-mono text-xs @max-3xl:max-w-none @max-3xl:whitespace-normal" title={d.location}>
                   {d.location}
                 </span>
+                {d.sftp != null && d.sftp.port !== 22 && <span className="block text-xs text-muted-foreground">{`Port ${d.sftp.port}`}</span>}
               </TableCell>
               <TableCell data-label="Hosts using it" className={STACKED_WIDE_CELL}>
                 <DestinationHosts destination={d} hosts={hosts} onEdit={(destination) => onPick({ kind: "form", destination })} />

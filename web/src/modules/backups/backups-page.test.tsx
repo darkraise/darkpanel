@@ -79,6 +79,13 @@ describe("repositories", () => {
     expect(screen.getByText("Never")).toBeTruthy()
   })
 
+  test("the place of a repository names the port of its SFTP server", async () => {
+    const sftp = destinationsDefault.find((d) => d.sftp != null)!
+    const at = { ...sftp, sftp: { ...sftp.sftp!, port: 2222 } }
+    render("admin", { [DESTINATIONS]: ok({ destinations: [at] }), [REPOS]: ok({ repos: [{ ...reposDefault[0], destination: at.id, location: `${at.location}/web-1` }] }) })
+    expect(await screen.findByText(`${at.location}/web-1 (port 2222)`)).toBeTruthy()
+  })
+
   test("no repository shows the empty state and reads no snapshots", async () => {
     const calls = render("admin", { [REPOS]: ok({ repos: [] }), [PLANS]: ok({ plans: [] }) })
     expect(await screen.findByText("No repository on this host")).toBeTruthy()

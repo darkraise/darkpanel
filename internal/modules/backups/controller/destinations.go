@@ -710,6 +710,15 @@ func pinned(ctx context.Context, q querier, r row, kind string, f fields) error 
 // location is a destination's restic location, without a host's name.
 func (r row) location() string { return r.target().Base() }
 
+// place is location for people: restic's form of it leaves out the port of an
+// SFTP server.
+func (r row) place() string {
+	if r.Kind == KindSFTP && r.Fields.Port != defaultSFTPPort {
+		return fmt.Sprintf("%s (port %d)", r.location(), r.Fields.Port)
+	}
+	return r.location()
+}
+
 // target is what a host needs to reach the destination.
 func (r row) target() Target {
 	f := r.Fields
@@ -925,7 +934,7 @@ func (destinationCreate) Plan(ctx context.Context, env core.Env, in DestinationI
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	diff := []core.DiffLine{{Op: "+", Text: describe(in.Kind, in.Name, row{Kind: in.Kind, Fields: f}.location())}}
+	diff := []core.DiffLine{{Op: "+", Text: describe(in.Kind, in.Name, row{Kind: in.Kind, Fields: f}.place())}}
 	if in.Kind == KindSFTP {
 		diff = append(diff, core.DiffLine{Op: "+", Text: "a new ed25519 key pair; add its public key to the server's authorized_keys"})
 	}
@@ -1132,8 +1141,8 @@ func (h destinationUpdate) Plan(ctx context.Context, env core.Env, in Destinatio
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{
-		{Op: "-", Text: describe(c.r.Kind, c.r.Name, c.r.location())},
-		{Op: "+", Text: describe(c.want.Kind, c.want.Name, c.want.location())},
+		{Op: "-", Text: describe(c.r.Kind, c.r.Name, c.r.place())},
+		{Op: "+", Text: describe(c.want.Kind, c.want.Name, c.want.place())},
 		{Op: " ", Text: fmt.Sprintf("credentials version %d to %d", c.r.Version, c.want.Version)},
 	}
 	if in.Kind == KindSFTP && (in.NewKeyPair || c.s[SecretSSHKey] == "") {
@@ -1436,7 +1445,7 @@ func (h destinationDelete) Plan(ctx context.Context, env core.Env, in IDInput) (
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{
-		{Op: "-", Text: describe(d.r.Kind, d.r.Name, d.r.location())},
+		{Op: "-", Text: describe(d.r.Kind, d.r.Name, d.r.place())},
 		{Op: " ", Text: "repositories already at this location are not touched"},
 	}
 	if held := slices.DeleteFunc(slices.Clone(d.held), func(h holder) bool { return !h.Held }); len(held) > 0 {

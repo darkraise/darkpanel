@@ -13,7 +13,7 @@ import { changeError, changeInProgress, changeQueryKey, errorMessage } from "@/a
 import type { Change, ChangeError, Plan } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { Loading, ReadState } from "@/components/section"
-import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, type BackupDestination } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, withPort, type BackupDestination } from "@/lib/backup-destinations"
 import { endError, type Failure } from "@/lib/change-failure"
 import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
@@ -128,7 +128,7 @@ function PickForm({ hostName, taken, picked, onPick, onCancel, onReview, onEnter
           <>
             <div className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">A new repository is created at</span>
-              <span className="font-mono text-xs wrap-anywhere">{`${destination.location}/${hostName}`}</span>
+              <span className="font-mono text-xs wrap-anywhere">{withPort(destination, `${destination.location}/${hostName}`)}</span>
             </div>
             <p className="text-sm">Darkpanel makes its password and shows it once, in the recovery kit.</p>
             <p className="text-xs text-muted-foreground">If Darkpanel holds the password of an earlier one, its place and password are used.</p>

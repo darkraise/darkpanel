@@ -50,6 +50,13 @@ export function isAt(d: BackupDestination, location: string): boolean {
   return anyone(location).replace(/\/[^/]+$/, "") === anyone(d.location)
 }
 
+// withPort is location with the port that a place on the SFTP server of d has: restic's own
+// form of the location leaves it out.
+export function withPort(d: BackupDestination | undefined, location: string): string {
+  const port = d?.sftp?.port ?? 22
+  return port === 22 ? location : `${location} (port ${port})`
+}
+
 export type NamedHost = Pick<Host, "id" | "name">
 
 export function hostOf(ref: string, hosts: NamedHost[] | undefined): NamedHost | undefined {

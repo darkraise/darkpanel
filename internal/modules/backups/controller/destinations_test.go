@@ -230,6 +230,25 @@ func sftpInput(t *testing.T, name string) controller.DestinationInput {
 		KnownHosts: knownHosts(t, "backup.example.com")}}
 }
 
+func TestDestinationPlanNamesThePort(t *testing.T) {
+	for port, want := range map[int]string{
+		22:   "sftp destination box: sftp:backup@backup.example.com:/srv/restic",
+		2222: "sftp destination box: sftp:backup@backup.example.com:/srv/restic (port 2222)",
+	} {
+		in := sftpInput(t, "box")
+		if in.SFTP.Port = port; port != 22 {
+			in.SFTP.KnownHosts = knownHosts(t, "[backup.example.com]:2222")
+		}
+		pv, err := newEnv(t).plan("create", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pv.Diff[0].Text; got != want {
+			t.Errorf("port %d is planned as %q, want %q", port, got, want)
+		}
+	}
+}
+
 func b2Input(name string) controller.DestinationInput {
 	return controller.DestinationInput{Name: name, Kind: controller.KindB2, B2: &controller.B2Input{
 		Bucket: "panel-backups", Prefix: "fleet", Region: "us-west-004", KeyID: "0012ab", ApplicationKey: secret}}

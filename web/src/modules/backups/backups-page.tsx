@@ -19,7 +19,7 @@ import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
-import { DESTINATIONS_QUERY_KEY, isAt, KIND_LABELS, listDestinations, type DestinationKind } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, isAt, KIND_LABELS, listDestinations, withPort, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
 import { formatAgo, formatBytes, formatTime, zoneNote } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
@@ -90,6 +90,8 @@ function SetUpAgain({ repo, onPick }: { repo: Repo; onPick: (repo: Repo) => void
 // Standing is what the controller says of a repository, which only a fleet admin
 // can read.
 interface Standing {
+  // Where the repository is, with the port that the host does not say.
+  place?: string
   // The destination's location, when the repository is not there.
   expected?: string
   // The repository is there, but not under the name the controller has.
@@ -110,9 +112,9 @@ interface RepoCardProps extends Standing {
 
 const RENAMED = "Under another name"
 
-function RepoCard({ repo, plans, outOfDate, expected, renamed, unheld, withheld, admin, onPick }: RepoCardProps) {
+function RepoCard({ repo, plans, outOfDate, place, expected, renamed, unheld, withheld, admin, onPick }: RepoCardProps) {
   const places: [string, string | undefined][] = [
-    ["Location", repo.location],
+    ["Location", place ?? repo.location],
     ["Location of the destination", expected],
   ]
   const figures: [string, string][] = [
@@ -622,7 +624,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
     const d = destinationOf(repo)
     const has = (named: string[] | undefined) => named?.includes(hostName) === true
     const [elsewhere, there] = [has(d?.elsewhere), d !== undefined && isAt(d, repo.location ?? "")]
-    return { expected: elsewhere && !there ? d?.location : undefined, renamed: elsewhere && there, unheld: has(d?.withoutPassword), withheld: has(d?.credentialsWithheld) }
+    return { place: there ? withPort(d, repo.location ?? "") : undefined, expected: elsewhere && !there && d !== undefined ? withPort(d, d.location) : undefined, renamed: elsewhere && there, unheld: has(d?.withoutPassword), withheld: has(d?.credentialsWithheld) }
   }
   const usedBy = (repo: Repo) => plans.data?.plans.filter((p) => p.repo === repo.destination).length ?? 0
 

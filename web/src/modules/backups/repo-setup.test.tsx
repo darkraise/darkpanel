@@ -190,7 +190,7 @@ describe("a new repository", () => {
     const dialog = await openSetup(user)
     await user.click(await within(dialog).findByRole("combobox", { name: "Destination" }))
     await user.click(await screen.findByRole("option", { name: "Storage box (SFTP)" }))
-    expect(within(dialog).getByText("sftp:u12345@u12345.your-storagebox.de:/backups/web-1")).toBeTruthy()
+    expect(within(dialog).getByText("sftp:u12345@u12345.your-storagebox.de:/backups/web-1 (port 23)")).toBeTruthy()
     await review(user)
     await kitDialog()
     expect(planned[0]!.input).toEqual({ hostId: "h1", destination: "dst-03" })
