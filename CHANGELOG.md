@@ -2,6 +2,128 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.13 - 2026-12-28
+
+### Features
+
+- **core:** mark the warnings of a plan
+- **web:** name actions in plain words
+- **web:** share one header and empty state
+- **web:** say how to change the own password
+- **web:** link the user guide in the sidebar
+- **controller:** name what a deletion removed
+- **web:** say first what needs attention
+- **web:** tell the audit log in words
+- **web:** add a delete item for row menus
+
+### Fixes
+
+- **install:** restart past the start limit
+- **listen:** start without a missing address
+- **docker:** keep a bridge off the host's networks
+- **docker:** keep a volume with data from an undo
+- **docker:** end a pull whose registry is silent
+- **cli:** name the change a command waits for
+- **cli:** name a change whose answer is unwritten
+- **cli:** refuse an empty host or change id
+- **cli:** refuse completion for an unknown shell
+- **cli:** write MiB as one word in a flag
+- **cli:** refuse a token before asking a secret
+- **auth:** refuse a token name of blanks
+- **api:** refuse a before that is no change id
+- **core:** say why a change has no undo
+- **agent:** log no error for a caller that left
+- **databases:** say when an instance is stopped
+- **install:** keep the pauses of the retry unit
+- **docker:** wait for a silent unpacking
+- **install:** say why a taken port is refused
+- **web:** keep the menu when a page fails to load
+- **docker:** refresh the lists by themselves
+- **console:** ask before an upload replaces a file
+- **console:** keep unsaved text when leaving Files
+- **jobs:** keep a click during a schedule check
+- **jobs:** show what an edit of a job changes
+- **web:** keep an enrollment link over a reload
+- **docker:** say when a log loses its older lines
+- **docker:** leave escape sequences out of logs
+- **web:** say when the page has lost its updates
+- **web:** revoke a token by its name
+- name the letters that a name may have
+- **stacks:** name changes that run from elsewhere
+- **web:** say on sign-in that the session ended
+- **web:** say a lost connection without an answer
+- **jobs:** drop a review given up while it waits
+- **web:** give light mode its outlines back
+- **web:** keep a tile's content off its line
+- **web:** tell every done change alike
+- **web:** end every form and review alike
+- **web:** use one select in every filter row
+- **web:** call signing in the same everywhere
+- **web:** lead on from a page that is missing
+- **web:** close the phone menu, find more pages
+- **web:** say local access in plain words
+- **web:** tell the menu entries apart by name
+- **web:** say what a rollout updates
+- **web:** put what deletes last and in red
+- **web:** give each global page one header
+- **web:** fold the monitor filters on a phone
+- **web:** end two more forms like the others
+- **metrics:** keep how long a host was offline
+- **web:** say how long a host was offline
+- **web:** label the facts of a host in sight
+- **web:** offer an agent update when one is due
+- **web:** show that a host has more sections
+- **web:** list services first, logs beside them
+- **web:** tell how a job's run ended and take cron
+- **web:** keep upgrade and install in reach
+- **web:** show a missing tool the same everywhere
+- **web:** fold away what cannot be tuned here
+- **web:** say what a form in a page still needs
+- **web:** give the pages of a host one header
+- **users:** ask the name only to invite an admin
+- **web:** say when a typed name does not match
+- **backups:** say an hourly schedule in words
+- **docker:** know an image built under a name
+- **docker:** count an update as the last change
+- **docker:** put a container's logs first
+- **docker:** lead from a container to its update
+- **databases:** give the page a header and status
+- **stacks:** edit a repository that cannot be read
+- **console:** keep a file's actions in sight
+- **backups:** restore a file where it was found
+- **web:** ask before a reviewed form is left
+- **web:** name revoked tokens and deleted users
+- **web:** lead no focus into a closing form
+- **web:** call no host well that was not read
+- **web:** read cron in a backup plan too
+- **web:** name four more actions that take away
+- **web:** lead back through sections, pin search
+- **services:** empty the search with the address
+- **web:** give names that open one look
+- **web:** show failed reads alike
+- **controller:** leave the id out of a policy plan
+- **docker:** use one set of words for states
+- **web:** word the errors of fields alike
+- **docker:** shorten a filter to fit a phone
+- **web:** keep the open tab beside the arrows
+- **update:** open the policy form with what is set
+- **web:** keep the focus in a dialog off a menu
+- **web:** keep the overview still as checks end
+- **files:** give a name back the icon's width
+- **docker:** fit an unknown image on one line
+
+### Performance
+
+- **web:** load seldom opened settings on demand
+
+### Documentation
+
+- **user:** say when agents need --agent-listen
+- **user:** say what a refusal exits with
+- say what an update's check leaves out
+- describe the shared forms and states
+- describe reviews, links and failed reads
+- say what the Hosts page asks to look at
 ## 1.0.0-rc.12 - 2026-12-26
 
 ### Features
