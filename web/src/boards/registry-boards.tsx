@@ -198,7 +198,7 @@ function Containers({ updates }: { updates: fx.M12ImageUpdates }) {
                     <Truncated text={c.ref} width="24ch" />
                   </span>
                 </TableCell>
-                <TableCell data-label="Updates" className={`min-w-48 whitespace-normal ${STACKED_CELL}`}>
+                <TableCell data-label="Updates" className={`min-w-54 whitespace-normal ${STACKED_CELL}`}>
                   <ImageStateView state={containerState(updates, c.name)} {...offers} />
                 </TableCell>
                 <TableCell data-label="State" className={STACKED_CELL}>

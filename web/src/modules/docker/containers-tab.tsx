@@ -113,7 +113,7 @@ function ContainerRow({ container: c, image, update, operator, onChange, onSignI
           <Truncated text={c.image} width="24ch" />
         </span>
       </TableCell>
-      <TableCell data-label="Updates" className={`min-w-40 whitespace-normal ${STACKED_CELL}`}>
+      <TableCell data-label="Updates" className={`min-w-54 whitespace-normal ${STACKED_CELL}`}>
         {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} of={name} update={update} onSignIn={onSignIn} />}
       </TableCell>
       <TableCell data-label="State" className={STACKED_CELL}>
