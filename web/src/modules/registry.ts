@@ -156,7 +156,7 @@ export const moduleRegistry: ModuleEntry[] = [
     routes: lazy(() => import("./jobs/routes")),
     off: {
       allows: "Turning it on lets admins schedule commands to run on this host.",
-      stops: "No Darkpanel job runs on this host until it is on again. The jobs are kept.",
+      stops: "No Darkpanel job starts until it is on again. A run in progress goes on. Jobs are kept.",
     },
   },
   { id: "backups", label: "Backups", icon: DatabaseBackup, routes: lazy(() => import("./backups/routes")) },

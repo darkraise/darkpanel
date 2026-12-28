@@ -428,7 +428,7 @@ describe("switching to another host", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Turn off Jobs" }))
     const dialog = await screen.findByRole("dialog", { name: "Turn off Jobs on web-1" })
-    expect(within(dialog).getByText(/^No Darkpanel job runs on this host/)).toBeTruthy()
+    expect(within(dialog).getByText(/^No Darkpanel job starts .* A run in progress goes on\./)).toBeTruthy()
     await user.click(await within(dialog).findByRole("button", { name: "Turn off" }))
     expect(await screen.findByText("Off on this host")).toBeTruthy()
     expect(await within(dialog).findByText("Completed")).toBeTruthy()
