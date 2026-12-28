@@ -40,7 +40,7 @@
             "type": "integer",
             "maximum": 21600,
             "minimum": 0,
-            "description": "Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted."
+            "description": "Delay each run by up to this many seconds, at most 6 hours; when omitted 1 hour, 10 minutes for a schedule of each hour or of several hours of a day, and none for one that runs several times an hour."
           },
           "retention": {
             "$ref": "#/$defs/Retention",

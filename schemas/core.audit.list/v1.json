@@ -103,7 +103,7 @@
             "oneOf": [
               {
                 "type": "string",
-                "description": "The name of what the change was about, where applying it had to repeat that name, such as a deletion on the controller; null otherwise."
+                "description": "The name of what the change was about, where the input may hold only its id, such as the container of a Docker action or what a deletion on the controller removed; null otherwise."
               },
               {
                 "type": "null"

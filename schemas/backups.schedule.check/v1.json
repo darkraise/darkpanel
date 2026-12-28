@@ -40,6 +40,17 @@
           "timeZone": {
             "type": "string",
             "description": "The host's time zone, in which systemd reads an expression that names none; left out when it is not known."
+          },
+          "defaultDelaySeconds": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The random delay of a new plan with this schedule that names none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

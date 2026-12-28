@@ -114,6 +114,12 @@
           "noUndo": {
             "type": "boolean"
           },
+          "nothingLeft": {
+            "type": "boolean"
+          },
+          "object": {
+            "type": "string"
+          },
           "output": true,
           "override": true,
           "owner": {
@@ -2089,7 +2095,7 @@
             "type": "array"
           },
           "randomDelaySeconds": {
-            "description": "Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted.",
+            "description": "Delay each run by up to this many seconds, at most 6 hours; when omitted 1 hour, 10 minutes for a schedule of each hour or of several hours of a day, and none for one that runs several times an hour.",
             "maximum": 21600,
             "minimum": 0,
             "type": "integer"
@@ -3894,6 +3900,17 @@
       },
       "backups.schedule.check.v1.output.ScheduleCheck": {
         "properties": {
+          "defaultDelaySeconds": {
+            "oneOf": [
+              {
+                "description": "The random delay of a new plan with this schedule that names none.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "next": {
             "items": {
               "type": "string"
@@ -8755,7 +8772,7 @@
           "object": {
             "oneOf": [
               {
-                "description": "The name of what the change was about, where applying it had to repeat that name, such as a deletion on the controller; null otherwise.",
+                "description": "The name of what the change was about, where the input may hold only its id, such as the container of a Docker action or what a deletion on the controller removed; null otherwise.",
                 "type": "string"
               },
               {

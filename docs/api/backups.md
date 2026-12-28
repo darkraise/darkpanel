@@ -290,7 +290,7 @@ Sent in the `input` field of the request body.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `excludes` | array of string | no | restic exclude patterns, at most 50. |
-| `randomDelaySeconds` | integer | no | Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted. |
+| `randomDelaySeconds` | integer | no | Delay each run by up to this many seconds, at most 6 hours; when omitted 1 hour, 10 minutes for a schedule of each hour or of several hours of a day, and none for one that runs several times an hour. |
 | `repo` | string | yes | The destination id of the host's repository the plan backs up into. |
 | `retention` | object | no | Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted. |
 | `retention.daily` | integer | no |  |
@@ -1052,6 +1052,7 @@ Returned in the `output` field of the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `defaultDelaySeconds` | integer or null | no |  |
 | `next` | array of string | yes |  |
 | `timeZone` | string | no | The host's time zone, in which systemd reads an expression that names none; left out when it is not known. |
 
