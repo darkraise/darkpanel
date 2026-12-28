@@ -2,6 +2,53 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.14 - 2026-12-28
+
+### Features
+
+- **cli:** say what a change was about
+- **cli:** print the journal for a person
+- **web:** turn a module off on its page
+- **backups:** narrow the snapshots shown
+- **docker:** find a container in the list
+- **web:** show the update policy of an agent
+- **backups:** show the key of a new SFTP server
+- **auth:** end a session that nobody uses
+
+### Fixes
+
+- **audit:** name a container by its name
+- **docker:** keep the log of a failed container
+- **jobs:** keep the last run of a stopped timer
+- **api:** offer no undo where nothing is left
+- **notify:** say why an automatic update failed
+- **lifecycle:** name the change blocking an undo
+- **backups:** fit the default delay to a schedule
+- **cli:** show what an audit entry was about
+- **web:** keep the lines of a change's error
+- **cli:** print a value of several lines as such
+- **notify:** claim no more than a failure tells
+- **lifecycle:** name the composite blocking undo
+- **audit:** show a container's name of that time
+- **web:** end a change without live updates
+- **web:** keep an open container page current
+- **web:** show runs on an open Jobs page
+- **backups:** offer a new database as a choice
+- **web:** warn on a gauge near its limit
+- **docker:** keep Remove inside its table
+- **docker:** send no viewer to install UFW
+- **backups:** claim no more of a given up host
+- **backups:** name the port of an SFTP server
+- **web:** say that a job in progress goes on
+- **docker:** hide the environment in a kept log
+- **core:** name no hidden change in a refusal
+- **cli:** print only a real cursor as a command
+
+### Documentation
+
+- **jobs:** tell how the CLI creates a job
+- **docker:** say why other changes wait
+- **wireguard:** name the button that turns it off
 ## 1.0.0-rc.13 - 2026-12-28
 
 ### Features
