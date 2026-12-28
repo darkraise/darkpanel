@@ -82,6 +82,9 @@ export function walkBoards(walk: BoardWalk) {
       await walk.prepare?.(page, states)
       await settle(page)
       await audit(page, page.viewportSize()!.width === NARROWEST_TABLES.width ? walk.scroll : [])
+      // The reviews that stand open take the focus, which scrolls the page to one of them,
+      // and a clip counts from the top of the page.
+      await page.evaluate(() => window.scrollTo(0, 0))
       for (const state of await states.all()) {
         const box = (await state.boundingBox())!
         await page.screenshot({
