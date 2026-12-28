@@ -146,7 +146,7 @@ function hostOf(name: string, module: Partial<Host["modules"][number]> = {}, ove
   const state = (id: string, more: Partial<Host["modules"][number]> = {}) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: at(60), ...more })
   return {
     id: hostIdOf(name), name, scope: "admin", isLocal: false, state: "enrolled", online: true, lastSeenAt: at(5), agentVersion: "1.0.0", protocolVersion: 1, os: "debian-13", arch: "amd64", supported: true,
-    modules: [state("hostinfo"), state("docker"), state("tailscale"), state("headscale", module), state("npm"), state("backups")], ingestion: null, controllerAddress: null, ...over,
+    modules: [state("hostinfo"), state("docker"), state("tailscale"), state("headscale", module), state("npm"), state("backups")], ingestion: null, controllerAddress: null, updatePolicy: null, ...over,
   }
 }
 

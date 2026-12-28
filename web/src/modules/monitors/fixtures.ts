@@ -38,7 +38,7 @@ const UNSEEN = { placeId: "", placeName: "" }
 
 const host = ({ id, name }: Named, over: Partial<Host> = {}): Host => ({
   id, name, scope: "admin", isLocal: id === CONTROL.id, state: "enrolled", online: true, lastSeenAt: at(30), agentVersion: "1.0.0", protocolVersion: 1, os: "debian-12",
-  arch: "amd64", supported: true, modules: [{ id: "monitors", version: 1, enabled: true, available: true, reason: null, checkedAt: at(60) }], ingestion: null, controllerAddress: null, ...over,
+  arch: "amd64", supported: true, modules: [{ id: "monitors", version: 1, enabled: true, available: true, reason: null, checkedAt: at(60) }], ingestion: null, controllerAddress: null, updatePolicy: null, ...over,
 })
 
 export const monitorHosts: Host[] = [host(CONTROL), host(DB1), host(WEB1), host(WEB2, { online: false, lastSeenAt: at(31 * MINUTE) })]
