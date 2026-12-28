@@ -253,7 +253,9 @@ What you apply becomes a change. A host keeps its own changes, and the
 controller keeps those it makes itself. These commands reach all that you may
 see.
 
-- `darkpanel change list` lists them, newest first. `--state <state>` shows
+- `darkpanel change list` lists them, newest first, with what each was about,
+  such as a project or a container. A change that an older agent made has no such
+  name. `--state <state>` shows
   those in one state, `--host <host>` those of one host, and `--before <id>`
   those before the last one shown. The list says when it lacks changes of a
   host: the host did not answer as it should, or it has many changes that the
@@ -286,7 +288,9 @@ narrows the log to a host, a user and an action. **On host** leaves out what the
 controller did itself, such as adding a host. Each entry names the user or token,
 the host and the object, and shows what is behind a name when you point at it.
 Where an action knows its object only by an id, the page looks up the name. That
-of a deleted object comes from its deletion, where it had to be typed in; an
+of a deleted object comes from its deletion, where it had to be typed in. A
+container has the name it had at the time, with its short id behind it, since
+one that is made anew takes the same name. An
 object without a name keeps its id, and somebody whose account is gone reads "a
 deleted user". Of a list, such as the hosts of a
 rollout, it shows the first three. The rest of an input is only in the command's

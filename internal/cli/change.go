@@ -16,7 +16,7 @@ import (
 )
 
 // changeColumns are the Change fields `change list` shows; --json has all.
-var changeColumns = []string{"id", "hostId", "action", "version", "class", "state", "actor", "updatedAt", "revertDeadline"}
+var changeColumns = []string{"id", "hostId", "action", "object", "version", "class", "state", "actor", "updatedAt", "revertDeadline"}
 
 // changeCommand is the hand-written `change` group (spec section 15 and
 // 1.3): list, show, confirm and revert, and undo, repair, release, resolve,

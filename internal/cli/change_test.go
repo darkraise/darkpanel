@@ -16,7 +16,7 @@ import (
 
 func TestChangeList(t *testing.T) {
 	pending := changeJSON("c1", "demo.rule.set", "revertible", "pending",
-		`"revertDeadline":"2026-10-18T12:02:00Z","output":{"name":"web"},"error":null,"compensatedBy":null`)
+		`"object":"web server","revertDeadline":"2026-10-18T12:02:00Z","output":{"name":"web"},"error":null,"compensatedBy":null`)
 	base := newFakeAPI(t, testToken,
 		exchange{method: "GET", path: "/api/v1/changes?limit=5&state=pending", reply: `{"changes":[` + pending + `]}`},
 		hostList("h1:web"),
@@ -26,8 +26,8 @@ func TestChangeList(t *testing.T) {
 	)
 	cli := cliEnv{env: tokenEnv}
 	out, errOut, code := cli.run(t, "change", "list", "--state", "pending", "--limit", "5", "--url", base)
-	want := "id  hostId  action         version  class       state    actor     updatedAt             revertDeadline\n" +
-		"c1  h1      demo.rule.set  1        revertible  pending  token:t1  2026-10-18T12:00:01Z  2026-10-18T12:02:00Z\n"
+	want := "id  hostId  action         object      version  class       state    actor     updatedAt             revertDeadline\n" +
+		"c1  h1      demo.rule.set  web server  1        revertible  pending  token:t1  2026-10-18T12:00:01Z  2026-10-18T12:02:00Z\n"
 	if code != 0 || out != want {
 		t.Errorf("list: exit %d\nout %q\nwant %q\nerr %q", code, out, want, errOut)
 	}
@@ -47,7 +47,7 @@ func TestChangeList(t *testing.T) {
 
 func TestChangeShow(t *testing.T) {
 	interrupted := changeJSON("c2", "demo.item.add", "compensable", "interrupted",
-		`"revertDeadline":null,"output":null,"error":{"code":"internal","message":"Internal error"},"compensatedBy":"demo.item.remove"`)
+		`"object":"web","revertDeadline":null,"output":null,"error":{"code":"internal","message":"Internal error"},"compensatedBy":"demo.item.remove"`)
 	base := newFakeAPI(t, testToken,
 		exchange{method: "GET", path: "/api/v1/changes/c2", reply: interrupted},
 		exchange{method: "GET", path: "/api/v1/changes/nope", status: 404, problem: true,
@@ -55,7 +55,7 @@ func TestChangeShow(t *testing.T) {
 	)
 	cli := cliEnv{env: tokenEnv}
 	out, errOut, code := cli.run(t, "change", "show", "c2", "--url", base)
-	for _, line := range []string{"id: c2\n", "state: interrupted\n", "error.code: internal\n", "compensatedBy: demo.item.remove\n",
+	for _, line := range []string{"id: c2\n", "object: web\n", "state: interrupted\n", "error.code: internal\n", "compensatedBy: demo.item.remove\n",
 		"\nThis change was interrupted and may be partly applied; its compensating action is demo.item.remove:\n" +
 			"  darkpanel demo item remove\n"} {
 		if !strings.Contains(out, line) {

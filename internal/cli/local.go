@@ -271,7 +271,7 @@ func localChange(v core.ChangeView) changeWire {
 	ch := changeWire{ID: v.ID, HostID: optional(v.HostID), Action: v.Action, Version: v.Version, Class: v.Class,
 		State: v.State, Actor: v.Actor, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, RevertDeadline: v.RevertDeadline,
 		Output: nullOutput(v.Output), CompensatedBy: optional(v.CompensatedBy), ParentChangeID: optional(v.ParentChangeID),
-		Owner: optional(v.Owner), RepairedBy: optional(v.RepairedBy), RepairOutcome: optional(v.RepairOutcome)}
+		Owner: optional(v.Owner), RepairedBy: optional(v.RepairedBy), RepairOutcome: optional(v.RepairOutcome), Object: optional(v.Object)}
 	if len(v.Override) > 0 {
 		ch.Override = v.Override
 	}

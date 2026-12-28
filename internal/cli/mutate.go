@@ -41,6 +41,7 @@ type changeWire struct {
 	ID             string           `json:"id"`
 	HostID         *string          `json:"hostId"`
 	Action         string           `json:"action"`
+	Object         *string          `json:"object,omitempty"`
 	Version        int              `json:"version"`
 	Class          core.Class       `json:"class"`
 	State          string           `json:"state"`
