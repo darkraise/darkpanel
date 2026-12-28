@@ -72,6 +72,8 @@ type deps struct {
 	// each Compose run.
 	lstat    func(string) (fs.FileInfo, error)
 	readFile func(string) ([]byte, error)
+	// logTail is the last lines of a container's log.
+	logTail func(ctx context.Context, id string, lines int) ([]byte, error)
 	// gitInstalled reports whether platform.GitPath is on the host.
 	gitInstalled func() (bool, error)
 	// keyPair makes a deploy key: the OpenSSH private key and the
@@ -94,8 +96,9 @@ type module struct{ d deps }
 
 // Module returns the stacks module.
 func Module() core.Module {
+	docker := dockerapi.New(dockerapi.DefaultSocket)
 	return module{d: deps{
-		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, lstat: os.Lstat, readFile: os.ReadFile, gitInstalled: gitInstalled,
+		docker: docker, logTail: docker.LogTail, treeDir: TreeDir, lstat: os.Lstat, readFile: os.ReadFile, gitInstalled: gitInstalled,
 		keyPair: keyPair, healthPoll: 2 * time.Second,
 	}}
 }

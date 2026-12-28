@@ -304,6 +304,9 @@ func TestComposeUpdate(t *testing.T) {
 		if errcode.From(err).Code != errcode.Unavailable || !strings.Contains(errcode.From(err).Detail, "put back") || core.IsDefinite(err) {
 			t.Fatalf("Task = %v, want an unavailable error that is not definite and says the images were put back", err)
 		}
+		if d := errcode.From(err).Detail; strings.Contains(d, "docker logs") || !strings.Contains(d, "The log of container") {
+			t.Errorf("Task = %q, want no advice to read the log of a container that was replaced", d)
+		}
 		if !slices.Equal(w.verbs(), []string{"pull", "up", "up"}) || w.image() != uwOld {
 			t.Errorf("verbs %v, image %s; want the recorded image tagged and up run again", w.verbs(), w.image())
 		}

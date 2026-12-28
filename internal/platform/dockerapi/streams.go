@@ -75,6 +75,29 @@ func (c *Client) Logs(ctx context.Context, id string, opts LogsOptions) (*LogStr
 	}, nil
 }
 
+// LogTail is the last lines of a container's log, its two streams together, and of
+// those no more than the last 64 KiB.
+func (c *Client) LogTail(ctx context.Context, id string, lines int) ([]byte, error) {
+	const most = 64 << 10
+	s, err := c.Logs(ctx, id, LogsOptions{Tail: strconv.Itoa(lines), Stdout: true, Stderr: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.Close() }()
+	var out []byte
+	for {
+		f, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		} else if err != nil {
+			return nil, err
+		}
+		if out = append(out, f.Data...); len(out) > most {
+			out = out[len(out)-most:]
+		}
+	}
+}
+
 // Next returns the next frame, or io.EOF at the end of the output.
 func (s *LogStream) Next() (LogFrame, error) {
 	if !s.multiplexed {

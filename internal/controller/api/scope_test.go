@@ -279,6 +279,13 @@ func TestAdminErrorDetail(t *testing.T) {
 			t.Errorf("showing the change to a member changed it: %+v", v.Error)
 		}
 	}
+	for host, want := range map[string]string{"h1": "it was put back; its log: password=x", "h2": "it was put back; its log: " + errcode.DockerContainerLog.Title()} {
+		v := core.ChangeView{ID: "c1", HostID: host, Action: "msc.item.add", Version: 1, State: core.StateFailed,
+			Error: &core.ChangeError{Code: string(errcode.Unavailable), Message: "it was put back; its log: " + errcode.AdminsOnly + "password=x"}}
+		if got := h.srv.changeFor(member, v).Error.Message; got != want {
+			t.Errorf("a kept log on %s reads %q, want %q", host, got, want)
+		}
+	}
 }
 
 // TestMinScopeOnRepair: repairing a change plans its RepairedBy action, so

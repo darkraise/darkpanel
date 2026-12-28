@@ -177,6 +177,7 @@ func TestSection11Codes(t *testing.T) {
 		{DockerRegistryUnreachable, "docker.registry_unreachable", 409, "Registry not reachable"},
 		{DockerRegistryInvalid, "docker.registry_invalid", 422, "Not a container registry"},
 		{DockerFailed, "docker.failed", 409, "Refused by Docker"},
+		{DockerContainerLog, "docker.container_log", 409, "Only an admin of the host reads it"},
 		{DockerNotPossible, "docker.not_possible", 409, "Not possible for Docker"},
 		{DockerPullFailed, "docker.pull_failed", 409, "Image not pulled"},
 		{TailscaleUnavailable, "tailscale.unavailable", 503, "Tailscale unavailable"},
@@ -261,7 +262,7 @@ func TestSection11Codes(t *testing.T) {
 func TestAdminDetail(t *testing.T) {
 	foreign := map[Code]bool{
 		DatabasesEngineRefused: true, BackupsSuperuserNeeded: true,
-		DockerFailed:    true,
+		DockerFailed: true, DockerContainerLog: true,
 		ServicesRefused: true, TuningSwapFailed: true, Fail2banRefused: true, SshdRefused: true,
 		SystemAptFailed: true, SystemAptBusy: true, SystemDpkgInterrupted: true, SystemDiskFull: true,
 		SystemRepoSignature: true, SystemBrokenPackages: true, SystemLogindRefused: true,

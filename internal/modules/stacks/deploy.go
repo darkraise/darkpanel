@@ -132,7 +132,7 @@ func (s deployState) doc() core.StateDoc {
 
 func (m module) updateDeps(env core.Env) update.Deps {
 	return update.Deps{Exec: env.Exec, Docker: m.d.docker, Registries: registryauth.New(env, m.d.docker, m.d.lstat, m.d.readFile),
-		Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile}
+		Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile, LogTail: m.d.logTail}
 }
 
 // healthWait is how long a deploy of stack r waits for its containers.
@@ -648,9 +648,6 @@ func missingEnvFile(st stackCtx, stderr []byte) string {
 	}
 	return ""
 }
-
-// itsLog is the advice to read the log of a container that a down then removes.
-var itsLog = regexp.MustCompile(`; its log says why: docker logs (\S+)`)
 
 // unsetIn reads them from what Compose wrote on stderr about st. A password with a
 // $ in it is a word with a variable to Compose, so the name of such a one is not
@@ -1530,8 +1527,8 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 		// effect, is what records that.
 		its, why := deployDetail(r.Name, rerr)
 		env.Log.Error("stacks: a deploy failed and its rollback failed", "stack", r.Name, "deploy", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; the rollback failed too: "+engine.Beside(code, its, why)+"; repair this change on its page, or check the stack on the host"+
-			st.replacedNote(env.ChangeID))
+		return errcode.New(code, update.WithLog(cause, detail+"; the rollback failed too: "+engine.Beside(code, its, why)+
+			"; repair this change on its page, or check the stack on the host"+st.replacedNote(env.ChangeID)))
 	}
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, before.Commit, to, deployFailed); err != nil {
 		return err
@@ -1544,12 +1541,11 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 		return fmt.Errorf("stacks: journal the rolled back deploy of %s: %w", r.Name, err)
 	}
 	if before.Commit == "" {
-		detail = itsLog.ReplaceAllString(detail, "; to read its log, deploy again and run docker logs $1 meanwhile")
-		return errcode.New(code, detail+"; docker compose down removed the stack's containers again, keeping its volumes and data"+
-			st.replacedNote(env.ChangeID))
+		return errcode.New(code, update.WithLog(cause, detail+"; docker compose down removed the stack's containers again, keeping its volumes and data"+
+			st.replacedNote(env.ChangeID)))
 	}
-	return errcode.New(code, detail+"; commit "+short(before.Commit)+" and the images the services ran were put back"+
-		st.replacedNote(env.ChangeID+undoneSuffix))
+	return errcode.New(code, update.WithLog(cause, detail+"; commit "+short(before.Commit)+" and the images the services ran were put back"+
+		st.replacedNote(env.ChangeID+undoneSuffix)))
 }
 
 // Verify checks that the stack's newest deploy row names the commit and

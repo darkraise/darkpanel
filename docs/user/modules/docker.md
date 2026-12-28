@@ -714,7 +714,11 @@ to complete (`service_completed_successfully`), which runs again. It records
 the image each of these runs, pulls, runs `up -d --no-build` for them alone
 and waits up to 3 minutes for their containers to report healthy or, without a
 healthcheck, to have run for 10 seconds. When they do not, it tags the
-recorded images again and runs `up` again before it reports the failure. A
+recorded images again and runs `up` again before it reports the failure. That
+makes the containers anew, and the log of the one that failed is gone with it.
+So the change's error keeps the end of that log, up to 20 lines, and what the
+last health check answered. Only admins of the host read them, because a program
+can write a password to its log. A
 recreated container loses its writable layer and the networks somebody
 connected it to by hand, and the plan says so, with the image each service
 runs. A container that uses the network, processes, IPC or volumes of another
@@ -1022,6 +1026,7 @@ network](wireguard.md#what-is-open-inside-a-network) are private too.
 |---|---|---|
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.not_possible` | Docker could not do what was asked, for the reason in the message, such as a port that is already in use on the host. | Remove the reason and try again. For a port, stop the program or container that uses it (`ss -ltnp` on the host names it), or publish another one. |
+| `docker.container_log` | No error of its own. It stands in the text of a failed update or deploy where only an admin of the host reads the end of a container's log. | Ask an admin of the host. |
 | `docker.failed` | Docker refused the change or could not finish it. An admin of the host reads Docker's own words in the message; everyone else reads only that it refused. | Remove the reason and try again. |
 | `core.undo_conflict` | What the change was about was changed or removed since, or a container uses the network or volume that it created: the message names it. | Make the change you need instead of the undo. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |

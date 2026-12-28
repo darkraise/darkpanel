@@ -1601,6 +1601,15 @@ func TestDeployApply(t *testing.T) {
 	})
 }
 
+// wantKeptLog fails when err sends its reader to the log of a container that was
+// replaced, or does not have the end of that log.
+func wantKeptLog(t *testing.T, err error) {
+	t.Helper()
+	if s := errcode.From(err).Detail; strings.Contains(s, "docker logs") || !strings.HasSuffix(s, errcode.AdminsOnly+"\nwhat the container wrote") {
+		t.Errorf("error = %q, want the end of the container's log at its end and no advice to read it", s)
+	}
+}
+
 func TestDeployRollback(t *testing.T) {
 	t.Run("a wait failure puts the previous commit and images back", func(t *testing.T) {
 		r := newDeployRig(t)
@@ -1615,6 +1624,7 @@ func TestDeployRollback(t *testing.T) {
 		if core.IsDefinite(err) || !strings.Contains(err.Error(), "were put back") {
 			t.Errorf("error = %v, want a non-Definite failure saying the previous commit was put back", err)
 		}
+		wantKeptLog(t, err)
 		want := []string{"checkout c2", "config " + r.repo("shop"), "pull", "up -d --no-build --remove-orphans",
 			"checkout c1", "config " + r.repo("shop"), "tag " + first + " nginx:1", "up -d --no-build --pull missing --remove-orphans"}
 		if got := r.w.since(at); !slices.Equal(got, want) {
@@ -1646,9 +1656,7 @@ func TestDeployRollback(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "keeping its volumes and data") {
 			t.Fatalf("error = %v, want the failure and the down", err)
 		}
-		if s := err.Error(); strings.Contains(s, "its log says why") || !strings.Contains(s, "to read its log, deploy again and run docker logs ") {
-			t.Errorf("error = %v, want no advice to read the log of a container that is gone", err)
-		}
+		wantKeptLog(t, err)
 		got := r.w.since(at)
 		if got[len(got)-1] != "down" || hasEvent(got, "tag ") {
 			t.Errorf("events = %q, want down at the end and no tag", got)

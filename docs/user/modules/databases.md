@@ -190,7 +190,8 @@ When it does not, or the pull or the recreation fails, the update restores
 the previous image before it reports the failure: it tags the image the
 container ran before as the series tag again and recreates the container
 from it. The change's error says whether the previous image runs again or
-the rollback failed too.
+the rollback failed too, and has the end of the new container's log for admins
+of the host, since that container is gone by then.
 
 An undo does the same. It restores the image, not data the new version
 wrote. When the previous image is no longer on the host, for example after

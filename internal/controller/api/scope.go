@@ -279,7 +279,11 @@ func (s *Server) ownChange(p core.Principal, v core.ChangeView) changeResponse {
 // hideWords leaves out of e, in place, what is for admins of hostID when p is
 // none.
 func hideWords(p core.Principal, hostID string, e *core.ChangeError) {
-	if e != nil && !p.HostAccess().On(hostID).Allows(core.ScopeAdmin) {
+	switch {
+	case e == nil:
+	case p.HostAccess().On(hostID).Allows(core.ScopeAdmin):
+		e.Message = errcode.ForAdmins(e.Message)
+	default:
 		e.Message = errcode.ForEveryone(e.Message, e.Code, e.Cause)
 	}
 }

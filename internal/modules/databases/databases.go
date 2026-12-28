@@ -92,7 +92,9 @@ type deps struct {
 	// engine.CheckComposeRun reads the host with before each Compose run.
 	lstat    func(string) (fs.FileInfo, error)
 	readFile func(string) ([]byte, error)
-	plansOf  PlansOf
+	// logTail is the last lines of a container's log.
+	logTail func(ctx context.Context, id string, lines int) ([]byte, error)
+	plansOf PlansOf
 }
 
 // PlansOf answers the backup plans that dump an instance.
@@ -103,8 +105,9 @@ type module struct{ d deps }
 // Module returns the databases module. The backups module, which knows
 // plansOf, builds on this one, so it is handed over.
 func Module(plansOf PlansOf) core.Module {
+	docker := dockerapi.New(dockerapi.DefaultSocket)
 	return module{d: deps{
-		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
+		docker: docker, logTail: docker.LogTail, treeDir: TreeDir, portFree: portFree,
 		healthWait: healthWait, healthPoll: 2 * time.Second, createWait: createTimeout - 30*time.Second, startWait: startWait, password: newPassword, lstat: os.Lstat,
 		readFile: os.ReadFile, plansOf: plansOf,
 	}}

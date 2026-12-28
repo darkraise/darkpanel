@@ -276,7 +276,7 @@ func localChange(v core.ChangeView) changeWire {
 		ch.Override = v.Override
 	}
 	if v.Error != nil {
-		ch.Error = &changeErrorWire{Code: v.Error.Code, Message: v.Error.Message, Cause: v.Error.Cause}
+		ch.Error = &changeErrorWire{Code: v.Error.Code, Message: errcode.ForAdmins(v.Error.Message), Cause: v.Error.Cause}
 	}
 	return ch
 }

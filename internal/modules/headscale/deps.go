@@ -113,24 +113,7 @@ func (c dockerClient) Pull(ctx context.Context, ref string, auth dockerapi.Regis
 }
 
 func (c dockerClient) LogTail(ctx context.Context, id string) ([]byte, error) {
-	const lines, most = "20", 64 << 10
-	s, err := c.Logs(ctx, id, dockerapi.LogsOptions{Tail: lines, Stdout: true, Stderr: true})
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = s.Close() }()
-	var out []byte
-	for {
-		f, err := s.Next()
-		if errors.Is(err, io.EOF) {
-			return out, nil
-		} else if err != nil {
-			return nil, err
-		}
-		if out = append(out, f.Data...); len(out) > most {
-			out = out[len(out)-most:]
-		}
-	}
+	return c.Client.LogTail(ctx, id, 20)
 }
 
 // fetchRelays reads Tailscale's relay list.

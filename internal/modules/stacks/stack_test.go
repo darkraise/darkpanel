@@ -297,7 +297,8 @@ func newRig(t *testing.T) *rig {
 				return enginetest.File{Perm: 0o755}, nil
 			}
 			return enginetest.Lstat(path)
-		}), readFile: r.signIns.ReadFile(enginetest.ReadFile)}}
+		}), readFile: r.signIns.ReadFile(enginetest.ReadFile),
+		logTail: func(context.Context, string, int) ([]byte, error) { return []byte("what the container wrote\n"), nil }}}
 	set, err := store.CoreMigrations(store.SideAgent)
 	if err != nil {
 		t.Fatal(err)

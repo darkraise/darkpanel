@@ -96,7 +96,7 @@ func (m module) project(name string) update.Project {
 
 func (m module) updateDeps(env core.Env) update.Deps {
 	return update.Deps{Exec: env.Exec, Docker: m.d.docker, Registries: registryauth.New(env, m.d.docker, m.d.lstat, m.d.readFile),
-		Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile}
+		Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile, LogTail: m.d.logTail}
 }
 
 // updateHandler updates an instance's image through the shared update
@@ -269,14 +269,14 @@ func (h updateHandler) failed(ctx context.Context, env core.Env, name string, se
 	if rerr := h.restore(ctx, env, name, rec, cause); rerr != nil {
 		its, why := updateDetail(name, rerr)
 		env.Log.Error("databases: an update failed and its rollback failed", "instance", name, "update", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; the rollback failed too, so the instance may still run the new image: "+engine.Beside(code, its, why)+
-			"; repair this change on its page, or check the instance on the host")
+		return errcode.New(code, update.WithLog(cause, detail+"; the rollback failed too, so the instance may still run the new image: "+engine.Beside(code, its, why)+
+			"; repair this change on its page, or check the instance on the host"))
 	}
 	env.Log.Warn("databases: an update failed and was rolled back", "instance", name, "update", cause)
 	if serr := env.Effects.Skipped(context.WithoutCancel(ctx), seq); serr != nil {
 		return fmt.Errorf("databases: journal the rolled back update of %s: %w", name, serr)
 	}
-	return errcode.New(code, detail+"; the previous image was restored and the instance runs it again")
+	return errcode.New(code, update.WithLog(cause, detail+"; the previous image was restored and the instance runs it again"))
 }
 
 // Task records the image the container runs, pulls the major tag, recreates

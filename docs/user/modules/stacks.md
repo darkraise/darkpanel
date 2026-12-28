@@ -307,7 +307,10 @@ It is not limited to one stack: whoever can write to a stack's repository can ru
 every image that the host's sign-ins can read, also when the stack is untrusted.
 
 When the containers do not get there, the deploy puts the previous commit and
-the images the services ran back before it reports the failure. These are the
+the images the services ran back before it reports the failure. The change's
+error keeps the end of the log of the container that failed, for admins of the
+host, since that container is gone by then. A failed first deploy, which removes
+its containers again, does so too. The images are the
 recorded images also where a tag has moved since, or where the image name comes
 from an env value that you changed, such as `image: shop:${TAG}`. They start on the
 directories and volumes that the services wrote to before, also where the same value
@@ -417,7 +420,8 @@ policy on the checkout of an untrusted stack, pulls the images that
 each service, and runs
 `docker compose up -d --no-build --remove-orphans`, then waits as a deploy
 does. When the containers do not run healthy, it tags the recorded images
-again and starts them before it reports the failure. That puts no data back, as
+again and starts them before it reports the failure, with the end of the failed
+container's log as after a deploy. That puts no data back, as
 [after a deploy](#deploying). A stack never deployed
 is refused, and so is one whose checkout holds another commit than the
 deployed one, as a failed rollback can leave it: deploy a commit to set it

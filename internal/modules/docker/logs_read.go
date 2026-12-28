@@ -67,6 +67,19 @@ func (h containerLogsHandler) Read(ctx context.Context, env core.Env, in LogsInp
 	return out, nil
 }
 
+// logTail is the last lines of a container's log, masked as a read of it is.
+func (k dk) logTail(ctx context.Context, env core.Env, id string, lines int) ([]byte, error) {
+	out, err := containerLogsHandler{k: k}.Read(ctx, env, LogsInput{Container: id, Tail: lines})
+	if err != nil {
+		return nil, err
+	}
+	var b []byte
+	for _, l := range out.Lines {
+		b = append(append(b, l.Text...), '\n')
+	}
+	return b, nil
+}
+
 // readLogLines reads s to its end and splits each stream's masked output into
 // lines, in the order the lines complete. Each stream's unterminated last
 // line comes at the end, stdout first.

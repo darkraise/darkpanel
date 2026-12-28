@@ -85,6 +85,11 @@ func Cause(text string) string {
 	return ""
 }
 
+// Redact is s without the value of a password option and the user part of a URL.
+func Redact(s string) string {
+	return urlUserinfo.ReplaceAllString(secretOption.ReplaceAllString(s, "${1}[redacted]"), "://[redacted]@")
+}
+
 // Reason is why the daemon refused or failed the call that err ended, in its own
 // words, on one line and cut to a length a person reads, or "" when err is no
 // answer. They may quote a command line, an environment or a file, so they are
@@ -102,8 +107,7 @@ func Reason(err error) string {
 		return r
 	}, strings.ToValidUTF8(e.Message, ""))
 	s := strings.Join(strings.Fields(clean), " ")
-	s = secretOption.ReplaceAllString(s, "${1}[redacted]")
-	s = urlUserinfo.ReplaceAllString(s, "://[redacted]@")
+	s = Redact(s)
 	s = longID.ReplaceAllString(s, "${1}")
 	if s == "" {
 		return "Docker answered with status " + strconv.Itoa(e.StatusCode) + " and gave no reason"

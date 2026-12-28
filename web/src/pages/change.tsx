@@ -112,7 +112,7 @@ function LinkFact({ label, id }: { label: string; id: string }) {
 function EngineError({ error }: { error: ChangeError }) {
   return (
     <>
-      <p>
+      <p className="whitespace-pre-line">
         <span className="font-mono">{error.code}</span>
         {`: ${error.message}`}
       </p>

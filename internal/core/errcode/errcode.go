@@ -332,6 +332,9 @@ const DockerComposeConfigChanged Code = "docker.compose_config_changed"
 const (
 	// DockerFailed carries Docker's own words, see AdminDetail.
 	DockerFailed Code = "docker.failed"
+	// DockerContainerLog is no error of its own: in the text of one, it stands
+	// before what a container wrote to its log, see AdminsOnly.
+	DockerContainerLog Code = "docker.container_log"
 	// DockerNotPossible is for a cause that Darkpanel knows and words itself.
 	DockerNotPossible Code = "docker.not_possible"
 )
@@ -569,6 +572,7 @@ var registry = map[Code]info{
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 	DockerFailed:                     {http.StatusConflict, "Refused by Docker"},
+	DockerContainerLog:               {http.StatusConflict, "Only an admin of the host reads it"},
 	DockerNotPossible:                {http.StatusConflict, "Not possible for Docker"},
 	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},
 	DockerRegistryUnreachable:        {http.StatusConflict, "Registry not reachable"},
@@ -617,7 +621,7 @@ func (c Code) AdminDetail() bool {
 	switch c {
 	case DatabasesEngineRefused, BackupsSuperuserNeeded:
 		return true
-	case DockerFailed:
+	case DockerFailed, DockerContainerLog:
 		return true
 	case ServicesRefused, TuningSwapFailed, Fail2banRefused, SshdRefused:
 		return true
@@ -649,6 +653,14 @@ func ForEveryone(message string, codes ...string) string {
 	}
 	return message[:cut] + title
 }
+
+// AdminsOnly stands in a message before the words of a program that reach admins
+// of the host alone: ForEveryone cuts the message there, and ForAdmins takes the
+// mark away.
+const AdminsOnly = string(DockerContainerLog) + ": "
+
+// ForAdmins is message as an admin of the host reads it.
+func ForAdmins(message string) string { return strings.ReplaceAll(message, AdminsOnly, "") }
 
 // FieldError is one validation failure, reported in a problem's "errors".
 type FieldError struct {

@@ -80,7 +80,9 @@ type Registries interface {
 // Deps is what the routine reaches the host through. Poll is how often a
 // wait inspects the containers; zero is every two seconds. Lstat and
 // ReadFile are what engine.CheckComposeRun looks at the host with before
-// each Compose run; a run without them, or without Registries, fails.
+// each Compose run; a run without them, or without Registries, fails. LogTail
+// is the last lines of a container's log, with the secrets that Darkpanel put
+// into it masked; without it a failure keeps no log.
 type Deps struct {
 	Exec       core.Runner
 	Docker     API
@@ -88,6 +90,7 @@ type Deps struct {
 	Poll       time.Duration
 	Lstat      func(string) (fs.FileInfo, error)
 	ReadFile   func(string) ([]byte, error)
+	LogTail    func(ctx context.Context, id string, lines int) ([]byte, error)
 }
 
 // Project is a Compose project as the exec allowlist takes it: every path
@@ -966,10 +969,14 @@ func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 }
 
 func upHealthy(ctx context.Context, d Deps, p Project, wait time.Duration) error {
-	if err := up(ctx, d, p, p.Services); err != nil {
-		return err
+	err := up(ctx, d, p, p.Services)
+	if err == nil {
+		err = waitHealthy(ctx, d.Docker, p.Name, wait, d.poll(), p.Services...)
 	}
-	return waitHealthy(ctx, d.Docker, p.Name, wait, d.poll(), p.Services...)
+	if err != nil {
+		return keepLog(ctx, d, p, err)
+	}
+	return nil
 }
 
 // pullError is the failure of the pull that comes before the up.
@@ -1181,12 +1188,12 @@ func waitHealthy(ctx context.Context, api API, project string, wait, poll time.D
 		if err != nil {
 			return err
 		}
-		if pending == "" {
+		if pending == nil {
 			return nil
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			return errcode.New(errcode.Unavailable, fmt.Sprintf("after %s, %s", wait, pending))
+			return unready{errcode.New(errcode.Unavailable, fmt.Sprintf("after %s, %s", wait, pending.text)), pending.id}
 		}
 		t := time.NewTimer(min(poll, left))
 		select {
@@ -1198,39 +1205,43 @@ func waitHealthy(ctx context.Context, api API, project string, wait, poll time.D
 	}
 }
 
+// pending is a container that a wait goes on for, or a project without one.
+type pending struct{ text, id string }
+
 // notReady describes the first container of project, or of services alone when
-// it is given some, that is not yet running and healthy, "" when all are; with
+// it is given some, that is not yet running and healthy, nil when all are; with
 // settled set, one without a healthcheck has to have run for settle. A
 // container that will not get there by waiting is an error.
-func notReady(ctx context.Context, api API, project string, settled bool, services []string) (string, error) {
+func notReady(ctx context.Context, api API, project string, settled bool, services []string) (*pending, error) {
 	cs, err := containers(ctx, api, project, services...)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(cs) == 0 {
-		return "project " + project + " has no container", nil
+		return &pending{text: "project " + project + " has no container"}, nil
 	}
 	for _, c := range cs {
 		name := strings.TrimPrefix(c.Name, "/")
 		what := "service " + c.Config.Labels[serviceLabel] + " of project " + project
 		logs := "; its log says why: docker logs " + name
+		wait := func(text string) (*pending, error) { return &pending{what + text + logs, c.ID}, nil }
 		st := c.State
 		switch {
 		case st.Restarting:
-			return what + " keeps restarting" + logs, nil
+			return wait(" keeps restarting")
 		case st.Running && st.Health == nil && settled && justStarted(st):
-			return fmt.Sprintf("%s has run for less than %s%s", what, settle, logs), nil
+			return wait(fmt.Sprintf(" has run for less than %s", settle))
 		case st.Running && (st.Health == nil || st.Health.Status == "healthy"):
 		case st.Running:
-			return what + " is " + st.Health.Status + ", not healthy" + logs, nil
+			return wait(" is " + st.Health.Status + ", not healthy")
 		case st.Status == "created":
-			return what + " was not started" + logs, nil
+			return wait(" was not started")
 		case st.ExitCode == 0 && slices.Contains([]string{"", "no", "on-failure"}, c.HostConfig.RestartPolicy.Name):
 		default:
-			return "", errcode.New(errcode.Unavailable, fmt.Sprintf("%s stopped with exit status %d%s", what, st.ExitCode, logs))
+			return nil, unready{errcode.New(errcode.Unavailable, fmt.Sprintf("%s stopped with exit status %d%s", what, st.ExitCode, logs)), c.ID}
 		}
 	}
-	return "", nil
+	return nil, nil
 }
 
 // justStarted reports whether a running container started less than settle
