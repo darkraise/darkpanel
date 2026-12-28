@@ -78,3 +78,12 @@ func TestAFailedDependencyKeepsItsLog(t *testing.T) {
 		t.Errorf("a failure of no container changes the text: %q", got)
 	}
 }
+
+func TestAKeptLogHidesTheEnvironment(t *testing.T) {
+	c := dockerapi.ContainerJSON{}
+	c.Config.Env = []string{"API_KEY=s3cret-value", "PORT=8080", "EMPTY=", "ALONE"}
+	got := masked("start on 8080 with s3cret-value, not s3cret", c)
+	if strings.Contains(got, "s3cret-value") || !strings.HasPrefix(got, "start on 8080 with ") || !strings.HasSuffix(got, ", not s3cret") {
+		t.Errorf("it keeps %q", got)
+	}
+}

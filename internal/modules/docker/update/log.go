@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/docker/logfilter"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -65,13 +66,30 @@ func keepLog(ctx context.Context, d Deps, p Project, err error) error {
 	}
 	k := keptLog{error: err, name: strings.TrimPrefix(cs[i].Name, "/")}
 	if log, lerr := d.LogTail(ctx, cs[i].ID, keptLines); lerr == nil {
-		k.log = endOf(string(log))
+		k.log = endOf(masked(string(log), cs[i]))
 	}
 	if h := cs[i].State.Health; h != nil && len(h.Log) > 0 && h.Status != "healthy" {
 		last := h.Log[len(h.Log)-1]
-		k.log = strings.TrimPrefix(fmt.Sprintf("%s\nhealthcheck, exit status %d: %s", k.log, last.ExitCode, plain(last.Output)), "\n")
+		k.log = strings.TrimPrefix(fmt.Sprintf("%s\nhealthcheck, exit status %d: %s", k.log, last.ExitCode, plain(masked(last.Output, cs[i]))), "\n")
 	}
 	return k
+}
+
+// minHidden is the length from which an environment value is masked. Shorter ones, such
+// as a port or "true", are common words in a log.
+const minHidden = 8
+
+// masked is s without the values of c's environment, which holds the secrets of a stack
+// and the password of a database, and which only reveal-env shows.
+func masked(s string, c dockerapi.ContainerJSON) string {
+	var values [][]byte
+	for _, e := range c.Config.Env {
+		if _, v, _ := strings.Cut(e, "="); len(v) >= minHidden {
+			values = append(values, []byte(v))
+		}
+	}
+	f := logfilter.New(values)
+	return string(append(f.Push("", []byte(s)), f.Flush("")...))
 }
 
 // endOf is the last lines of log, each one that is not empty as plain text.
