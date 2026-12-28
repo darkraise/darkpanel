@@ -300,8 +300,13 @@ func (e *Engine) takenBy(ctx context.Context, q queryer, changeID, key string) (
 	if err == nil && !def.Spec.AdminRecord && v.Object != "" {
 		text += " of " + v.Object
 	}
-	text += " (change " + v.ID + ")"
-	if err == nil && v.Class == core.ClassCompensable && def.Handler.Inverse != nil {
+	text += " (change " + v.ID
+	undoable := err == nil && v.Class == core.ClassCompensable && def.Handler.Inverse != nil
+	if undoable && v.ParentChangeID != "" {
+		return text + ", a step of composite " + v.ParentChangeID + "); undo or repair the composite first, or make the change you need instead", nil
+	}
+	text += ")"
+	if undoable {
 		return text + "; undo that one first, or make the change you need instead", nil
 	}
 	return text + ", which cannot be undone; make the change you need instead", nil

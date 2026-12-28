@@ -21,6 +21,11 @@ func TestUndoUndoesTheLastChangesNewestFirst(t *testing.T) {
 	_, err := u.eng.Undo(ctx, bob, first.ID, nil)
 	wantRefusal(t, err, errcode.UndoConflict, "lock ufx was taken by a later change, "+second.Action+" (change "+second.ID+"); undo that one first")
 
+	u.sqlExec("UPDATE core_changes SET parent_change_id = 'comp1' WHERE id = ?", second.ID)
+	_, err = u.eng.Undo(ctx, bob, first.ID, nil)
+	wantRefusal(t, err, errcode.UndoConflict, "(change "+second.ID+", a step of composite comp1); undo or repair the composite first")
+	u.sqlExec("UPDATE core_changes SET parent_change_id = NULL WHERE id = ?", second.ID)
+
 	v, err := u.eng.Undo(ctx, bob, second.ID, nil)
 	if err != nil {
 		t.Fatal(err)
