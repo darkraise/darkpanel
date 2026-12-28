@@ -315,6 +315,30 @@ describe("jobs flows", () => {
     expect(screen.getByText("Disabled")).toBeTruthy()
   })
 
+  test("a page that stays open shows a run of the timer, and its age grows", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const job = { ...jobsDefault.jobs[0], running: false, enabled: true, lastResult: "", lastStart: "" }
+      let answer = ok({ ...jobsDefault, jobs: [job] })
+      render("admin", { [`${BASE}/jobs.job.list/v1/read`]: () => answer })
+      const table = await screen.findByRole("table", { name: "Darkpanel jobs" })
+      expect(within(table).getByText("Not run yet")).toBeTruthy()
+
+      answer = ok({ ...jobsDefault, jobs: [{ ...job, lastResult: "success", lastStart: new Date().toISOString() }] })
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(await within(table).findByText("Succeeded")).toBeTruthy()
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(await within(table).findByText(/^[34] min ago$/)).toBeTruthy()
+
+      answer = refused("the agent is offline")
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(await screen.findByText("Couldn't load the jobs: the agent is offline")).toBeTruthy()
+      expect(within(table).getByText("Succeeded")).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test("no jobs shows the empty state with Add job", async () => {
     render("admin", {}, { jobs: [], timers: [], cron: [] })
     expect(await screen.findByText("No Darkpanel jobs yet")).toBeTruthy()

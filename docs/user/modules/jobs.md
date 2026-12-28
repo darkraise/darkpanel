@@ -71,6 +71,9 @@ still running, **View output**, **Edit**, **Enable** or **Disable**, and
 ended, with a button to its output. **View output** opens the journal of the
 job's service from its last run on; **Since** shows the runs before it.
 
+A page that stays open shows what the timers ran, and what somebody else started,
+within a minute.
+
 **Delete** also ends a run that is in progress, so it helps with a job that
 hangs: its command is asked to end, and killed after 10 seconds. The plan says
 so when the job runs. **Undo** puts the job back but does not start the run

@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { CalendarClock, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
@@ -35,6 +34,8 @@ interface Pending {
 }
 
 const RUN = "jobs.job.run"
+const RUNNING_REFRESH_MS = 5000
+const IDLE_REFRESH_MS = 60_000
 
 type Pick = Pending | "edit" | "output"
 
@@ -71,7 +72,8 @@ function JobMenu({ job, onPick }: { job: Job; onPick: (j: Job, p: Pick) => void 
   )
 }
 
-function JobsTable({ jobs, admin, onPick }: { jobs: Job[]; admin: boolean; onPick: (j: Job, p: Pick) => void }) {
+// JobsTable tells the age of a run as of readAt, when the jobs were read.
+function JobsTable({ jobs, readAt, admin, onPick }: { jobs: Job[]; readAt: number; admin: boolean; onPick: (j: Job, p: Pick) => void }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Darkpanel jobs" ref={focusableScroller("Darkpanel jobs table")} className={STACKED_TABLE}>
@@ -110,7 +112,7 @@ function JobsTable({ jobs, admin, onPick }: { jobs: Job[]; admin: boolean; onPic
                     <StatusPill status={status} label={label} />
                     {(j.lastStart ?? "") !== "" && (
                       <span className="text-xs text-muted-foreground" title={formatTime(j.lastStart ?? null)}>
-                        {j.running ? `Started ${formatAgo(j.lastStart ?? "").toLowerCase()}` : formatAgo(j.lastStart ?? "")}
+                        {j.running ? `Started ${formatAgo(j.lastStart ?? "", readAt).toLowerCase()}` : formatAgo(j.lastStart ?? "", readAt)}
                       </span>
                     )}
                   </span>
@@ -193,23 +195,17 @@ function RunOutcome({ hostId, before, onOutput }: { hostId: string; before: Job;
   )
 }
 
-function Loading() {
-  return (
-    <div className="flex flex-col gap-2" role="status" aria-label="Loading the jobs">
-      {[0, 1, 2].map((i) => (
-        <Skeleton key={i} className="h-10 w-full" />
-      ))}
-    </div>
-  )
-}
-
 // JobsPage is the Jobs tab (UI-7, UX-10): Darkpanel's jobs, which admins add,
 // change and run, and the host's other timers and cron entries read-only.
 export function JobsPage({ hostId }: { hostId: string }) {
   const admin = useCanOnHost("admin")
   const client = useQueryClient()
-  // Nothing tells the page that a run ended.
-  const list = useQuery({ ...jobList(hostId), refetchInterval: (q) => (q.state.data?.jobs.some((j) => j.running) === true ? 5000 : false) })
+  // Nothing tells the page that a timer started a run, or that one ended.
+  const list = useQuery({
+    ...jobList(hostId),
+    refetchInterval: (q) => (q.state.data?.jobs.some((j) => j.running) === true ? RUNNING_REFRESH_MS : IDLE_REFRESH_MS),
+    refetchOnWindowFocus: true,
+  })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const zone = zoneNote(list.data?.timeZone)
   const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
@@ -253,16 +249,13 @@ export function JobsPage({ hostId }: { hostId: string }) {
         status={jobs.length === 0 ? undefined : failed > 0 ? { status: "error", label: `${failed} failed` } : { status: "ok", label: "None failed" }}
         actions={admin && jobs.length > 0 ? addButton : undefined}
       />
-      {list.isPending ? (
-        <Loading />
-      ) : list.isError ? (
-        <ReadState what="the jobs" read={list} />
-      ) : (
+      <ReadState what="the jobs" read={list} />
+      {list.data !== undefined && (
         <>
           {list.data.jobs.length === 0 ? (
             <Empty icon={CalendarClock} title="No Darkpanel jobs yet" description="A job runs a command on a schedule as the user you pick." action={admin ? addButton : undefined} />
           ) : (
-            <JobsTable jobs={list.data.jobs} admin={admin} onPick={onPick} />
+            <JobsTable jobs={list.data.jobs} readAt={list.dataUpdatedAt} admin={admin} onPick={onPick} />
           )}
           <OtherTasks list={list.data} />
           {zone !== null && <p className="text-xs text-muted-foreground">{zone}</p>}
