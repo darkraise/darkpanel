@@ -800,6 +800,7 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
   "core.group.list": () => ({ groups: [] }),
   "core.update.status": (worstCase) => ({ transactions: worstCase ? worstTransactions : [] }),
   "core.update.rollouts": (worstCase, applied) => ({ rollouts: [...applied.rollouts, ...(worstCase ? worstRollouts : [])] }),
+  "cloudflare.account.get": () => ({ connected: true }),
   "npm.instance.list": () => ({ instances: [], unreadable: [] }),
   "panel.exposure.status": () => ({ exposed: false }),
   "npm.instance.status": () => npmStatus,
