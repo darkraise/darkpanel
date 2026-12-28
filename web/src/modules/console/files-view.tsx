@@ -542,7 +542,7 @@ export function FilesView({ hostId }: { hostId: string }) {
               )}
               {entries.map((e) => (
                 <TableRow key={e.raw ?? e.name}>
-                  <TableCell className="max-w-[28rem] whitespace-normal wrap-anywhere font-mono sm:min-w-[12rem] text-xs">
+                  <TableCell className="max-w-[28rem] whitespace-normal wrap-anywhere font-mono sm:min-w-[13.25rem] text-xs">
                     <EntryName entry={e} onOpen={() => (e.type === "dir" ? go(childPath(path, e.name)) : onPick(e, "edit"))} />
                     {e.type !== "dir" && <span className="block ps-5 font-sans text-muted-foreground sm:hidden">{formatSize(e.size)}</span>}
                     {e.protected !== undefined && <span className="block font-sans text-muted-foreground">{e.protected}</span>}
