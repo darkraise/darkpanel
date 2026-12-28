@@ -176,7 +176,7 @@ func TestHostResolutionFailures(t *testing.T) {
 func TestReadControllerActionsAndResources(t *testing.T) {
 	base := newFakeAPI(t, testToken,
 		exchange{method: "POST", path: "/api/v1/actions/core.audit.list/v1/read", body: `{"input":{"limit":5,"actor":"user:u1"}}`,
-			reply: `{"output":{"entries":[{"id":"a1","actor":"user:u1","action":"core.token.create"}],"nextBefore":null}}`},
+			reply: `{"output":{"entries":[{"id":"a1","actor":"user:u1","action":"core.token.create","object":"laptop"}],"nextBefore":null}}`},
 		hostList("h1:web"),
 		exchange{method: "GET", path: "/api/v1/hosts/h1/resources/demo/rule", reply: `{"name":"web","port":443}`},
 		exchange{method: "POST", path: "/api/v1/actions/core.token.list/v1/read", body: `{"input":{}}`, status: 401, problem: true,
@@ -184,7 +184,7 @@ func TestReadControllerActionsAndResources(t *testing.T) {
 	)
 	cli := cliEnv{env: tokenEnv}
 	out, errOut, code := cli.run(t, "audit", "list", "--limit", "5", "--actor", "user:u1", "--url", base)
-	want := "entries:\nactor    action\nuser:u1  core.token.create\nnextBefore: -\n"
+	want := "entries:\nactor    action             object\nuser:u1  core.token.create  laptop\nnextBefore: -\n"
 	if code != 0 || out != want {
 		t.Errorf("audit list: exit %d, out %q, err %q", code, out, errOut)
 	}

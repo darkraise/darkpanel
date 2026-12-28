@@ -95,7 +95,7 @@ func objectRows(raw json.RawMessage) []json.RawMessage {
 // show, by action. --json prints everything.
 var listColumns = map[string][]string{
 	"core.host.list":  {"name", "state", "online", "agentVersion", "supported", "os", "controllerAddress", "id"},
-	"core.audit.list": {"at", "actor", "action", "phase", "result", "errorCode", "hostId", "changeId", "input"},
+	"core.audit.list": {"at", "actor", "action", "object", "phase", "result", "errorCode", "hostId", "changeId", "input"},
 }
 
 // pickColumns reduces the objects in the lists of raw, an output of action, to
