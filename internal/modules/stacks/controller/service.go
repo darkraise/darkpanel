@@ -61,6 +61,7 @@ var (
 type auto struct {
 	Commit string `json:"commit"`
 	Result string `json:"result"`
+	Code   string `json:"code"`
 	At     string `json:"at"`
 }
 
@@ -345,7 +346,7 @@ func (p *poller) refused(ctx context.Context, host, name string, a *auto) {
 			return errNoBudget
 		}
 		return p.notifier.Emit(ctx, tx, core.NotifyEvent{Kind: core.NotifyStackDeployFailed, HostID: host,
-			DedupeKey: core.NotifyStackDeployFailed + ":" + host + ":" + name + ":" + a.Commit, Facts: &core.NotifyFacts{Subject: name}})
+			DedupeKey: core.NotifyStackDeployFailed + ":" + host + ":" + name + ":" + a.Commit, Facts: &core.NotifyFacts{Subject: name, ErrorCode: a.Code}})
 	})
 	if err != nil {
 		p.log.Warn("stacks: send stack.deploy_failed", "host", host, "stack", name, "error", err)

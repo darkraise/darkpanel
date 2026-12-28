@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/quarantine"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/notify/send"
@@ -921,6 +922,31 @@ func TestDataServiceTemplates(t *testing.T) {
 				}
 			}
 		})
+	}
+	for _, c := range []struct {
+		facts core.NotifyFacts
+		body  string
+	}{
+		{core.NotifyFacts{ChangeID: "01J", State: core.StateReverted, ErrorCode: "docker.registry_refused"},
+			" The reason: " + errcode.DockerRegistryRefused.Title() + " (docker.registry_refused). What ran before runs again. The page of change 01J says more."},
+		{core.NotifyFacts{ChangeID: "01J", State: core.StateReverted, ErrorCode: string(errcode.Unavailable)},
+			" Its containers did not run healthy in time, or it did not end in time. What ran before runs again. The page of change 01J says more."},
+		{core.NotifyFacts{ChangeID: "01J", State: core.StateNeedsRepair, ErrorCode: string(errcode.NeedsRepair)},
+			" It could not be put back, and its change needs repair. The page of change 01J says more."},
+		{core.NotifyFacts{ChangeID: "01J", State: core.StateFailed, ErrorCode: "code.of.tomorrow"}, " The error is code.of.tomorrow. The page of change 01J says more."},
+		{core.NotifyFacts{ErrorCode: string(errcode.Unavailable)}, " The reason: Unavailable (" + string(errcode.Unavailable) + ")."},
+		{core.NotifyFacts{ChangeID: "a b", ErrorCode: "x\ny"}, " The error is unknown. The page of change unknown says more."},
+	} {
+		c.facts.Subject = "shop"
+		if err := x.db.Write(ctx, func(tx *sql.Tx) error {
+			got, err := render(ctx, tx, core.NotifyEvent{Kind: core.NotifyImageAutoUpdateFailed, HostID: "h1", Facts: &c.facts})
+			if want := "An automatic update failed for shop on web." + c.body; err == nil && got.Body != want {
+				t.Errorf("%+v:\n%s\nwant\n%s", c.facts, got.Body, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	longest := strings.Repeat("a", 255) + ":" + strings.Repeat("T", 128) + "@sha256:ab12"
 	for subject, ok := range map[string]bool{

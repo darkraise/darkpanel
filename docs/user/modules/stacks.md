@@ -64,7 +64,8 @@ the tab says so with the command that puts it right. Until then **Add stack**,
 A stack with automatic deploy on is deployed by the controller when a fetch
 finds a new commit, as `system:auto-deploy`; the change, its audit row and its
 undo are like any other. A failed automatic deploy rolls back and sends
-`stack.deploy_failed`; [Automatic deploys](#automatic-deploys) says when one
+`stack.deploy_failed`, which says why in a few words, that the previous commit
+runs again, and which change it was; [Automatic deploys](#automatic-deploys) says when one
 runs.
 
 ### Creating a stack

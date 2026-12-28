@@ -591,6 +591,7 @@ func TestNoChangeFailedForAutoActors(t *testing.T) {
 		failed(7, "c7", core.ActorAutoDeploy, "apply", composeFailed, `{"name":"No Such/Name"}`),
 		failed(8, "c8", core.ActorAutoDeploy, "apply", composeFailed, `{}`),
 	}
+	entries[0].NothingLeft = true
 	n := &recordingNotifier{refuse: "No Such/Name"}
 	if err := db.Write(ctx, func(tx *sql.Tx) error { return notifyEntries(ctx, tx, n, "h1", entries) }); err != nil {
 		t.Fatal(err)
@@ -601,12 +602,12 @@ func TestNoChangeFailedForAutoActors(t *testing.T) {
 		got = append(got, sent{e.Kind, e.DedupeKey, e.Facts.State, e.Facts.Subject})
 	}
 	want := []sent{
-		{core.NotifyStackDeployFailed, "stack.deploy_failed:h1:c1", "", "shop"},
-		{core.NotifyImageAutoUpdateFailed, "image.auto_update_failed:h1:c2", "", "blog"},
+		{core.NotifyStackDeployFailed, "stack.deploy_failed:h1:c1", core.StateReverted, "shop"},
+		{core.NotifyImageAutoUpdateFailed, "image.auto_update_failed:h1:c2", core.StateFailed, "blog"},
 		{core.NotifyChangeFailed, "change.failed:h1:c3", core.StateFailed, ""},
-		{core.NotifyImageAutoUpdateFailed, "image.auto_update_failed:h1:c4", "", "pg"},
+		{core.NotifyImageAutoUpdateFailed, "image.auto_update_failed:h1:c4", core.StateNeedsRepair, "pg"},
 		{core.NotifyChangeFailed, "change.failed:h1:c4", core.StateNeedsRepair, ""},
-		{core.NotifyStackDeployFailed, "stack.deploy_failed:h1:c5", "", "shop"},
+		{core.NotifyStackDeployFailed, "stack.deploy_failed:h1:c5", core.StateNeedsRepair, "shop"},
 		{core.NotifyChangeFailed, "change.failed:h1:c5", core.StateNeedsRepair, ""},
 		{core.NotifyChangeFailed, "change.failed:h1:c6", core.StateNeedsRepair, ""},
 		{core.NotifyChangeFailed, "change.failed:h1:c7", core.StateFailed, ""},

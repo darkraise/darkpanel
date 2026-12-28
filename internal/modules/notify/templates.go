@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // controllerName is how a template names a host-less change's host.
@@ -98,8 +99,12 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 	if p, ok := subjectPatterns()[e.Kind]; ok && !p.MatchString(f.Subject) {
 		return e, fmt.Errorf("notify: a %s event's subject %q is refused", e.Kind, truncate(oneLine(f.Subject), 64))
 	}
+	// An automatic deploy whose plan was refused has no change.
+	isAutomatic := e.Kind == core.NotifyStackDeployFailed || e.Kind == core.NotifyImageAutoUpdateFailed
 	for _, v := range []*string{&f.ChangeID, &f.Action, &f.State, &f.RolloutID, &f.Version} {
-		*v = fact(*v)
+		if *v != "" || !isAutomatic {
+			*v = fact(*v)
+		}
 	}
 	if f.ErrorCode != "" {
 		f.ErrorCode = fact(f.ErrorCode)
@@ -146,13 +151,13 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 		e.Body = fmt.Sprintf("Backup plan %s on %s has no successful run since it was due.", f.Subject, host)
 	case core.NotifyStackDeployFailed:
 		e.Title = "Automatic deploy failed on " + host
-		e.Body = fmt.Sprintf("An automatic deploy failed for stack %s on %s.", f.Subject, host)
+		e.Body = fmt.Sprintf("An automatic deploy failed for stack %s on %s.", f.Subject, host) + automatic(f)
 	case core.NotifyImageUpdateAvailable:
 		e.Title = "Image update available on " + host
 		e.Body = fmt.Sprintf("A newer image is available for %s on %s.", f.Subject, host)
 	case core.NotifyImageAutoUpdateFailed:
 		e.Title = "Automatic update failed on " + host
-		e.Body = fmt.Sprintf("An automatic update failed for %s on %s.", f.Subject, host)
+		e.Body = fmt.Sprintf("An automatic update failed for %s on %s.", f.Subject, host) + automatic(f)
 	case core.NotifyBaselineFindings:
 		if e.Title, e.Body, err = findingsText(f.State, host, f.Subject); err != nil {
 			return e, err
@@ -172,6 +177,31 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 		e.Severity = templateSeverity[e.Kind]
 	}
 	return e, nil
+}
+
+// automatic is why the automatic deploy or update of f failed, what runs now and
+// which change it was, as far as f says.
+func automatic(f core.NotifyFacts) string {
+	var s string
+	switch code := errcode.Code(f.ErrorCode); {
+	case f.ErrorCode == "" || code == errcode.NeedsRepair:
+	case code == errcode.Unavailable && f.ChangeID != "":
+		s = " Its containers did not run healthy in time, or it did not end in time."
+	case code.Known():
+		s = " The reason: " + code.Title() + " (" + f.ErrorCode + ")."
+	default:
+		s = " The error is " + f.ErrorCode + "."
+	}
+	switch f.State {
+	case core.StateReverted:
+		s += " What ran before runs again."
+	case core.StateNeedsRepair:
+		s += " It could not be put back, and its change needs repair."
+	}
+	if f.ChangeID != "" {
+		s += " The page of change " + f.ChangeID + " says more."
+	}
+	return s
 }
 
 // findingsText is the title and body of the event of a security check of

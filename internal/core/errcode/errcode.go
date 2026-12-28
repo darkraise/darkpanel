@@ -605,6 +605,12 @@ func (c Code) Status() int {
 	return http.StatusInternalServerError
 }
 
+// Known reports whether c is a code of this release.
+func (c Code) Known() bool {
+	_, ok := registry[c]
+	return ok
+}
+
 // Title is the short human title used as a problem's "title".
 func (c Code) Title() string {
 	if i, ok := registry[c]; ok {

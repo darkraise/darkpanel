@@ -589,6 +589,13 @@ func notifyAutomatic(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID st
 		return false
 	}
 	subject := cmp.Or(in.Project, in.Name)
+	state := core.StateFailed
+	switch {
+	case e.ErrorCode == string(errcode.NeedsRepair):
+		state = core.StateNeedsRepair
+	case e.NothingLeft:
+		state = core.StateReverted
+	}
 	return subject != "" && n.Emit(ctx, tx, core.NotifyEvent{Kind: kind, HostID: hostID, DedupeKey: kind + ":" + hostID + ":" + e.ChangeID,
-		Facts: &core.NotifyFacts{Subject: subject}}) == nil
+		Facts: &core.NotifyFacts{Subject: subject, ChangeID: e.ChangeID, State: state, ErrorCode: e.ErrorCode}}) == nil
 }
