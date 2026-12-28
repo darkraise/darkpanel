@@ -112,7 +112,7 @@ const deployPlan = (commits: { hash: string; subject: string }[]) => [
   { op: "+", text: "service api: configuration changed (healthcheck, volumes)" },
   { op: "+", text: "service redis: image changed" },
   { op: " ", text: "service web is unchanged" },
-  { op: " ", text: `when the containers do not run healthy within 2m0s, commit ${short(m12.stackDetail.deployed)} and the images the services ran are put back; an undo does the same` },
+  { op: " ", text: `when the containers do not run healthy within 2 minutes, commit ${short(m12.stackDetail.deployed)} and the images the services ran are put back; an undo does the same` },
 ]
 
 // answerImages answers the image updates and the containers and projects they
@@ -1004,7 +1004,14 @@ for (const theme of THEMES) {
       let refused = false
       let elevated = false
       let state = "applying"
-      const change = () => ({ id: "change-st", hostId: HOST_ID, action: "stacks.stack.deploy", version: 1, class: "compensable", state, actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: state === "failed" ? { code: "unavailable", message: `after 2m0s, service api of project shop is unhealthy, not healthy; its log says why: docker logs shop-api-1; commit ${short(m12.stackDetail.deployed)} and the images the services ran were put back` } : null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null })
+      const keptLog = [
+        "The end of the log of container shop-api-1, which is gone with it: ",
+        "2026-12-12T09:14:02Z INFO starting api 2.4.0 with 4 workers",
+        `2026-12-12T09:14:03Z ERROR connect to postgres://api@db.internal.example.com:5432/shop?sslmode=require&application_name=${"shop-api-".repeat(8)}: connection refused`,
+        ...Array.from({ length: 17 }, (_, i) => `2026-12-12T09:14:${String(i + 4).padStart(2, "0")}Z WARN the database does not answer, attempt ${i + 1} of 17, next one in 5 seconds`),
+        "healthcheck, exit status 1: curl: (7) Failed to connect to localhost port 8080 after 0 ms: Could not connect to server",
+      ].join("\n")
+      const change = () => ({ id: "change-st", hostId: HOST_ID, action: "stacks.stack.deploy", version: 1, class: "compensable", state, actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null, error: state === "failed" ? { code: "unavailable", message: `after 2 minutes, service api of project shop is unhealthy, not healthy; commit ${short(m12.stackDetail.deployed)} and the images the services ran were put back\n${keptLog}` } : null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null })
       const diffs: Record<string, { op: string; text: string }[]> = {
         "stacks.stack.trust": [
           { op: "+", text: "stack shop is trusted with root: the untrusted stack policy is not checked for it" },
@@ -1056,7 +1063,7 @@ for (const theme of THEMES) {
       await expect(page.getByText("Deploying: waits up to 2 min for health")).toBeVisible()
       await shot("deploy-runs")
       state = "failed"
-      await expect(page.getByRole("dialog").getByRole("alert")).toContainText("docker logs shop-api-1")
+      await expect(page.getByRole("dialog").getByRole("alert")).toContainText("The end of the log of container shop-api-1")
       await shot("deploy-failed")
       commits = m12.stackDetailWorst.commits
       await tab()
