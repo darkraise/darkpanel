@@ -295,13 +295,16 @@ func (e *Engine) takenBy(ctx context.Context, q queryer, changeID, key string) (
 	case err != nil:
 		return "", fmt.Errorf("lifecycle: look for the change after %s: %w", changeID, err)
 	}
-	text += ", " + v.Action
 	def, err := e.action(v.Ref().Action)
-	if err == nil && !def.Spec.AdminRecord && v.Object != "" {
+	if err != nil || def.Spec.BreakGlass {
+		return text, nil // the network shows neither
+	}
+	text += ", " + v.Action
+	if !def.Spec.AdminRecord && v.Object != "" {
 		text += " of " + v.Object
 	}
 	text += " (change " + v.ID
-	undoable := err == nil && v.Class == core.ClassCompensable && def.Handler.Inverse != nil
+	undoable := v.Class == core.ClassCompensable && def.Handler.Inverse != nil
 	if undoable && v.ParentChangeID != "" {
 		return text + ", a step of composite " + v.ParentChangeID + "); undo or repair the composite first, or make the change you need instead", nil
 	}

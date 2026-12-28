@@ -26,6 +26,15 @@ func TestUndoUndoesTheLastChangesNewestFirst(t *testing.T) {
 	wantRefusal(t, err, errcode.UndoConflict, "(change "+second.ID+", a step of composite comp1); undo or repair the composite first")
 	u.sqlExec("UPDATE core_changes SET parent_change_id = NULL WHERE id = ?", second.ID)
 
+	// The network never shows a change whose action it does not know, so nor does this.
+	u.sqlExec("UPDATE core_changes SET action = 'gone.item.set' WHERE id = ?", second.ID)
+	_, err = u.eng.Undo(ctx, bob, first.ID, nil)
+	wantRefusal(t, err, errcode.UndoConflict, "lock ufx was taken by a later change")
+	if strings.Contains(err.Error(), "gone.item.set") || strings.Contains(err.Error(), second.ID) {
+		t.Errorf("the refusal names a change that the network hides: %v", err)
+	}
+	u.sqlExec("UPDATE core_changes SET action = ? WHERE id = ?", second.Action, second.ID)
+
 	v, err := u.eng.Undo(ctx, bob, second.ID, nil)
 	if err != nil {
 		t.Fatal(err)
