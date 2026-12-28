@@ -130,7 +130,7 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
           <StatusPill {...containerPill(c.state, c.health)} />
         </span>
       </TableCell>
-      <TableCell data-label="Ports" className={STACKED_CELL}>
+      <TableCell data-label="Ports" className={`min-w-28 whitespace-normal ${STACKED_CELL}`}>
         {ports(c.ports)}
       </TableCell>
       <TableCell data-label="Usage" className={`min-w-36 whitespace-normal ${STACKED_CELL}`}>
@@ -138,7 +138,7 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
       </TableCell>
       {operator && (
         <TableCell className={STACKED_CELL}>
-          <div className="flex gap-2 @max-3xl:flex-wrap">
+          <div className="flex gap-1 @max-3xl:flex-wrap @max-3xl:gap-2">
             {running ? (
               <>
                 {act("Stop", "docker.container.stop", Square)}
