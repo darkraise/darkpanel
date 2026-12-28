@@ -645,7 +645,8 @@ window is used, those of its stacks and database instances included.
 In the host's **Docker** tab, **Containers** and **Projects** say when the
 images were last checked and how each one stands. The filter above the list
 keeps those with an update, or, as **Could not check**, those whose state is
-unknown and those that the registry does not have or keeps private.
+unknown and those that the registry does not have or keeps private. **Find a
+container** keeps those whose name, project or image has the text you type.
 
 | The tab says | What it means |
 |---|---|

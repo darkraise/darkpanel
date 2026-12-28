@@ -137,3 +137,28 @@ test("the containers table has no accessibility violations", async () => {
   await screen.findByRole("table", { name: "Docker containers" })
   expect(await axe(container)).toHaveNoViolations()
 })
+
+test("a container is found by its name, project or image, which has its name also once the tag has moved", async () => {
+  const id = "sha256:73aaf090f3d8" + "0".repeat(52)
+  const cache = dkContainer({ id: "c3", name: "cache", image: id, project: "blog", service: "cache" })
+  ctRender([ctWeb, ctDb, cache], {
+    "POST /api/v1/hosts/h1/actions/docker.images.updates/v1/read": {
+      body: { output: { ...imagesNeverChecked, containers: [{ name: "cache", ref: "busybox:1.37", status: "", update: false, updatable: false }] } },
+    },
+  })
+  const user = userEvent.setup()
+  const table = await screen.findByRole("table", { name: "Docker containers" })
+  expect(await within(table).findByText("busybox:1.37")).toBeTruthy()
+  expect(within(table).queryByText(id)).toBeNull()
+  const found = () => screen.queryAllByRole("row").slice(1).map((r) => within(r).getAllByRole("link")[0]!.textContent)
+  const field = screen.getByRole("textbox", { name: "Find a container" })
+  for (const [typed, names] of [["BUSYBOX", ["cache"]], ["shop", ["web"]], [" db ", ["db"]]] as const) {
+    await user.clear(field)
+    await user.type(field, typed)
+    expect(found(), typed).toEqual(names)
+  }
+  await user.clear(field)
+  await user.type(field, "nginxx")
+  expect(screen.getByText("No container matches nginxx")).toBeTruthy()
+  expect(document.activeElement).toBe(field)
+})

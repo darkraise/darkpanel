@@ -97,7 +97,7 @@ test("Tab reaches every enabled row action, named for its container, in row orde
   caRender(() => [caWeb, caDb])
   await screen.findByRole("table", { name: "Docker containers" })
   await screen.findByRole("button", { name: "Check now" })
-  expect(await tabSequence(userEvent.setup(), 8)).toEqual(["About image updates", "Check now", "web", "Stop web", "Restart web", "db", "Start db", "Remove db"])
+  expect(await tabSequence(userEvent.setup(), 9)).toEqual(["Find a container", "About image updates", "Check now", "web", "Stop web", "Restart web", "db", "Start db", "Remove db"])
 })
 
 test.each(["Stop web", "Restart web", "Start db", "Remove db"])(

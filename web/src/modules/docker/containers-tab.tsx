@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
+import { Input } from "darkraise-ui/components/input"
+import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { Container, Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
+import { Container, Lock, Play, RotateCw, SearchX, Square, Trash2, type LucideIcon } from "lucide-react"
 import { ReadState, Truncated } from "@/components/section"
 import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -53,8 +55,15 @@ function usage(u: DockerUsage | undefined): string {
   return `${u.cpuPercent.toFixed(1)}% · ${formatBytes(u.memUsage)} / ${formatBytes(u.memLimit)}`
 }
 
+// Docker's list has the id of an image whose tag has moved to another one.
+const IMAGE_ID = /^(sha256:)?[0-9a-f]{12,64}$/
+
+// holds says whether a container is one that wanted, in lower case, looks for.
+const holds = (c: DockerContainer, image: string, wanted: string) => [c.name, project(c), image].some((text) => text.toLowerCase().includes(wanted))
+
 interface ContainerRowProps {
   container: DockerContainer
+  imageName: string
   // Undefined while the image updates load, null when they cannot be read.
   image: ImageState | undefined | null
   // The project whose update brings it another image, if one does.
@@ -64,7 +73,7 @@ interface ContainerRowProps {
   onSignIn: (offer: Offer) => void
 }
 
-function ContainerRow({ container: c, image, update, operator, onChange, onSignIn }: ContainerRowProps) {
+function ContainerRow({ container: c, imageName, image, update, operator, onChange, onSignIn }: ContainerRowProps) {
   const name = useRef<HTMLAnchorElement>(null)
   // A check can take the row out of the list that the filter leaves.
   const row = useRef<HTMLTableRowElement>(null)
@@ -110,7 +119,7 @@ function ContainerRow({ container: c, image, update, operator, onChange, onSignI
       </TableCell>
       <TableCell data-label="Image" className={STACKED_CELL}>
         <span className="font-mono text-xs">
-          <Truncated text={c.image} width="24ch" />
+          <Truncated text={imageName} width="24ch" />
         </span>
       </TableCell>
       <TableCell data-label="Updates" className={`min-w-54 whitespace-normal ${STACKED_CELL}`}>
@@ -160,6 +169,8 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
   const operator = useCanOnHost("operate")
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
+  const [typed, setTyped] = useState("")
+  const search = useId()
   const group = useRef<HTMLDivElement>(null)
   const closed = useRef<Closed | null>(null)
   const query = useQuery(dockerList<{ containers: DockerContainer[] }>(hostId, "containers"))
@@ -185,14 +196,16 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
   const containers = query.data?.containers ?? []
   const { data } = updates
   const imageOf = (name: string) => (data === undefined ? (updates.read.isFetched ? null : undefined) : containerState(data, name))
-  const shown = data === undefined ? containers : containers.filter((c) => matches(filter, [containerState(data, c.name)]))
+  const nameOf = (c: DockerContainer) => (IMAGE_ID.test(c.image) && data?.containers.find((u) => u.name === c.name)?.ref) || c.image
+  const wanted = typed.trim().toLowerCase()
+  const shown = containers.filter((c) => (data === undefined || matches(filter, [containerState(data, c.name)])) && holds(c, nameOf(c), wanted))
   let list
   if (query.data?.containers.length === 0) list = <NoneYet hostId={hostId} title={NO_MATCH.all} />
   else if (query.data !== undefined) {
     list = (
       <UpdatesFrame updates={updates} filter={filter} onFilter={setFilter} hint="An update leads to its project's Update button. Recreate any other container yourself.">
         {shown.length === 0 ? (
-          <Empty icon={Container} title={NO_MATCH[filter]} />
+          wanted === "" ? <Empty icon={Container} title={NO_MATCH[filter]} /> : <Empty icon={SearchX} title={`No container matches ${typed.trim()}`} />
         ) : (
           <div className={STACKED_FRAME}>
             <Table aria-label="Docker containers" className={STACKED_TABLE}>
@@ -213,7 +226,7 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
               </TableHeader>
               <TableBody className={STACKED_BODY}>
                 {shown.map((c) => (
-                  <ContainerRow key={c.id} container={c} image={imageOf(c.name)} update={data !== undefined && c.project !== undefined && projectUpdate(data, c.project)?.updateAvailable === true ? c.project : undefined} operator={operator} onChange={setPending} onSignIn={onSignIn} />
+                  <ContainerRow key={c.id} container={c} imageName={nameOf(c)} image={imageOf(c.name)} update={data !== undefined && c.project !== undefined && projectUpdate(data, c.project)?.updateAvailable === true ? c.project : undefined} operator={operator} onChange={setPending} onSignIn={onSignIn} />
                 ))}
               </TableBody>
             </Table>
@@ -225,6 +238,12 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
   return (
     <div ref={group} role="group" aria-label="Containers" tabIndex={-1} className="flex flex-col gap-4">
       <ReadState what="the containers" read={query} />
+      {containers.length > 0 && (
+        <div role="search" aria-label="Containers" className="flex flex-col gap-2 pt-2 sm:max-w-xs">
+          <Label htmlFor={search}>Find a container</Label>
+          <Input id={search} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </div>
+      )}
       {list}
       {pending ? (
         <DockerChange
