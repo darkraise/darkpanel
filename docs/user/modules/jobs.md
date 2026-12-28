@@ -89,7 +89,19 @@ create. Each command below is the generated command of one action, and the
 [jobs API reference](../../api/jobs.md) lists its input and output.
 `--host <id or name>` picks the host. Create and update need a step-up, which
 an API token cannot give, so the CLI can read, delete, enable, disable and run
-jobs, while creating and changing them happen in the web UI.
+jobs. Creating and changing them happen in the web UI, or as root on the host
+itself with `--local`, which reaches the host's agent and no controller:
+
+```sh
+printf '%s\n' '/usr/local/bin/backup-db' | sudo darkpanel jobs job create --local --slug db-backup --schedule '*-*-* 02:30' --user root --yes
+sudo darkpanel jobs job create --local --input job.json
+```
+
+The command is no flag: the terminal asks for it, or it is the one line of
+standard input. One of several lines goes into a JSON file for `--input`, with
+the names of the [fields](#fields), such as
+`{"slug": "db-backup", "schedule": "daily", "user": "root", "command": "set -e\n…"}`.
+A job made so is in the list and in the audit log like any other.
 
 | Action | Command | What it does | Asks you |
 |---|---|---|---|

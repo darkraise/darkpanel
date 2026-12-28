@@ -339,6 +339,17 @@ func collectInput(cmd *cobra.Command, fields []inputField, term *terminal, check
 	return json.Marshal(obj)
 }
 
+// askedFields names the fields that collectInput asks for, "" when there are none.
+func askedFields(fields []inputField) string {
+	var names []string
+	for _, f := range fields {
+		if f.Secret && f.Type != "" {
+			names = append(names, f.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 // checkKnown returns the check of collectInput for def: it refuses what def's
 // schema refuses about the values that are there.
 func checkKnown(def core.ActionDef) func(json.RawMessage) error {

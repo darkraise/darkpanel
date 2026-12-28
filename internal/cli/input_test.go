@@ -184,3 +184,10 @@ func TestKebab(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpNamesWhatIsAskedFor(t *testing.T) {
+	fields := []inputField{{Name: "slug", Type: "string"}, {Name: "command", Type: "string", Secret: true}, {Name: "env", Secret: true}}
+	if got := askedFields(fields); got != "command" {
+		t.Errorf("askedFields = %q, want the secret that a prompt can take", got)
+	}
+}

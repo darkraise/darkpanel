@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -296,7 +297,11 @@ func (a *app) actionCommand(e entry) (*cobra.Command, error) {
 		cmd.Annotations[annotationLocal] = "true"
 	}
 	if def.Spec.StepUp && !def.Spec.BreakGlass {
-		cmd.Long = def.Spec.Summary + "\n\nThis " + stepUpAdvice(cmd)
+		cmd.Long = def.Spec.Summary + "\n\nThis " + stepUpAdvice(cmd) + "."
+	}
+	if asked := askedFields(fields); asked != "" {
+		cmd.Long = cmp.Or(cmd.Long, def.Spec.Summary) + "\n\nIt asks for " + asked + ", which no flag takes. Without a terminal it reads one line of " +
+			"standard input for each; --input takes one of several lines."
 	}
 	addInputFlags(cmd, fields)
 	addConnFlags(cmd, def.Spec.BreakGlass, def.Spec.Side == core.SideAgent)
