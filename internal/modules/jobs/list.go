@@ -43,7 +43,7 @@ type Job struct {
 	Running            bool   `json:"running"`
 	NextRun            string `json:"nextRun,omitempty"`
 	LastStart          string `json:"lastStart,omitempty"`
-	LastResult         string `json:"lastResult,omitempty"` // systemd's result: "success", "exit-code", "timeout", ...
+	LastResult         string `json:"lastResult,omitempty"` // systemd's result: "success", "exit-code", "timeout", ...; "interrupted" for a run without an end
 	ExitStatus         *int32 `json:"exitStatus,omitempty" jsonschema:"nullable"`
 }
 
@@ -123,10 +123,16 @@ func (l lister) Read(ctx context.Context, env core.Env, _ ListInput) (JobList, e
 			return JobList{}, err
 		}
 		item.Running = inRun(run.ActiveState)
+		if run.Started.IsZero() && !item.Running {
+			if run, err = l.m.journaledRun(ctx, env, slug); err != nil {
+				env.Log.Warn("jobs: look for the last run of a job", "job", slug, "err", err)
+			}
+		}
 		if !run.Started.IsZero() {
 			item.LastStart, item.LastResult = stamp(run.Started), run.Result
-			status := run.ExitStatus
-			item.ExitStatus = &status
+			if status := run.ExitStatus; run.Result != interrupted {
+				item.ExitStatus = &status
+			}
 		}
 		out.Jobs = append(out.Jobs, item)
 	}

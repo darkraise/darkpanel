@@ -45,6 +45,11 @@ result**, such as "Failed (exit 2)" with how long ago the run began, and **Next
 run**, or **Disabled**. The header counts the jobs whose last run failed. With
 no job yet it shows **No Darkpanel jobs yet** and **Add job**.
 
+systemd forgets a job's last run when its timer is stopped, as **Disable** does,
+and when the host starts. The list then reads the run from the host's journal,
+for as long as the journal keeps it. "Failed: interrupted" is a run that began
+and has no end there, as after a power cut.
+
 A run that fails or times out shows only here, in **Last result**; Darkpanel
 sends no message about it. Let the command report by itself where that matters.
 A command of several lines needs `set -e` to fail with any of them (see

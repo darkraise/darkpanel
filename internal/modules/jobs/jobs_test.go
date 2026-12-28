@@ -182,9 +182,15 @@ func (u *units) LastRun(_ context.Context, unit string) (core.ServiceRun, error)
 // runner answers systemd-analyze calendar: "every tuesday" fails and
 // "2020-01-01" never elapses, as systemd-analyze says, and anything else
 // elapses daily at 03:00 UTC.
-type runner struct{}
+type runner struct{ journal func(args []string) string }
 
-func (runner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+func (r runner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if cmd.Path == platform.JournalctlPath {
+		if r.journal == nil {
+			return core.CmdResult{}, nil
+		}
+		return core.CmdResult{Stdout: []byte(r.journal(cmd.Args))}, nil
+	}
 	if cmd.Path != platform.SystemdAnalyzePath || len(cmd.Args) != 4 || !slices.Equal(cmd.Args[:3], platform.CalendarArgs("")[:3]) {
 		return core.CmdResult{}, fmt.Errorf("unexpected command %s %q", cmd.Path, cmd.Args)
 	}
@@ -224,6 +230,7 @@ type rig struct {
 	journal  *coretest.MemJournal
 	writer   *platform.Files
 	ownStore *platform.Ownership
+	logged   func(args []string) string // what journalctl answers
 }
 
 func newRig(t *testing.T) *rig {
@@ -288,7 +295,12 @@ func newRig(t *testing.T) *rig {
 
 // env is the Env a handler of the module gets as p.
 func (r *rig) env(p core.Principal) core.Env {
-	return core.Env{HostID: "h1", DB: r.db, Files: r.writer, Exec: runner{}, Units: r.units, Sealer: coretest.Sealer{}, Principal: p,
+	return core.Env{HostID: "h1", DB: r.db, Files: r.writer, Exec: runner{func(args []string) string {
+		if r.logged == nil {
+			return ""
+		}
+		return r.logged(args)
+	}}, Units: r.units, Sealer: coretest.Sealer{}, Principal: p,
 		Clock: coretest.NewFakeClock(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler)}
 }
 

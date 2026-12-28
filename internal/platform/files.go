@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -611,6 +612,20 @@ func (f *Files) Rename(ctx context.Context, module, from, to string) error {
 // kind.
 func (f *Files) Owns(ctx context.Context, module, path string) (bool, error) {
 	return f.cfg.Ownership.Owns(ctx, module, path)
+}
+
+// OwnedSince is when the ownership store recorded path as module's.
+func (f *Files) OwnedSince(ctx context.Context, module, path string) (time.Time, error) {
+	all, err := f.cfg.Ownership.List(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, e := range all {
+		if e.Module == module && e.Path == path {
+			return e.CreatedAt, nil
+		}
+	}
+	return time.Time{}, nil
 }
 
 func commentPrefix(op core.OwnedPath) string {

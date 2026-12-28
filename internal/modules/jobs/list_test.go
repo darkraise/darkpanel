@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,58 @@ func TestListRunning(t *testing.T) {
 		if len(got.Jobs) != 1 || got.Jobs[0].Running != want {
 			t.Errorf("%s: jobs %+v, want running %t", state, got.Jobs, want)
 		}
+	}
+}
+
+// systemd forgets the last run of a job once its timer was stopped, and at a boot.
+func TestListTellsTheLastRunFromTheJournal(t *testing.T) {
+	line := func(second int, message string) string {
+		at := time.Date(2026, 11, 26, 13, 0, second, 0, time.UTC)
+		b, _ := json.Marshal(map[string]string{"__REALTIME_TIMESTAMP": strconv.FormatInt(at.UnixMicro(), 10), "MESSAGE": message, "_PID": "1"})
+		return string(b) + "\n"
+	}
+	const unit = "darkpanel-job-backup.service"
+	start := line(1, "Starting "+unit+" - Nightly 100% backup...")
+	older := line(0, unit+": Failed with result 'timeout'.") + line(0, "Starting "+unit+" - Nightly 100% backup...")
+	status := func(n int32) *int32 { return &n }
+	for name, tc := range map[string]struct {
+		journal, result string
+		exit            *int32
+	}{
+		"a good run": {line(3, unit+": Consumed 1s CPU time.") + line(3, "Finished "+unit+" - Nightly 100% backup.") +
+			line(2, unit+": Deactivated successfully.") + start + older, "success", status(0)},
+		"a failed run": {line(2, "Failed to start "+unit+" - Nightly 100% backup.") + line(2, unit+": Failed with result 'exit-code'.") +
+			line(2, unit+": Main process exited, code=exited, status=7/NOTRUNNING") + start, "exit-code", status(7)},
+		"a run that the host cut off":   {start + older, "interrupted", nil},
+		"no run":                        {"-- No entries --\n", "", nil},
+		"a run whose start is not kept": {line(2, unit+": Deactivated successfully."), "", nil},
+	} {
+		r := newRig(t)
+		r.apply("jobs.job.create", backupInput)
+		var asked []string
+		r.logged = func(args []string) string { asked = args; return tc.journal }
+		var got JobList
+		r.read(adminP, "jobs.job.list", `{}`, &got)
+		start := "2026-11-26T13:00:01Z"
+		if tc.result == "" {
+			start = ""
+		}
+		j := got.Jobs[0]
+		if j.LastResult != tc.result || j.LastStart != start || (j.ExitStatus == nil) != (tc.exit == nil) || tc.exit != nil && *j.ExitStatus != *tc.exit {
+			t.Errorf("%s: %+v, want the result %q of %q", name, j, tc.result, start)
+		}
+		// The rig made the job at noon; a run before that is of another job of its name.
+		since := "--since=@" + strconv.FormatInt(time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC).Unix(), 10)
+		if !slices.Contains(asked, "--unit="+unit) || !slices.Contains(asked, since) {
+			t.Errorf("%s: journalctl was asked with %q", name, asked)
+		}
+
+		r.logged = func([]string) string {
+			t.Errorf("%s: it asks the journal although systemd knows the run", name)
+			return ""
+		}
+		r.units.runs[unit] = core.ServiceRun{ActiveState: "inactive", Started: time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC), Result: "success"}
+		r.read(adminP, "jobs.job.list", `{}`, &got)
 	}
 }
 

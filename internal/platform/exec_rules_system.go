@@ -294,6 +294,10 @@ var journalctlBase = []string{
 	"--output-fields=__REALTIME_TIMESTAMP,PRIORITY,_SYSTEMD_UNIT,_PID,MESSAGE",
 }
 
+// journalOfSystemd matches the entries of process 1. The journal takes the field
+// from the kernel, so the output of a unit cannot pass for one.
+const journalOfSystemd = "_PID=1"
+
 // JournalArgs are the filters of a journal query or follow. Zero values
 // leave a filter out; Priority below 0 does. journalctl refuses Since with
 // AfterCursor, and with Since, Lines and Follow together systemd before 254
@@ -307,6 +311,7 @@ type JournalArgs struct {
 	Lines        int
 	Reverse      bool
 	Follow       bool
+	OfSystemd    bool // only what systemd itself wrote about Unit
 }
 
 // JournalctlRead is the journalctl vector of a.
@@ -341,6 +346,9 @@ func JournalctlRead(a JournalArgs) []string {
 		if a.Lines == 0 {
 			v = append(v, "--no-tail") // else --follow starts with ten lines
 		}
+	}
+	if a.OfSystemd {
+		v = append(v, journalOfSystemd)
 	}
 	return v
 }
@@ -382,6 +390,7 @@ func execMatchJournalctl(args []string) error {
 		"--after-cursor":   JournalCursorPattern.MatchString,
 		"--grep":           journalLiteralPattern,
 		"--case-sensitive": func(v string) bool { return v == "no" },
+		"_PID":             func(v string) bool { return v == "1" },
 		"--lines": func(v string) bool {
 			n, err := strconv.Atoi(v)
 			return journalLinesArg.MatchString(v) && err == nil && n >= 1 && n <= journalMaxLines

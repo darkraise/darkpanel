@@ -1152,6 +1152,12 @@ type Ownership interface {
 	Owns(ctx context.Context, module, path string) (bool, error)
 }
 
+// OwnedDates is implemented by a FileWriter that knows since when a module has a
+// path without a break; the time is zero for a path that is not the module's.
+type OwnedDates interface {
+	OwnedSince(ctx context.Context, module, path string) (time.Time, error)
+}
+
 // JournalEntry is one lifecycle event of a change.
 type JournalEntry struct {
 	Seq     int64 // assigned by the agent journal; 0 on the controller side
