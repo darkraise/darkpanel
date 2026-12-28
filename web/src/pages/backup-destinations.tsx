@@ -3,14 +3,16 @@ import { useQuery } from "@tanstack/react-query"
 import { Archive, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
+import { toast } from "darkraise-ui/components/sonner"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
-import type { Host } from "@/api/types"
+import type { Change, Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { DeleteItem } from "@/components/delete-item"
+import { CopyField } from "@/components/secret-clipboard"
 import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { Empty } from "@/components/visual/empty"
@@ -20,7 +22,7 @@ import type { Status } from "@/components/visual/status"
 import { DESTINATIONS_QUERY_KEY, hostNames, hostStates, KIND_LABELS, listDestinations, mustForget, type BackupDestination } from "@/lib/backup-destinations"
 import { FALLBACK_FOCUS, useFocusFallback, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
-import { useReviews } from "@/lib/reviews"
+import { useReviews, type Review } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 import { DestinationForm } from "./destination-form"
 import { DestinationHosts } from "./destination-hosts"
@@ -28,6 +30,7 @@ import { DestinationHosts } from "./destination-hosts"
 type Dialogue =
   | { kind: "form"; destination: BackupDestination | null }
   | { kind: "test"; destination: BackupDestination }
+  | { kind: "key"; destination: BackupDestination }
   | { kind: "delete"; destination: BackupDestination }
 
 // How often the list is read while hosts still have to be sent the credentials,
@@ -53,6 +56,25 @@ function Truncated({ text, width }: { text: string; width: string }) {
     <span className="block truncate" style={{ maxWidth: width }} title={text}>
       {text}
     </span>
+  )
+}
+
+// KeyDialog shows the key that a new SFTP destination, or a new key pair of one, waits for.
+function KeyDialog({ destination, onClose }: { destination: BackupDestination; onClose: () => void }) {
+  const { user = "", host = "", publicKey = "" } = destination.sftp ?? {}
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`Add this key for ${destination.name}`}</DialogTitle>
+          <DialogDescription>{`Append it to authorized_keys of ${user} on ${host}. Until then no host can back up there. Edit shows it again.`}</DialogDescription>
+        </DialogHeader>
+        <CopyField id="dst-new-key" label="Public key" value={publicKey} />
+        <DialogFooter>
+          <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -223,6 +245,18 @@ export function BackupDestinationsPage() {
   }
   // The hosts can change while the form is open, and its plan names those of now.
   const current = (of: BackupDestination | null) => destinations.data?.destinations.find((d) => d.id === of?.id) ?? of
+  // review shows the key at the end of a change that made one.
+  function review(of: Review) {
+    if (of.input.kind !== "sftp" || (of.input.id !== undefined && of.input.newKeyPair !== true)) return reviews.open(of)
+    reviews.open({
+      ...of,
+      next: ({ output }: Change) => {
+        toast.success(of.done)
+        const made = output as BackupDestination | null
+        setDialogue(made?.sftp == null ? null : { kind: "key", destination: made })
+      },
+    })
+  }
   const add = () => setDialogue({ kind: "form", destination: null })
   const empty = destinations.data?.destinations.length === 0
 
@@ -261,8 +295,9 @@ export function BackupDestinationsPage() {
         {body}
       </div>
       {dialogue?.kind === "form" && (
-        <DestinationForm destination={current(dialogue.destination)} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />
+        <DestinationForm destination={current(dialogue.destination)} hidden={reviews.review !== null} onCancel={close} onReview={review} />
       )}
+      {dialogue?.kind === "key" && <KeyDialog destination={dialogue.destination} onClose={close} />}
       {dialogue?.kind === "test" && <TestDialog destination={dialogue.destination} hosts={hosts.data?.hosts ?? []} onClose={close} />}
       <ReviewDialog reviews={reviews} />
     </div>

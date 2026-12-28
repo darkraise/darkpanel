@@ -343,7 +343,7 @@ function NotedField({ id, label, value = "", secret = false, note, error }: { id
 
 const OLDER_KEY = "Darkpanel holds an older key than db-1. Enter the current one, or withhold it below from a host that is to have none."
 
-const NEW_PAIR = "Once saved, Edit shows the public key: add it to the server at once, or backups fail."
+const NEW_PAIR = "Once saved, the public key is shown: add it to the server at once, or backups fail."
 
 function KindTabs({ value }: { value: string }) {
   return (

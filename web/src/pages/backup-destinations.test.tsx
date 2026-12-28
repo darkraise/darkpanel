@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Host, Session } from "@/api/types"
 import { App } from "@/app"
-import { adminSession, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { adminSession, makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import type { BackupDestination } from "@/lib/backup-destinations"
 import { newKeyPairRefusal, planRestored, withholdRefusal } from "@/modules/m12-fixtures"
 import { BackupDestinationsPage } from "./backup-destinations"
@@ -298,7 +298,7 @@ describe("an edit while a host holds newer credentials", () => {
     const form = await openForm(user, "Storage box")
     const box = within(form).getByRole("checkbox", { name: "Make a new key pair" })
     const said = () => document.getElementById(box.getAttribute("aria-describedby")!)?.textContent
-    expect(said()).toBe("Needed: Darkpanel holds an older key than web-1. Once saved, Edit shows the public key: add it to the server at once, or backups fail.")
+    expect(said()).toBe("Needed: Darkpanel holds an older key than web-1. Once saved, the public key is shown: add it to the server at once, or backups fail.")
     await user.click(within(form).getByRole("button", { name: "Review change" }))
     await waitFor(() => expect(said()).toBe(newKeyPairRefusal))
     await waitFor(() => expect(document.activeElement).toBe(box))
@@ -341,7 +341,7 @@ test("a new key pair can be made at any time, but not for a destination that has
   await user.click(within(add).getByRole("button", { name: "Discard changes" }))
   const form = await openForm(user, "Storage box")
   const box = within(form).getByRole("checkbox", { name: "Make a new key pair" })
-  expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("Once saved, Edit shows the public key: add it to the server at once, or backups fail.")
+  expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("Once saved, the public key is shown: add it to the server at once, or backups fail.")
   await user.click(within(form).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Edit Storage box" })
   const { host: server, port, user: account, basePath, knownHosts } = sftp.sftp!
@@ -637,3 +637,27 @@ test("an admin sees the Settings entry and the page", async () => {
   expect(screen.getAllByRole("link", { name: "Backup destinations" }).length).toBeGreaterThan(0)
   expect(await screen.findByText("Offsite S3")).toBeTruthy()
 })
+
+test("a new SFTP destination ends with the key that its server needs, and its place names the port", async () => {
+  const made = (of: object) => makeChange("backups.destination.create", of)
+  stub([sftp], {
+    [route("backups.destination.create", "plan")]: { body: makePlan("backups.destination.create") },
+    [route("backups.destination.create", "apply")]: { body: made(sftp) },
+    "GET /api/v1/changes/c1": { body: made(sftp) },
+  })
+  renderWithProviders(<BackupDestinationsPage />)
+  const user = userEvent.setup()
+  expect(await screen.findByText("Port 23")).toBeTruthy()
+  const form = await openForm(user, null)
+  await user.click(within(form).getByText("SFTP"))
+  for (const [label, value] of [["Name", "Storage box"], ["Host", "box.example.com"], ["User", "u1"], ["Base path", "/backups"], ["Host key line", "box.example.com ssh-ed25519 AAAA"]] as const) {
+    await user.type(within(form).getByLabelText(label), value)
+  }
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  await user.click(await screen.findByRole("button", { name: "Apply" }))
+  const dialog = await screen.findByRole("dialog", { name: "Add this key for Storage box" })
+  expect(within(dialog).getByText(/^Append it to authorized_keys of u1 on box\.example\.com\./)).toBeTruthy()
+  expect(within(dialog).getByLabelText<HTMLInputElement>("Public key").value).toBe(sftp.sftp!.publicKey)
+  await user.click(within(dialog).getByRole("button", { name: "Done" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+}, 20_000)

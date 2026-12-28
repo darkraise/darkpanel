@@ -90,9 +90,10 @@ test("add an SFTP destination by keyboard", async ({ page, context }) => {
   await expect(apply).toBeEnabled()
   await tabTo(page, apply)
   await page.keyboard.press("Enter")
-  await expect(change.getByTestId("change-done")).toBeVisible()
+  const key = page.getByRole("dialog", { name: "Add this key for Box" })
+  await expect(key.getByLabel("Public key", { exact: true })).toHaveValue(m12.sftpPublicKey)
   await page.keyboard.press("Escape")
-  await expect(change).toBeHidden()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(page.getByRole("cell", { name: "Box", exact: true })).toBeVisible()
   expect(planned[0]).toMatchObject({ input: { name: "Box", kind: "sftp", sftp: { host: "box.example.com", port: 23, user: "u1", basePath: "/backups", knownHosts: KNOWN } } })
 
@@ -244,6 +245,7 @@ test("a destination whose hosts never free it is deleted by keyboard, giving the
 test("an edit the controller refuses without a new key pair leads to its box, by keyboard", async ({ page }) => {
   let destinations = m12.destinationsRestored
   const planned: unknown[] = []
+  const changed = () => ({ ...changeOf("backups.destination.update", null), output: m12.destinationsDefault.find((d) => d.name === "Storage box") })
   await open(page, () => destinations)
   await page.route(/\/actions\/backups\.destination\.update\/v1\/plan$/, (route) => {
     const { newKeyPair } = (route.request().postDataJSON() as { input: { newKeyPair?: boolean } }).input
@@ -253,9 +255,9 @@ test("an edit the controller refuses without a new key pair leads to its box, by
   })
   await page.route(/\/actions\/backups\.destination\.update\/v1\/apply$/, (route) => {
     destinations = m12.destinationsDefault
-    return json(route, changeOf("backups.destination.update", null))
+    return json(route, changed())
   })
-  await page.route(/\/api\/v1\/changes\/change-backups\.destination\.update$/, (route) => json(route, changeOf("backups.destination.update", null)))
+  await page.route(/\/api\/v1\/changes\/change-backups\.destination\.update$/, (route) => json(route, changed()))
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(URL())
@@ -276,7 +278,7 @@ test("an edit the controller refuses without a new key pair leads to its box, by
   await expect(change.getByRole("button", { name: "Apply" })).toBeEnabled()
   await tabTo(page, change.getByRole("button", { name: "Apply" }))
   await page.keyboard.press("Enter")
-  await expect(change.getByTestId("change-done")).toBeVisible()
+  await expect(page.getByRole("dialog", { name: "Add this key for Storage box" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(way, "its work is done").toHaveCount(0)

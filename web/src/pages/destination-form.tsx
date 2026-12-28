@@ -81,7 +81,7 @@ function NewKeyPair({ checked, needed, errors, onChange }: { checked: boolean; n
         ) : (
           <p id={`${id}-note`} className="text-xs wrap-anywhere text-muted-foreground">
             {needed !== undefined && `Needed: ${needed}. `}
-            Once saved, Edit shows the public key: add it to the server at once, or backups fail.
+            Once saved, the public key is shown: add it to the server at once, or backups fail.
           </p>
         )}
       </div>
@@ -340,7 +340,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
                   />
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">Darkpanel makes a key pair; once saved, Edit shows its public key.</p>
+                <p className="text-xs text-muted-foreground">Darkpanel makes a key pair and shows its public key once saved.</p>
               )}
             </>
           )}
