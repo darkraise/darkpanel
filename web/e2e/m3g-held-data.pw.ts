@@ -17,7 +17,7 @@ const LONG_TUNNEL = `darkpanel-${"t".repeat(54)}`
 const FAILURE = `the controller could not read its database: open /var/lib/darkpanel/controller.db: ${"resource temporarily unavailable ".repeat(4)}(SQLITE_BUSY)`
 const OFFLINE_HOST_ID = "01JE00000000000000000000H2"
 const EXPOSED = `The NPM admin interface of ${LONG_NAME} is exposed at https://npm-admin.${"e".repeat(40)}.example.com.`
-const UNREADABLE = "Could not check whether the NPM admin UI is exposed on: db-1."
+const UNREADABLE = "Could not check whether the NPM admin UI is exposed on: db-1 (offline)."
 const UNCHECKED = "Could not check whether the NPM admin UI is exposed."
 
 function cfHost(id: string, name: string): Host {
