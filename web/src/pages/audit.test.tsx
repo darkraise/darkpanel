@@ -268,9 +268,10 @@ test("names what is gone as its deletion did, what is there as its list does, an
   expect(calls.filter((c) => /\.list\/v1\/read$/.test(c.path) && /notify|monitors|metrics/.test(c.path))).toHaveLength(0)
 })
 
-test("a container has its name with its short id behind it, in an entry without the name too", async () => {
+test("a container has its name with its short id behind it, in an entry without the name too, and the one it had at the time", async () => {
   const web = "0e1c0aa145b8".padEnd(64, "a")
   const gone = "702510d07997".padEnd(64, "b")
+  const renamed = "3f9b2c71d0aa".padEnd(64, "c")
   stubFetch({
     [AUDIT]: {
       body: {
@@ -279,6 +280,9 @@ test("a container has its name with its short id behind it, in an entry without 
             entry("a3", "docker.container.start", { hostId: "h1", input: { container: web }, object: "blog-web-1" }),
             entry("a2", "docker.container.stop", { hostId: "h1", input: { container: web } }),
             entry("a1", "docker.container.stop", { hostId: "h1", input: { container: gone } }),
+            entry("a0", "docker.container.stop", { hostId: "h1", input: { container: renamed } }),
+            entry("b9", "docker.container.start", { hostId: "h1", input: { container: renamed }, object: "blog-new" }),
+            entry("b8", "docker.container.stop", { hostId: "h1", input: { container: renamed }, object: "blog-old" }),
           ],
           nextBefore: null,
         },
@@ -289,6 +293,8 @@ test("a container has its name with its short id behind it, in an entry without 
   const named = await screen.findAllByLabelText("Object: blog-web-1 (0e1c0aa145b8)")
   expect(named.map((e) => e.title)).toEqual([web, web])
   expect(screen.getByLabelText("Object: 702510d07997").title).toBe(gone)
+  expect(screen.getAllByLabelText("Object: blog-new (3f9b2c71d0aa)")).toHaveLength(2)
+  expect(screen.getAllByLabelText("Object: blog-old (3f9b2c71d0aa)")).toHaveLength(1)
 })
 
 test("the entries stand under their days", async () => {
