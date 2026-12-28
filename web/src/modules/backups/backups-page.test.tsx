@@ -475,6 +475,22 @@ test("the kit downloads as a text file that names what a restore needs", () => {
 })
 
 describe("snapshots", () => {
+  test("are narrowed to a plan or a source", async () => {
+    render("read")
+    const user = userEvent.setup()
+    const table = await screen.findByRole("table", { name: "Snapshots" })
+    const sources = () => within(screen.getByRole("table", { name: "Snapshots" })).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[3]!.textContent)
+    expect(within(table).getAllByRole("row")).toHaveLength(5)
+    await user.click(screen.getByRole("combobox", { name: "Show" }))
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All snapshots", "Plan databases", "Plan nightly-files", "Database shop-db/shop", "Files /etc, /srv/www", "Files /srv/www", "Volume shop_uploads"])
+    await user.click(screen.getByRole("option", { name: "Plan nightly-files" }))
+    expect(sources()).toEqual(["/etc, /srv/www", "shop_uploads"])
+    expect(screen.getByText("2 of the 4 snapshots")).toBeTruthy()
+    await user.click(screen.getByRole("combobox", { name: "Show" }))
+    await user.click(screen.getByRole("option", { name: "Database shop-db/shop" }))
+    expect(sources()).toEqual(["shop-db/shop"])
+  })
+
   test("Browse is offered for files and volumes, not for a database", async () => {
     render("read")
     const table = await screen.findByRole("table", { name: "Snapshots" })

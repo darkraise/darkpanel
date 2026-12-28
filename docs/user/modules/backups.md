@@ -694,7 +694,8 @@ newest of that kind. The next weekly prune of a run frees the room.
 
 The snapshot list of a repository shows what restic holds there, newest
 first: when each snapshot was taken, the plan that took it, whether
-it holds files, a volume or a database, its source and its size. A snapshot
+it holds files, a volume or a database, its source and its size. **Show** narrows
+the list to one plan or one source, among the snapshots read so far. A snapshot
 a restore took of its target before overwriting it is marked with the plan
 it belongs to. Those that another host at the same repository took are marked
 "Other host". So are this host's own from before it was enrolled under a new

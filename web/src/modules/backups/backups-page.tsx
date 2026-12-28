@@ -354,6 +354,27 @@ function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string
   )
 }
 
+// An entry of the filter of the snapshots: what they have in common, and its name.
+interface Shared {
+  key: string
+  label: string
+  has: (s: Snapshot) => boolean
+}
+
+// sharedBy lists the plans and the sources of the snapshots, each once.
+function sharedBy(snapshots: Snapshot[]): Shared[] {
+  const found = new Map<string, Shared>()
+  for (const s of snapshots) {
+    const source = `${KIND_TEXT[s.kind]} ${sourceName(s)}`
+    if (s.plan !== undefined) found.set(`plan ${s.plan}`, { key: `plan ${s.plan}`, label: `Plan ${s.plan}`, has: (o) => o.plan === s.plan })
+    found.set(`source ${source}`, { key: `source ${source}`, label: source, has: (o) => `${KIND_TEXT[o.kind]} ${sourceName(o)}` === source })
+  }
+  const all = [...found.values()].sort((a, b) => a.label.localeCompare(b.label))
+  return [...all.filter((o) => o.key.startsWith("plan ")), ...all.filter((o) => o.key.startsWith("source "))]
+}
+
+const ALL = "all"
+
 function Snapshots({ hostId, repos, plans, onRestore }: { hostId: string; repos: Repo[]; plans: BackupPlan[]; onRestore?: (of: RestoreOf) => void }) {
   const [picked, setPicked] = useState<string | null>(null)
   const used = repos.find((r) => plans.some((p) => p.repo === r.destination)) ?? repos.find((r) => r.snapshots > 0) ?? repos[0]
@@ -364,7 +385,12 @@ function Snapshots({ hostId, repos, plans, onRestore }: { hostId: string; repos:
     queryFn: ({ pageParam }) => readAction<SnapshotPage>("backups.snapshot.list", 1, { repo, ...(pageParam !== "" && { cursor: pageParam }) }, hostId),
     getNextPageParam: (last) => ((last.cursor ?? "") === "" ? undefined : last.cursor),
   })
-  const snapshots = list.data?.pages.flatMap((p) => p.snapshots) ?? []
+  const read = list.data?.pages.flatMap((p) => p.snapshots) ?? []
+  const [wanted, setWanted] = useState(ALL)
+  const choices = sharedBy(read)
+  // Another repository, or one whose snapshots are gone, may not have what was chosen.
+  const chosen = choices.find((o) => o.key === wanted)
+  const snapshots = chosen === undefined ? read : read.filter(chosen.has)
   return (
     <section aria-labelledby="backup-snapshots" className="flex flex-col gap-3">
       <SectionTitle
@@ -391,6 +417,27 @@ function Snapshots({ hostId, repos, plans, onRestore }: { hostId: string; repos:
         }
       />
       <ReadState what="the snapshots" read={list} />
+      {choices.length > 2 && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Label htmlFor="snapshots-of">Show</Label>
+          <Select value={chosen?.key ?? ALL} onValueChange={setWanted}>
+            <SelectTrigger id="snapshots-of" className="w-72 max-w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All snapshots</SelectItem>
+              {choices.map((o) => (
+                <SelectItem key={o.key} value={o.key}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span role="status" aria-label="Snapshots shown" className="text-xs text-muted-foreground">
+            {chosen === undefined ? "" : `${snapshots.length} of the ${read.length} ${list.hasNextPage ? "newest" : "snapshots"}`}
+          </span>
+        </div>
+      )}
       {list.data === undefined ? null : snapshots.length === 0 ? (
         <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
       ) : (
@@ -405,7 +452,7 @@ function Snapshots({ hostId, repos, plans, onRestore }: { hostId: string; repos:
       {snapshots.some((s) => s.unconfirmed === true) && (
         <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>
       )}
-      <MorePages shown={snapshots.length} thing="snapshots" list={list} />
+      <MorePages shown={read.length} thing="snapshots" list={list} />
     </section>
   )
 }

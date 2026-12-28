@@ -276,7 +276,7 @@ describe("a new plan", () => {
     await add(userEvent.setup())
     expect(await screen.findByText("No Docker volume on this host.")).toBeTruthy()
     expect(await screen.findByText("No managed database instance on this host.")).toBeTruthy()
-    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(within(screen.getByRole("dialog")).queryByRole("combobox")).toBeNull()
   })
 
   test("with more repositories the plan goes into the one picked", async () => {
