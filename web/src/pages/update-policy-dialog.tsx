@@ -9,16 +9,7 @@ import { FormDialog } from "@/components/form-frame"
 import { HOSTS_QUERY_KEY, changeError, changeInProgress } from "@/api/client"
 import type { Channel, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
-
-const DAYS: [id: string, label: string][] = [
-  ["mon", "Monday"],
-  ["tue", "Tuesday"],
-  ["wed", "Wednesday"],
-  ["thu", "Thursday"],
-  ["fri", "Friday"],
-  ["sat", "Saturday"],
-  ["sun", "Sunday"],
-]
+import { DAYS } from "@/lib/update-policy"
 
 const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
 

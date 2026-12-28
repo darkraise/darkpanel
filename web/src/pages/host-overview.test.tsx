@@ -41,6 +41,18 @@ test.each<[string, Scope, Partial<Host>, string | null]>([
   expect(within(screen.getByRole("region", { name: "Agent" })).queryByText(/dials/i)?.textContent ?? null).toBe(want)
 })
 
+test.each<[Host["updatePolicy"], string | null]>([
+  [{ channel: "stable", schedule: null }, "Updates on demand, stable"],
+  [{ channel: "beta", schedule: { days: ["mon", "thu"], time: "03:15" } }, "Updates Mon, Thu from 03:15 UTC, beta"],
+  [{ channel: "stable", schedule: { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], time: "03:15" } }, "Updates daily from 03:15 UTC, stable"],
+  [null, null],
+  [undefined, null],
+])("the Agent tile says when the agent updates: %j", (updatePolicy, want) => {
+  stubFetch({ [STATUS]: { body: { output: { transactions: [] } } } })
+  renderWithProviders(<HostOverview host={makeHost({ updatePolicy })} />)
+  expect(within(screen.getByRole("region", { name: "Agent" })).queryByText(/^Updates /)?.textContent ?? null).toBe(want)
+})
+
 test("UI-4: a pending host says its agent has not reported and reads nothing", () => {
   const calls = stubFetch({})
   renderWithProviders(<HostOverview host={makeHost({ state: "pending", online: false, lastSeenAt: null, agentVersion: null, protocolVersion: null, os: null, arch: null })} />)

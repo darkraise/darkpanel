@@ -23,6 +23,7 @@ import { formatTime, formatUptime } from "@/lib/format"
 import { useNeeds } from "@/lib/needs"
 import { absence, tailscaleState } from "@/lib/not-installed"
 import { focusableScroller } from "@/lib/table"
+import { policyText } from "@/lib/update-policy"
 import { isOlder, useControllerVersion } from "@/lib/versions"
 import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
@@ -352,6 +353,7 @@ function dialled({ controllerAddress, state, isLocal }: Host): string | null {
 function AgentTile({ host }: { host: Host }) {
   const admin = useCanOnHost("admin")
   const dials = admin ? dialled(host) : null
+  const policy = admin ? policyText(host) : null
   const own = useControllerVersion()
   const behind = own !== null && host.agentVersion !== null && isOlder(host.agentVersion, own)
   return (
@@ -376,6 +378,7 @@ function AgentTile({ host }: { host: Host }) {
       <span className="font-mono text-sm tabular-nums break-all">{host.agentVersion ?? "Not reported"}</span>
       {!host.isLocal && own !== null && own === host.agentVersion && <span className="text-muted-foreground text-sm">The controller runs the same</span>}
       {host.protocolVersion !== null && <span className="text-muted-foreground text-sm">{`Protocol ${host.protocolVersion}`}</span>}
+      {policy !== null && <span className="text-muted-foreground text-sm">{policy}</span>}
       {dials !== null && <span className="text-muted-foreground text-sm wrap-anywhere">{dials}</span>}
     </Tile>
   )
