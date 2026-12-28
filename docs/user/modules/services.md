@@ -78,8 +78,12 @@ darkpanel services unit list --host web-1 --type service --state failed
 darkpanel services unit restart --host web-1 --unit nginx.service
 darkpanel services unit restart --host web-1 --unit ssh.service --confirmation ssh.service
 darkpanel services journal query --host web-1 --unit nginx.service --priority 3 --substring timeout
-darkpanel services journal-follow --host web-1 --unit nginx.service --lines 50
+darkpanel services journal-follow --host web-1 --unit nginx.service --lines 50 --follow
 ```
+
+`journal query` prints a line for each entry, the oldest first: its time in your
+time zone, its unit and process, and its message. `--json` has the entries as the
+API gives them, the newest first, with the time in microseconds since the epoch.
 
 `--since` and `--until` take epoch seconds. A message filter matches case
 insensitively and literally, never as a pattern. A journal query runs at most

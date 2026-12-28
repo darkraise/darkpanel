@@ -188,7 +188,7 @@ func (a *app) localRead(cmd *cobra.Command, def core.ActionDef, input json.RawMe
 		if err != nil {
 			return localError(err)
 		}
-		return a.show(cmd, nullOutput(out), secrets)
+		return a.showRead(cmd, def, nullOutput(out), secrets)
 	})
 }
 
