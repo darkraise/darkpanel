@@ -108,8 +108,14 @@ interface Entry {
   truncated: boolean
 }
 
+// The panel starts its stream after it is drawn, and what comes before has no listener.
+const following = (page: Page) => page.waitForFunction(() => (window as unknown as { __journal: { sources: { closed: boolean }[] } }).__journal.sources.some((s) => !s.closed))
+
 const journal = {
-  open: (page: Page) => page.evaluate(() => (window as unknown as { __journal: { open: () => void } }).__journal.open()),
+  open: async (page: Page) => {
+    await following(page)
+    await page.evaluate(() => (window as unknown as { __journal: { open: () => void } }).__journal.open())
+  },
   emit: (page: Page, entries: Entry[]) => page.evaluate((e) => (window as unknown as { __journal: { emit: (x: unknown[]) => void } }).__journal.emit(e), entries),
   drop: (page: Page) => page.evaluate(() => (window as unknown as { __journal: { drop: () => void } }).__journal.drop()),
   sources: (page: Page) => page.evaluate(() => (window as unknown as { __journal: { sources: { at: number; closed: boolean }[] } }).__journal.sources.map((s) => s.at)),
