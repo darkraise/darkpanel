@@ -271,7 +271,8 @@ func (a *xrAuth) Authenticate(ctx context.Context, c auth.Credentials) (auth.Ide
 }
 
 // TestExtensionStreamPassive: requests for a contributed stream route
-// authenticate passively, so an open stream never extends its session;
+// authenticate passively, so an open stream never extends its session, and so does
+// one that a page sends while nobody uses it;
 // other contributed routes do not.
 func TestExtensionStreamPassive(t *testing.T) {
 	h := newHarness(t)
@@ -287,22 +288,28 @@ func TestExtensionStreamPassive(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		path    string
-		passive bool
+		path       string
+		unattended bool
+		passive    bool
 	}{
-		{"/api/v1/xr/i1/follow", true},
-		{"/api/v1/xr/i1", false},
-		{"/api/v1/changes", false},
+		{"/api/v1/xr/i1/follow", false, true},
+		{"/api/v1/xr/i1", false, false},
+		{"/api/v1/changes", false, false},
+		{"/api/v1/changes", true, true},
 	} {
 		a.mu.Lock()
 		a.passive = nil
 		a.mu.Unlock()
-		srv.Handler().ServeHTTP(httptest.NewRecorder(), withToken(request("GET", tc.path, ""), "any"))
+		r := withToken(request("GET", tc.path, ""), "any")
+		if tc.unattended {
+			r.Header.Set(unattendedHeader, "1")
+		}
+		srv.Handler().ServeHTTP(httptest.NewRecorder(), r)
 		a.mu.Lock()
 		got := a.passive
 		a.mu.Unlock()
 		if len(got) == 0 || got[0] != tc.passive {
-			t.Errorf("GET %s authenticated with Passive %v, want %v", tc.path, got, tc.passive)
+			t.Errorf("GET %s, unattended %v, authenticated with Passive %v, want %v", tc.path, tc.unattended, got, tc.passive)
 		}
 	}
 }

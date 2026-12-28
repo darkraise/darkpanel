@@ -24,6 +24,7 @@ import type {
   Step,
   TokenList,
 } from "./types"
+import { presenceHeader } from "@/lib/presence"
 
 const CSRF_HEADER = "X-CSRF-Token"
 
@@ -124,7 +125,7 @@ export function request<T>(method: string, path: string, body?: unknown, signal?
 
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const startedIn = generation
-  const headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json" }
+  const headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json", ...presenceHeader() }
   if (UNSAFE_METHODS.has(method) && csrfToken !== null) headers[CSRF_HEADER] = csrfToken
   let res: Response
   try {
@@ -158,7 +159,7 @@ async function refusal(res: Response, startedIn: number): Promise<ApiError> {
 export function rawRequest(method: string, path: string, init: { body?: Blob; signal?: AbortSignal; codeFor?: string } = {}): Promise<Response> {
   return withStepUp(init.codeFor ?? path, async () => {
     const startedIn = generation
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = presenceHeader()
     if (init.body !== undefined) headers["Content-Type"] = "application/octet-stream"
     if (UNSAFE_METHODS.has(method) && csrfToken !== null) headers[CSRF_HEADER] = csrfToken
     let res: Response

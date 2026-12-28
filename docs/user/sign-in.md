@@ -110,6 +110,14 @@ Continue as asks for the code, and no device signs in without one. Each right
 code still remembers its device, so turning the switch off lets those devices
 sign in without a code.
 
+## How long a sign-in lasts
+
+A sign-in ends one hour after its last use, and 12 hours after it began at the
+latest. Clicks, keys, touches and scrolling count as use. A page that is only
+open does not count, although it refreshes itself: a screen left on for
+watching signs out after an hour too. Monitors, alerts, backups and jobs go on
+without anybody signed in.
+
 ## Your own password and code
 
 Both are changed on the controller's host, as root, and never in the web

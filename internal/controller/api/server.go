@@ -344,6 +344,10 @@ func streamRoute(r *http.Request) bool {
 		(seg[5] == "streams" || seg[5] == "channels") && seg[6] != "" && seg[7] != ""
 }
 
+// unattendedHeader marks a request of a page that nobody has used for a minute. It
+// can only shorten its own session, so nothing else has to vouch for it.
+const unattendedHeader = "X-Darkpanel-Unattended"
+
 func safeMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
 }
@@ -351,7 +355,8 @@ func safeMethod(method string) bool {
 // identify authenticates r. When an Authorization header is present only
 // its bearer token counts and the cookie is never read (spec section 9). A
 // stream request is authenticated passively (streamRoute, and the
-// contributed stream routes), and so is a file transfer (transferRoute).
+// contributed stream routes), and so are a file transfer (transferRoute) and a
+// request that the page sent by itself while nobody used it (unattendedHeader).
 func (s *Server) identify(r *http.Request) (caller, error) {
 	var session string
 	if ck, err := r.Cookie(sessionCookieName(r)); err == nil {
@@ -361,7 +366,7 @@ func (s *Server) identify(r *http.Request) (caller, error) {
 		Authorization: r.Header.Values("Authorization"),
 		Session:       session,
 		Source:        clientAddr(r),
-		Passive:       streamRoute(r) || transferRoute(r) || s.extensionStreamRoute(r),
+		Passive:       streamRoute(r) || transferRoute(r) || s.extensionStreamRoute(r) || r.Header.Get(unattendedHeader) != "",
 	})
 	if err != nil {
 		return caller{}, err

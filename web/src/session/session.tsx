@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { ApiError, request, sessionGeneration, setCsrfRejectedHandler, setCsrfToken, setUnauthorizedHandler } from "@/api/client"
 import type { Session } from "@/api/types"
+import { watchPresence } from "@/lib/presence"
 import { isAdmin } from "./can"
 import { SessionContext, type SessionState } from "./session-context"
 import { useSession } from "./use-session"
@@ -78,6 +79,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setCsrfRejectedHandler(null)
     }
   }, [setSession, replaceSession])
+
+  const signedIn = state.session !== null
+  useEffect(() => {
+    if (!signedIn) return
+    return watchPresence(() => void request("GET", "/api/v1/auth/session").catch(() => undefined))
+  }, [signedIn])
 
   const value = useMemo(() => ({ ...state, setSession, logout }), [state, setSession, logout])
   return <SessionContext value={value}>{children}</SessionContext>
