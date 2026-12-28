@@ -928,9 +928,9 @@ func TestDataServiceTemplates(t *testing.T) {
 		body  string
 	}{
 		{core.NotifyFacts{ChangeID: "01J", State: core.StateReverted, ErrorCode: "docker.registry_refused"},
-			" The reason: " + errcode.DockerRegistryRefused.Title() + " (docker.registry_refused). What ran before runs again. The page of change 01J says more."},
+			" The reason: " + errcode.DockerRegistryRefused.Title() + " (docker.registry_refused). It was put back to what was there before. The page of change 01J says more."},
 		{core.NotifyFacts{ChangeID: "01J", State: core.StateReverted, ErrorCode: string(errcode.Unavailable)},
-			" Its containers did not run healthy in time, or it did not end in time. What ran before runs again. The page of change 01J says more."},
+			" Most often that is because its containers did not run healthy in time. It was put back to what was there before. The page of change 01J says more."},
 		{core.NotifyFacts{ChangeID: "01J", State: core.StateNeedsRepair, ErrorCode: string(errcode.NeedsRepair)},
 			" It could not be put back, and its change needs repair. The page of change 01J says more."},
 		{core.NotifyFacts{ChangeID: "01J", State: core.StateFailed, ErrorCode: "code.of.tomorrow"}, " The error is code.of.tomorrow. The page of change 01J says more."},

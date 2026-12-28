@@ -186,7 +186,7 @@ func automatic(f core.NotifyFacts) string {
 	switch code := errcode.Code(f.ErrorCode); {
 	case f.ErrorCode == "" || code == errcode.NeedsRepair:
 	case code == errcode.Unavailable && f.ChangeID != "":
-		s = " Its containers did not run healthy in time, or it did not end in time."
+		s = " Most often that is because its containers did not run healthy in time."
 	case code.Known():
 		s = " The reason: " + code.Title() + " (" + f.ErrorCode + ")."
 	default:
@@ -194,7 +194,7 @@ func automatic(f core.NotifyFacts) string {
 	}
 	switch f.State {
 	case core.StateReverted:
-		s += " What ran before runs again."
+		s += " It was put back to what was there before."
 	case core.StateNeedsRepair:
 		s += " It could not be put back, and its change needs repair."
 	}
