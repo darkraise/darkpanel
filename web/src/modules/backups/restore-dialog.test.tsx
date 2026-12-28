@@ -240,7 +240,7 @@ describe("in place", () => {
     expect(within(form).getByText("The whole volume, not only /2026/12: a part is restored alone only as a copy.")).toBeTruthy()
   })
 
-  test("a database goes over itself, or into a new one when it is named", async () => {
+  test("a database goes over itself, or into a new one, which nothing calls overwritten", async () => {
     const { user, planned, finish } = setup()
     const form = await restore(user, "4f9c2a1b")
     await user.click(mode("Restore in place"))
@@ -248,11 +248,14 @@ describe("in place", () => {
     for (const text of ["Tables in the dump lose what was added to them since, such as indexes and triggers.", "Tables and other objects that are not in the dump stay.", "The review names partitions that do not."]) {
       expect(within(warning).getByText(text)).toBeTruthy()
     }
-    await user.type(screen.getByLabelText("New database name (optional)"), "Shop")
-    expect(within(form).getByText("Use lower case letters, digits and underscores, at most 63")).toBeTruthy()
-    await user.clear(screen.getByLabelText("New database name (optional)"))
-    await user.type(screen.getByLabelText("New database name (optional)"), "shop_restored")
+    expect(screen.queryByLabelText("New database name")).toBeNull()
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Restore a copy", "Restore into a new database", "Restore in place"])
+    await user.click(mode("Restore into a new database"))
     expect(within(form).queryByText("Database shop on shop-db is overwritten")).toBeNull()
+    await user.type(screen.getByLabelText("New database name"), "Shop")
+    expect(within(form).getByText("Use lower case letters, digits and underscores, at most 63")).toBeTruthy()
+    await user.clear(screen.getByLabelText("New database name"))
+    await user.type(screen.getByLabelText("New database name"), "shop_restored")
     expect(within(form).getByText("Restoring into a new database asks for your authenticator code first.")).toBeTruthy()
     await review(user)
     await apply(user, "nightly-files")
@@ -367,7 +370,7 @@ describe("superuser rights", () => {
   const ticked = () => box()?.getAttribute("aria-checked")
   const objects = () => screen.queryByRole("region", { name: "Objects that need superuser rights" })
   const ofShop = { repo: "dst-01", snapshot: "4f9c2a1b7d55", kind: "database" }
-  const newName = () => screen.getByLabelText("New database name (optional)")
+  const newName = () => screen.getByLabelText("New database name")
   const notBusy = () => waitFor(() => expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("false"))
 
   async function refuse(user: User) {
@@ -456,10 +459,11 @@ describe("superuser rights", () => {
     await restore(user, SHOP)
     await refuse(user)
     await user.click(box()!)
+    await user.click(mode("Restore into a new database"))
     await user.type(newName(), "shop_copy")
     expect(box()).toBeNull()
     expect(objects()).toBeNull()
-    await user.clear(newName())
+    await user.click(mode("Restore in place"))
     expect(box()).toBeNull()
     await review(user)
     await screen.findByText("This dump needs superuser rights")
@@ -478,7 +482,7 @@ describe("superuser rights", () => {
     const { user } = setup({ [SNAPSHOTS]: ok({ snapshots: snapshotsRefused }) })
     await restore(user, SHOP)
     await user.click(mode("Restore in place"))
-    const again = [() => user.type(newName(), "s"), () => user.clear(newName()), () => user.click(mode("Restore a copy")).then(() => user.click(mode("Restore in place")))]
+    const again = [() => user.click(mode("Restore into a new database")), () => user.type(newName(), "s"), () => user.clear(newName()), () => user.click(mode("Restore a copy")).then(() => user.click(mode("Restore in place")))]
     for (const change of again) {
       await user.click(box()!)
       expect(ticked()).toBe("true")
@@ -495,6 +499,7 @@ describe("superuser rights", () => {
     await user.click(mode("Restore in place"))
     await review(user)
     await waitFor(() => expect(asked).toHaveLength(1))
+    await user.click(mode("Restore into a new database"))
     await user.type(newName(), "shop_copy")
     await notBusy()
     await act(async () => answer(refusal(restoreRefusals.superuser)))
@@ -607,6 +612,7 @@ describe("superuser rights", () => {
     expect(within(form).getByText("The last restore needed superuser rights").parentElement!.textContent).toContain(restoreFailures.superuser.message)
     expect(refused(), "nothing was refused just now").toBeNull()
     expect(ticked()).toBe("false")
+    await user.click(mode("Restore into a new database"))
     await user.type(newName(), "shop_copy")
     expect(ticked()).toBe("false")
     await user.click(box()!)

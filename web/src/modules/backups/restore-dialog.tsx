@@ -91,7 +91,7 @@ function SnapshotSummary({ snapshot }: { snapshot: RestoreOf["snapshot"] }) {
 
 function ModeChoice({ modes, mode, onMode }: { modes: Mode[]; mode: Mode; onMode: (m: Mode) => void }) {
   return (
-    <RadioGroup value={mode} onValueChange={(m) => onMode(m as Mode)} orientation="horizontal" aria-label="Mode" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <RadioGroup value={mode} onValueChange={(m) => onMode(m as Mode)} orientation="horizontal" aria-label="Mode" className={`grid grid-cols-1 gap-2 ${modes.length === 2 ? "sm:grid-cols-2" : ""}`}>
       {modes.map((m) => (
         <Label
           key={m}
@@ -180,9 +180,11 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   // A volume goes back in place only whole.
   const partOfVolume = kind === "volume" && folder !== undefined && folder !== "/"
   // Unconfirmed users and grants are restored only as a copy.
-  const other: Mode | null = kind === null || partOfVolume || (unconfirmed && kind === "globals") ? null : unconfirmed && kind === "database" ? "new" : "inplace"
+  const modes: Mode[] = ["copy"]
+  if (kind === "database") modes.push("new")
+  if (kind !== null && !partOfVolume && !(unconfirmed && (kind === "globals" || kind === "database"))) modes.push("inplace")
 
-  const [picked, setPicked] = useState<Mode>("copy")
+  const [mode, setMode] = useState<Mode>("copy")
   const [pathsText, setPathsText] = useState(folder === undefined || folder === "/" ? "" : folder)
   const [newName, setNewName] = useState("")
   const [submitted, setSubmitted] = useState(false)
@@ -199,17 +201,15 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   const [superuser, setSuperuser] = useState(false)
   const { asking } = useStepUp()
 
-  const named = picked !== "copy" && kind === "database"
-  const offered = named && (needs !== null || snapshot.superuserNeeded !== undefined)
-  // A name turns a restore in place into one into a new database.
-  const mode: Mode = named && newName !== "" ? "new" : picked
+  const named = mode === "new"
+  const offered = mode !== "copy" && kind === "database" && (needs !== null || snapshot.superuserNeeded !== undefined)
   const takesPaths = kind === null || kind === "files" || (kind === "volume" && mode === "copy")
   const paths = takesPaths ? distinct(pathsText) : []
   const pathsProblem = paths.some((p) => !p.startsWith("/")) ? "Use absolute paths, one on each line" : paths.length > MAX_PATHS ? `Use at most ${MAX_PATHS} paths` : undefined
   const pathsError = pathsProblem ?? refused.paths
   let nameProblem: string | undefined
   if (named && newName !== "" && !DATABASE_NAME.test(newName)) nameProblem = "Use lower case letters, digits and underscores, at most 63"
-  if (picked === "new" && newName === "") nameProblem = "Enter a name"
+  if (named && newName === "") nameProblem = "Enter a name"
   const nameError = (submitted || newName !== "" ? nameProblem : undefined) ?? refused.newName
 
   const plan = useMutation({
@@ -217,7 +217,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
       const input = { repo, snapshot: snapshot.id, ...(paths.length > 0 && { paths }) }
       return mode === "copy"
         ? planAction("backups.restore.copy", 1, input, hostId)
-        : planAction("backups.restore.inplace", 1, { ...input, kind, ...(mode === "new" && { newName }), ...(offered && superuser && { superuser }) }, hostId)
+        : planAction("backups.restore.inplace", 1, { ...input, kind, ...(named && { newName }), ...(offered && superuser && { superuser }) }, hostId)
     },
   })
   const slow = useSlow(plan.isPending && !asking)
@@ -303,12 +303,12 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
         </Alert>
       )}
       {partOfVolume && <p className="text-sm">Part of a volume is restored as a copy. Only a whole volume goes back in place.</p>}
-      {other !== null && (
+      {modes.length > 1 && (
         <ModeChoice
-          modes={["copy", other]}
-          mode={picked}
+          modes={modes}
+          mode={mode}
           onMode={(m) => {
-            setPicked(m)
+            setMode(m)
             startOver()
           }}
         />
@@ -334,9 +334,9 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
           </p>
         </div>
       )}
-      {named && full !== null && (
+      {named && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor="restore-name">{picked === "new" ? "New database name" : "New database name (optional)"}</Label>
+          <Label htmlFor="restore-name">New database name</Label>
           <Input
             id="restore-name"
             value={newName}
@@ -351,7 +351,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             aria-describedby="restore-name-note"
           />
           <p id="restore-name-note" className={nameError !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs wrap-anywhere text-muted-foreground"}>
-            {nameError ?? (picked === "new" ? "No database of the instance may have it." : `With a name, the dump goes into a new database and ${full.source.slice(full.source.indexOf("/") + 1)} stays as it is.`)}
+            {nameError ?? "No database of the instance may have it."}
           </p>
         </div>
       )}

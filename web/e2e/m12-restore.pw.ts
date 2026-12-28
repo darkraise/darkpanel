@@ -120,6 +120,7 @@ test("restore a database that needs superuser rights by keyboard", async ({ page
   const box = form.getByRole("checkbox", { name: "Restore with superuser rights" })
   await tabTo(page, form.getByRole("radio", { name: "Restore a copy" }))
   await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("ArrowRight")
   await expect(form.getByRole("radio", { name: "Restore in place" })).toBeChecked()
   await expect(box).toHaveCount(0)
   await press(page, form.getByRole("button", { name: "Review change" }))

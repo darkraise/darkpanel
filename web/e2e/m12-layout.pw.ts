@@ -582,6 +582,7 @@ for (const theme of THEMES) {
       await tall("review")
       await open("4f9c2a1b", "Restore in place")
       await tall("database")
+      await open("4f9c2a1b", "Restore into a new database")
       await name.fill("shop_restored")
       await tall("database-new")
       answer.refusal = { type: "about:blank", title: "Invalid input", status: 400, detail: "instance shop-db already has a database shop; choose a name no database has", code: "request.invalid_input", errors: [{ path: "/newName", message: "instance shop-db already has a database shop; choose a name no database has" }] }
@@ -620,7 +621,7 @@ for (const theme of THEMES) {
       await expect(page.getByRole("dialog", { name: "Restored in place" })).toBeVisible()
       await shot("finished-in-place")
       answer.ended = { state: "completed", output: m12.restoreNewDatabaseResult }
-      await open("4f9c2a1b", "Restore in place")
+      await open("4f9c2a1b", "Restore into a new database")
       await name.fill("shop_restored")
       await apply()
       await expect(page.getByRole("dialog", { name: "Restored into a new database" })).toBeVisible()
@@ -666,6 +667,7 @@ for (const theme of THEMES) {
       await expect(form.getByText(m12.restoreRefusals.users.detail)).toBeVisible()
       await tall("superuser-and-users")
       answer.refusal = m12.restoreRefusals.superuser
+      await form.getByRole("radio", { name: "Restore into a new database" }).click()
       await page.getByLabel(/^New database name/).fill("shop_copy")
       await review()
       await expect(box).toBeVisible()
@@ -697,7 +699,7 @@ for (const theme of THEMES) {
 
       for (const [state, diff] of [["in-place", m12.restorePlans.inPlace], ["new-database", m12.restorePlans.newDatabase], ["superuser", m12.restorePlans.superuser], ["worst", m12.restorePlans.worst]] as const) {
         answer.diff = diff
-        await inPlace()
+        await open("4f9c2a1b", state === "new-database" ? "Restore into a new database" : "Restore in place")
         if (state === "new-database") await page.getByLabel(/^New database name/).fill("shop_copy")
         await review()
         await expect(page.getByLabel("Planned changes")).toContainText(diff[0]!.text)

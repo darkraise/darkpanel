@@ -728,16 +728,16 @@ after 2 minutes.
 
 ### Restoring a snapshot
 
-Press **Restore** on a snapshot of the **Backups** tab. While you browse one, press
-**Restore** beside a file or a folder, or **Restore this folder**, which fill in the
-path. The dialog
-opens on **Restore a copy**; **Restore in place** says what it overwrites
-first. For files, name the paths to restore, one on each line, or leave the
-field empty for the whole snapshot. **Review change** shows the plan; a path or
-a name the host refuses is marked at its field. While the restore runs you can
-close the dialog: it goes on, and a message tells how it ended while the tab is
-open. A page of a snapshot opened by its address does not know what the
-snapshot holds, so it offers a copy only.
+Press **Restore** on a snapshot of the **Backups** tab. While you browse one,
+press **Restore** beside a file or a folder, or **Restore this folder**, which
+fill in the path. The dialog opens on **Restore a copy**. A database can also go
+**into a new database**, which you name and which changes no other one. **Restore
+in place** says what it overwrites first. For files, name the paths to restore,
+one on each line, or leave the field empty for the whole snapshot. **Review
+change** shows the plan; a path or a name the host refuses is marked at its field.
+While the restore runs you can close the dialog: it goes on, and a message tells
+how it ended while the tab is open. A page of a snapshot opened by its address
+does not know what the snapshot holds, so it offers a copy only.
 
 ### Restoring a copy
 
