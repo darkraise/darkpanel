@@ -719,7 +719,7 @@ func TestDNSUndoWindow(t *testing.T) {
 
 	first = add("txt.example.com", a)
 	later = add("txt.example.com", `"type":"TXT","content":"x"`)
-	if got, want := r.undoRefused(first.ID), "core.undo_conflict: lock cloudflare.dns:txt.example.com was taken by a later change"; got != want {
+	if got, want := r.undoRefused(first.ID), "core.undo_conflict: lock cloudflare.dns:txt.example.com was taken by a later change, cloudflare.record.create (change "+later.ID+"); undo that one first, or make the change you need instead"; got != want {
 		t.Errorf("after a change of another record on the name: %s\nwant %s", got, want)
 	}
 	r.undo(later.ID)
