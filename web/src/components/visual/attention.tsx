@@ -37,7 +37,7 @@ export function NeedList({ needs, pending }: { needs: Need[]; pending?: boolean 
 // or a calm line. It says that all is well only when everything was asked for.
 export function Attention({ needs, pending, unknown, marked, retry, retrying, reads }: Needs & { reads: boolean }) {
   const missed = unknown.length > 0 && !pending && (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <StatusDot status="off" label="Unknown" />
         {`Could not check: ${unknown.join(", ")}`}
@@ -51,7 +51,7 @@ export function Attention({ needs, pending, unknown, marked, retry, retrying, re
   )
   if (needs.length > 0)
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <NeedList needs={needs} pending={pending} />
         {missed}
       </div>
