@@ -270,7 +270,8 @@ see.
   host than a moment before, and then changes nothing.
 - `darkpanel change undo <id>` takes a change back, and so does **Undo** on its
   page. Not every action has such an undo: where it has none, the page shows no
-  **Undo**, and the command says so. It names the action that takes the change
+  **Undo**, and the command says so. A change that failed and put everything back
+  has none either: its page says "Nothing left to undo". The command names the action that takes the change
   back, when there is one. A change with a revert timer is reverted before it is
   confirmed; after that its action has to be run again with the old values.
 

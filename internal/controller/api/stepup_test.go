@@ -234,6 +234,22 @@ func TestChangeSaysThatItHasNoUndo(t *testing.T) {
 	}
 }
 
+// A failure that put itself back leaves nothing that an undo could take back.
+func TestChangeSaysThatNothingIsLeftToUndo(t *testing.T) {
+	h := newHarnessWith(t, jobs.Module())
+	admin := core.Principal{Actor: "user:a", UserID: "a", Access: core.Access{Hosts: map[string]core.Scope{"h1": core.ScopeAdmin}}}
+	for _, c := range []struct {
+		state string
+		left  bool
+		want  bool
+	}{{core.StateFailed, false, true}, {core.StateFailed, true, false}, {core.StateCompleted, false, false}, {core.StateNeedsRepair, false, false}} {
+		got := h.srv.changeFor(admin, core.ChangeView{ID: "c1", HostID: "h1", Action: "jobs.job.delete", Version: 1, Class: core.ClassCompensable, State: c.state, NothingLeft: !c.left})
+		if got.NothingLeft != c.want || got.NoUndo != c.want {
+			t.Errorf("a change that is %s, something left: %t: nothingLeft %t and noUndo %t, want %t", c.state, c.left, got.NothingLeft, got.NoUndo, c.want)
+		}
+	}
+}
+
 func TestRevertAndRepairNeedStepUp(t *testing.T) {
 	var calls int
 	h := stepUpChanges(t, core.StatePending, map[string]string{

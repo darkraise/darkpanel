@@ -155,7 +155,8 @@ function ChangeErrorAlert({ action, error }: { action: string; error: ChangeErro
   )
 }
 
-function classText({ class: kind, noUndo }: Change): string {
+function classText({ class: kind, noUndo, nothingLeft }: Change): string {
+  if (nothingLeft === true) return "Nothing left to undo"
   if (kind === "irreversible" || (kind === "compensable" && noUndo === true)) return "Cannot be undone"
   if (kind === "compensable") return "Can be undone"
   if (kind === "revertible") return "Reverts unless confirmed"

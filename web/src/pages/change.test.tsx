@@ -318,6 +318,15 @@ test.each([
   await waitFor(() => expect(document.activeElement).toBe(holder()))
 })
 
+test("a failure that put itself back says so and offers no undo", async () => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ class: "compensable", state: "failed", compensatedBy: null, noUndo: true, nothingLeft: true }) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+  })
+  await screen.findByLabelText("Kind: Nothing left to undo")
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+})
+
 test("a change says in words what it did to what, and keeps the ids as facts", async () => {
   const calls = cpgRender({
     "GET /api/v1/changes/c1": { body: cpgChange({ action: "backups.destination.delete", class: "irreversible", hostId: null, state: "completed", error: null, compensatedBy: null }) },

@@ -590,7 +590,8 @@ const changeColumns = `id, host_id, action, version, class, compensated_by, acto
 	revert_deadline, output_json, error_code, error_message, created_at, updated_at,
 	parent_change_id, recovery_owner, repaired_by, repair_outcome, override_json, error_cause, input_json,
 	(SELECT coalesce(nullif(p.object, ''), CASE WHEN p.host_id = '' THEN p.confirmation END, '')
-	 FROM core_plans p WHERE p.id = core_changes.plan_id)`
+	 FROM core_plans p WHERE p.id = core_changes.plan_id),
+	NOT EXISTS (SELECT 1 FROM core_effects e WHERE e.change_id = core_changes.id AND e.state IN (` + leftStates + `))`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -603,7 +604,7 @@ func scanChange(s scanner) (core.ChangeView, error) {
 	var input string
 	if err := s.Scan(&v.ID, &v.HostID, &v.Action, &v.Version, &class, &v.CompensatedBy, &v.Actor, &v.State,
 		&deadline, &output, &code, &msg, &created, &updated,
-		&parent, &v.Owner, &repairedBy, &outcome, &override, &cause, &input, &object); err != nil {
+		&parent, &v.Owner, &repairedBy, &outcome, &override, &cause, &input, &object, &v.NothingLeft); err != nil {
 		return v, err
 	}
 	if v.Object = object.String; v.Object == "" {

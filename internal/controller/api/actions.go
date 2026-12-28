@@ -93,9 +93,10 @@ type changeResponse struct {
 	RepairOutcome  *string         `json:"repairOutcome"`
 	Override       json.RawMessage `json:"override"`
 	CompositeUndo  bool            `json:"compositeUndo,omitempty"`
-	Object         string          `json:"object,omitempty"`     // what it is about, by name where one is known
-	NoUndo         bool            `json:"noUndo,omitempty"`     // compensable, but its action has no undo handler
-	NeedsAdmin     bool            `json:"needsAdmin,omitempty"` // only an admin may decide, undo or repair it, see authorizeChange
+	Object         string          `json:"object,omitempty"`      // what it is about, by name where one is known
+	NoUndo         bool            `json:"noUndo,omitempty"`      // compensable, but its action has no undo handler, or it failed and nothing is left to undo
+	NothingLeft    bool            `json:"nothingLeft,omitempty"` // it failed, and nothing that it did is left on the host
+	NeedsAdmin     bool            `json:"needsAdmin,omitempty"`  // only an admin may decide, undo or repair it, see authorizeChange
 }
 
 // changesResponse is a page of changes. MissingHosts are the hosts it may lack

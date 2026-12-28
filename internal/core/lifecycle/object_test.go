@@ -67,3 +67,31 @@ func TestAChangeSaysWhatItIsAbout(t *testing.T) {
 		}
 	}
 }
+
+// A failure that put itself back has nothing to undo, which the page and the
+// notification of it say.
+func TestAFailureSaysWhetherAnythingIsLeft(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	for input, want := range map[string]bool{`{"name":"a","value":"1","failApply":true}`: true, `{"name":"a","value":"1"}`: false} {
+		v, err := f.eng.Apply(ctx, alice, f.plan(alice, refAdd, input).PlanID, core.ApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := core.EffectSkipped
+		if !want {
+			state = core.EffectMade
+		}
+		if _, err := f.db.Writer().Exec(`INSERT INTO core_effects (change_id, seq, kind, resource, local, inverse_local, before_json, state,
+			created_at, updated_at) VALUES (?, 7, 'modify', 'x', 1, 1, '{}', ?, '', '')`, v.ID, state); err != nil {
+			t.Fatal(err)
+		}
+		if v, err = f.eng.Change(ctx, v.ID); err != nil || v.NothingLeft != want {
+			t.Errorf("%s: the change says that nothing is left: %t (%v), want %t", input, v.NothingLeft, err, want)
+		}
+		entries, err := f.journal.Entries(ctx, 0, 0)
+		if err != nil || entries[len(entries)-1].ChangeID != v.ID || entries[len(entries)-1].NothingLeft != want {
+			t.Errorf("%s: the journal ends with %+v (%v), want nothing left %t", input, entries[len(entries)-1], err, want)
+		}
+	}
+}

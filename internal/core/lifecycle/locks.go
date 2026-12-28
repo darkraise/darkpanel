@@ -353,6 +353,10 @@ func KeepUndoWindow(ctx context.Context, db *store.DB, changeID string) error {
 	return nil
 }
 
+// leftStates are the states of an effect that nothingLeft looks for, as SQL.
+const leftStates = "'" + string(core.EffectIntended) + "', '" + string(core.EffectMade) + "', '" +
+	string(core.EffectUndoing) + "', '" + string(core.EffectUnresolved) + "'"
+
 // nothingLeft reports whether no effect is left that a change may still have
 // made: none is intended, made, undoing or unresolved.
 func nothingLeft(effects []core.Effect) bool {

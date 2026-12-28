@@ -63,6 +63,7 @@ type (
 		CompositeUndo  bool             `json:"compositeUndo,omitempty"`
 		Object         string           `json:"object,omitempty"`
 		NoUndo         bool             `json:"noUndo,omitempty"`
+		NothingLeft    bool             `json:"nothingLeft,omitempty"`
 		NeedsAdmin     bool             `json:"needsAdmin,omitempty"`
 	}
 	applyWire struct {

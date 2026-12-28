@@ -271,7 +271,9 @@ func (s *Server) ownChange(p core.Principal, v core.ChangeView) changeResponse {
 	}
 	c := toChange(v)
 	def, ok := s.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version})
-	c.NoUndo = ok && v.Class == core.ClassCompensable && def.Handler.Inverse == nil
+	canUndo := ok && v.Class == core.ClassCompensable && def.Handler.Inverse != nil
+	c.NothingLeft = canUndo && v.State == core.StateFailed && v.NothingLeft
+	c.NoUndo = ok && v.Class == core.ClassCompensable && !canUndo || c.NothingLeft
 	c.NeedsAdmin = !ok || core.RequiredScope(def.Spec) == core.ScopeAdmin
 	return c
 }

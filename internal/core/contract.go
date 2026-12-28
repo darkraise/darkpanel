@@ -1174,6 +1174,9 @@ type JournalEntry struct {
 	ErrorCode string
 	Source    string // the acting principal's Source; empty for system actors
 	Object    string // the PlanOutcome.Object of the change; only a journal that is read has it
+	// NothingLeft says that no effect of the change is left on the host, such as
+	// after a failure that put itself back; only a journal that is read has it.
+	NothingLeft bool
 }
 
 // Journal appends lifecycle events inside the change's transaction.
@@ -1364,6 +1367,7 @@ type ChangeView struct {
 	Override                                 json.RawMessage // what a revert's connectivity exception overwrote
 	CompositeUndo                            bool            // a composite whose action sets ActionSpec.CompositeUndo
 	Object                                   string          // what the change is about, by name where one is known; "" for an older agent's
+	NothingLeft                              bool            // no effect of it is left to undo; false for an older agent's
 }
 
 // ChangeRef is a change as somebody saw it who then acts on it. Its id alone
