@@ -426,8 +426,9 @@ random delay but does not set it; the API and the CLI do. Its settings:
 - **Schedule:** a systemd calendar expression, `daily` by default, checked
   and read in the host's time zone as that of a
   [scheduled job](jobs.md#fields), whose web form too takes the five fields of
-  cron, and a random delay of up to 6 hours, 1 hour
-  by default.
+  cron, and a random delay of up to 6 hours. By default it is 1 hour,
+  10 minutes for a schedule of every hour or of several hours of a day, and none
+  for one that runs several times an hour, such as `*:0/15`.
 - **Retention:** snapshots to keep per period (last, hourly, daily, weekly,
   monthly, yearly); daily 7, weekly 4 and monthly 6 by default. They count what
   this plan stored of the sources it has now: see

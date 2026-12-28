@@ -1050,11 +1050,24 @@ func TestPlanRun(t *testing.T) {
 	}
 }
 
+// A delay of an hour would move the runs of a plan with a short schedule at random.
+func TestTheDefaultDelayFitsTheSchedule(t *testing.T) {
+	for schedule, want := range map[string]int{
+		"daily": 3600, "weekly": 3600, "*-*-* 02:30": 3600, "Mon..Fri 02:30:00 Europe/Berlin": 3600, "Sun *-*-01..07 04:00": 3600,
+		"hourly": 600, "*-*-* *:15": 600, "*:00:00": 600, "0/4:00": 600, "Mon..Fri 09..17:30": 600, "06,18:00": 600,
+		"minutely": 0, "*:0/2": 0, "*:*": 0, "*-*-* *:00/15:00": 0, "02:00,30": 0, "*:*:0/30": 0,
+	} {
+		if got := defaultDelay(schedule); got != want {
+			t.Errorf("a plan of %q is delayed by up to %d s, want %d", schedule, got, want)
+		}
+	}
+}
+
 func TestScheduleCheck(t *testing.T) {
 	r := newPlanRig(t)
 	ref := core.ActionRef{Name: ID + ".schedule.check", Version: 1}
 	out, err := r.engine.Read(context.Background(), agentAdmin, ref, []byte(`{"schedule":"daily"}`))
-	if want := `{"next":["2026-12-07T03:00:00Z","2026-12-08T03:00:00Z","2026-12-09T03:00:00Z"],"timeZone":"Europe/Berlin"}`; err != nil || string(out) != want {
+	if want := `{"defaultDelaySeconds":3600,"next":["2026-12-07T03:00:00Z","2026-12-08T03:00:00Z","2026-12-09T03:00:00Z"],"timeZone":"Europe/Berlin"}`; err != nil || string(out) != want {
 		t.Errorf("schedule.check of daily: %s, %v, want %s", out, err, want)
 	}
 	_, err = r.engine.Read(context.Background(), agentAdmin, ref, []byte(`{"schedule":"`+badSchedule+`"}`))

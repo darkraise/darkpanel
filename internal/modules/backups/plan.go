@@ -32,6 +32,7 @@ const (
 
 	defaultSchedule     = "daily"
 	defaultRandomDelay  = 3600
+	hourlyRandomDelay   = 600
 	maxRandomDelay      = 6 * 3600
 	defaultPlanTimeout  = 6 * 3600
 	minPlanTimeout      = 10 * 60
@@ -93,7 +94,7 @@ type PlanInput struct {
 	Sources            Sources    `json:"sources"`
 	Excludes           []string   `json:"excludes,omitempty" jsonschema:"maxItems=50" jsonschema_description:"restic exclude patterns, at most 50."`
 	Schedule           string     `json:"schedule,omitempty" jsonschema:"maxLength=256" jsonschema_description:"A systemd calendar expression; daily when omitted."`
-	RandomDelaySeconds *int       `json:"randomDelaySeconds,omitempty" jsonschema:"minimum=0,maximum=21600" jsonschema_description:"Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted."`
+	RandomDelaySeconds *int       `json:"randomDelaySeconds,omitempty" jsonschema:"minimum=0,maximum=21600" jsonschema_description:"Delay each run by up to this many seconds, at most 6 hours; when omitted 1 hour, 10 minutes for a schedule of each hour or of several hours of a day, and none for one that runs several times an hour."`
 	Retention          *Retention `json:"retention,omitempty" jsonschema_description:"Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted."`
 	TimeoutSeconds     int        `json:"timeoutSeconds,omitempty" jsonschema:"minimum=600,maximum=86400" jsonschema_description:"How long a run may take, 10 minutes to 24 hours; 6 hours when omitted."`
 }
@@ -203,14 +204,45 @@ func hostForms(roots []string) ([]string, error) {
 	return out, nil
 }
 
+// severalValues are what a part of a calendar expression has that is not one number.
+const severalValues = "*/,."
+
+// defaultDelay is the random delay of a plan that names none: it spreads the plans
+// of many hosts, and must not push a run past the next one. It goes by the
+// expression alone, since the time between two runs can change from one to the next,
+// and a plan and its apply have to come to the same.
+func defaultDelay(schedule string) int {
+	switch strings.TrimSpace(schedule) {
+	case "minutely":
+		return 0
+	case "hourly":
+		return hourlyRandomDelay
+	}
+	for _, part := range strings.Fields(schedule) {
+		hour, rest, ok := strings.Cut(part, ":")
+		if !ok {
+			continue
+		}
+		minute, _, _ := strings.Cut(rest, ":")
+		switch {
+		case strings.ContainsAny(minute, severalValues):
+			return 0
+		case strings.ContainsAny(hour, severalValues):
+			return hourlyRandomDelay
+		}
+	}
+	return defaultRandomDelay
+}
+
 // check validates in against the host and returns the plan it describes,
 // not yet enabled or created.
 func (m module) check(ctx context.Context, env core.Env, in PlanInput) (planRecord, error) {
 	p := planRecord{Slug: in.Slug, Repo: in.Repo, Sources: in.Sources, Excludes: in.Excludes, Schedule: in.Schedule,
-		RandomDelaySeconds: defaultRandomDelay, Retention: defaultRetention(), TimeoutSeconds: in.TimeoutSeconds}
+		Retention: defaultRetention(), TimeoutSeconds: in.TimeoutSeconds}
 	if p.Schedule == "" {
 		p.Schedule = defaultSchedule
 	}
+	p.RandomDelaySeconds = defaultDelay(p.Schedule)
 	if in.RandomDelaySeconds != nil {
 		p.RandomDelaySeconds = *in.RandomDelaySeconds
 	}
@@ -737,7 +769,7 @@ func (m module) planActions() []core.ActionDef {
 			Name: ID + ".plan.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
 			Summary: "List this host's backup plans: schedule, next run, last run and whether one runs now.",
 		}, planList{m: m}),
-		core.DefineRead[jobs.ScheduleInput, jobs.ScheduleCheck](core.ActionSpec{
+		core.DefineRead[jobs.ScheduleInput, ScheduleCheck](core.ActionSpec{
 			Name: ID + ".schedule.check", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeAdmin,
 			Summary: "Check a backup schedule and show its next three runs, before any random delay.",
 		}, scheduleCheck{m: m}),
@@ -748,9 +780,18 @@ func (m module) planActions() []core.ActionDef {
 // while the jobs module is off.
 type scheduleCheck struct{ m module }
 
-func (c scheduleCheck) Read(ctx context.Context, env core.Env, in jobs.ScheduleInput) (jobs.ScheduleCheck, error) {
+// ScheduleCheck is the answer of backups.schedule.check.
+type ScheduleCheck struct {
+	Next []string `json:"next"`
+	// TimeZone is optional: an older agent leaves it out, and the default delay too.
+	TimeZone            string `json:"timeZone,omitempty" jsonschema_description:"The host's time zone, in which systemd reads an expression that names none; left out when it is not known."`
+	DefaultDelaySeconds *int   `json:"defaultDelaySeconds,omitempty" jsonschema:"nullable" jsonschema_description:"The random delay of a new plan with this schedule that names none."`
+}
+
+func (c scheduleCheck) Read(ctx context.Context, env core.Env, in jobs.ScheduleInput) (ScheduleCheck, error) {
 	next, err := jobs.CheckSchedule(ctx, env, in.Schedule)
-	return jobs.ScheduleCheck{Next: next, TimeZone: c.m.d.zone()}, err
+	delay := defaultDelay(in.Schedule)
+	return ScheduleCheck{Next: next, TimeZone: c.m.d.zone(), DefaultDelaySeconds: &delay}, err
 }
 
 // planWrite is backups.plan.create and backups.plan.update.

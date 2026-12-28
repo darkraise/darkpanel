@@ -72,6 +72,13 @@ afterEach(() => {
 })
 
 describe("a new plan", () => {
+  test("says the delay that the host gives a plan with a short schedule", async () => {
+    render({ [CHECK]: ok({ ...scheduleNext, defaultDelaySeconds: 600 }) })
+    await add(userEvent.setup())
+    await nextRuns()
+    expect(screen.getByText("Each starts up to 10 minutes later.")).toBeTruthy()
+  })
+
   test("takes paths, a volume whose containers stop, a database and the agent's defaults", async () => {
     const planned = render()
     const user = userEvent.setup()

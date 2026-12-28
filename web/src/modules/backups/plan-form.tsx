@@ -145,7 +145,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const settled = useSettled(wanted, 400)
   const check = useQuery({
     queryKey: ["resource", hostId, "backups.schedule.check", settled],
-    queryFn: () => readAction<{ next: string[]; timeZone?: string }>("backups.schedule.check", 1, { schedule: settled }, hostId),
+    queryFn: () => readAction<{ next: string[]; timeZone?: string; defaultDelaySeconds?: number | null }>("backups.schedule.check", 1, { schedule: settled }, hostId),
     enabled: settled !== "",
     retry: false,
   })
@@ -205,7 +205,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const keepError = shown("keep", true)
   const minutesError = shown("minutes", true)
   const keepsLess = plan !== undefined && errors.keep === undefined && PERIODS.some((p) => Number(keep[p]) < (plan.retention[p] ?? 0))
-  const delay = plan?.randomDelaySeconds ?? DEFAULT_DELAY
+  const delay = plan?.randomDelaySeconds ?? check.data?.defaultDelaySeconds ?? DEFAULT_DELAY
 
   function submit() {
     setSubmitted(true)
