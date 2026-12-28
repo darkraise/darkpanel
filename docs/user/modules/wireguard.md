@@ -126,6 +126,11 @@ host what else it has:
 - **Other interfaces** lists the WireGuard interfaces that were made outside
   Darkpanel. It leaves them alone.
 
+An admin turns the module off for a host with **Turn off WireGuard** below this
+tab, or with `darkpanel module disable --host-id <id> --module-id wireguard`.
+The host's networks go on as they are, and changes to them wait until the module
+is on again.
+
 ### Networks
 
 **Create network** asks for a name and the hosts. It asks every host first, for
