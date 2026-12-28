@@ -1,9 +1,10 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { onlineManager } from "@tanstack/react-query"
+import { onlineManager, useQuery } from "@tanstack/react-query"
 import { Route, Routes } from "react-router"
 import { expect, test, vi } from "vitest"
 import type { Host, ListenerState, Session } from "@/api/types"
+import { changeQueryKey, getChange } from "@/api/client"
 import { applyBrand } from "@/brand"
 import { ModuleIcon } from "@/components/visual/module-icon"
 import { npInstance } from "@/modules/npm/fixtures"
@@ -12,7 +13,7 @@ import type { InstancesOutput } from "@/modules/npm/types"
 import { RequireSession, SessionProvider } from "@/session/session"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { EvtSource } from "@/test/evt-source"
-import { memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { makeChange, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { Shell } from "./shell"
 
 const session: Session = {
@@ -36,6 +37,7 @@ function renderShell(
   hosts: Host[] = [],
   hostList: StubResponse = { body: { output: { hosts } } },
   extra: Record<string, StubHandler> = {},
+  content = <p>Hosts content</p>,
 ) {
   const calls = stubFetch({
     "GET /api/v1/auth/session": { body: session },
@@ -49,7 +51,7 @@ function renderShell(
       <Routes>
         <Route path="/login" element={<p>Login page</p>} />
         <Route element={<RequireSession><Shell /></RequireSession>}>
-          <Route index element={<p>Hosts content</p>} />
+          <Route index element={content} />
           <Route path="audit" element={<p>Audit content</p>} />
           <Route path="hosts/:hostId/*" element={<p>Host content</p>} />
         </Route>
@@ -363,6 +365,26 @@ test.each([
     expect(await screen.findByText(text)).toBeTruthy()
     act(() => void EvtSource.instances[EvtSource.instances.length - 1]?.dispatchEvent(new Event("open")))
     await waitFor(() => expect(screen.queryByText(text)).toBeNull())
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("a running change ends on the page also in a tab that gets no live updates", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let state = "applying"
+  const change = () => makeChange("docker.compose.restart", null, { state })
+  function Running() {
+    const { data } = useQuery({ queryKey: changeQueryKey("c1"), queryFn: () => getChange("c1"), staleTime: Infinity })
+    return <p>{`State ${data?.state}`}</p>
+  }
+  try {
+    renderShell({ body: bound }, "/", undefined, [], undefined, { "GET /api/v1/changes/c1": () => ({ body: change() }) }, <Running />)
+    await screen.findByText("State applying")
+    act(() => EvtSource.instances[EvtSource.instances.length - 1]?.fail())
+    state = "completed"
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(await screen.findByText("State completed")).toBeTruthy()
   } finally {
     vi.useRealTimers()
   }

@@ -7,7 +7,7 @@ import { Toaster } from "darkraise-ui/components/sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "darkraise-ui/components/tooltip"
 import { useSidebar, type NavGroup, type NavItem } from "darkraise-ui/layout"
 import { HOSTS_QUERY_KEY, errorMessage, getListenerState, listHosts } from "@/api/client"
-import { connectEvents } from "@/api/events"
+import { connectEvents, followChanges } from "@/api/events"
 import type { Host } from "@/api/types"
 import { Frame } from "@/components/frame"
 import { LostConnection } from "@/components/lost-connection"
@@ -200,7 +200,16 @@ export function Shell() {
   const admin = isAdmin(session)
   const [account, setAccount] = useState(false)
   const [lostSince, setLostSince] = useState<string | null>(null)
-  useEffect(() => connectEvents(client, undefined, (live) => setLostSince((since) => (live ? null : (since ?? new Date().toISOString())))), [client])
+  const [live, setLive] = useState(false)
+  useEffect(
+    () =>
+      connectEvents(client, undefined, (open) => {
+        setLive(open)
+        setLostSince((since) => (open ? null : (since ?? new Date().toISOString())))
+      }),
+    [client],
+  )
+  useEffect(() => (live ? undefined : followChanges(client)), [live, client])
 
   async function logOut() {
     setLogoutError(null)

@@ -360,7 +360,9 @@ loads itself again when it needs a part that the new version does not have. "Thi
 could not be loaded" means that the controller did not answer: choose Reload once it
 runs. A page that is open says "No connection to the controller" once that has
 been gone for 10 seconds; what it shows is then of before that time. A fifth open tab
-of one user gets no live updates and says so. What else is under way when they stop:
+of one user gets no live updates and says so. It asks every few seconds only for a
+change that it shows running, so that one ends there too. What else is under way when
+they stop:
 
 - A change on a host goes on there. Applying its plan again shows the change and
   does nothing twice. A command that is run again makes a plan of its own: look at

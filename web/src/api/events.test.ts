@@ -2,7 +2,8 @@ import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { refetchAfter } from "@/lib/change-end"
 import { EvtSource } from "@/test/evt-source"
-import { connectEvents } from "./events"
+import { makeChange } from "@/test/utils"
+import { connectEvents, followChanges } from "./events"
 
 const cached: QueryKey[] = [
   ["hosts"],
@@ -238,5 +239,64 @@ describe("connectEvents", () => {
     close()
     vi.runAllTimers()
     expect(EvtSource.instances).toHaveLength(1)
+  })
+})
+
+describe("followChanges", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test("reads a running change that is shown until it ends, then what the end alters", async () => {
+    const client = new QueryClient()
+    const change = (state: string) => makeChange("databases.instance.create", null, { hostId: "h1", state })
+    let state = "applying"
+    const read = vi.fn(() => Promise.resolve(change(state)))
+    const old = vi.fn(() => Promise.resolve(change("completed")))
+    const shown = new QueryObserver(client, { queryKey: ["change", "c1"], queryFn: read, initialData: change("applying"), staleTime: Infinity }).subscribe(() => undefined)
+    const ended = new QueryObserver(client, { queryKey: ["change", "c0"], queryFn: old, initialData: change("completed"), staleTime: Infinity }).subscribe(() => undefined)
+    client.setQueryData(["changes"], {})
+    client.setQueryData(["steps", "c1"], {})
+    const stop = followChanges(client)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(["changes"])?.isInvalidated).toBe(false)
+    expect(client.getQueryState(["steps", "c1"])?.isInvalidated).toBe(true)
+
+    state = "completed"
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(client.getQueryData(["change", "c1"])).toMatchObject({ state: "completed" })
+    expect(client.getQueryState(["changes"])?.isInvalidated).toBe(true)
+
+    const reads = read.mock.calls.length
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(read).toHaveBeenCalledTimes(reads)
+    expect(old).not.toHaveBeenCalled()
+    stop()
+    shown()
+    ended()
+  })
+
+  test("a tab that nobody looks at waits, and so does a stopped one", async () => {
+    const client = new QueryClient()
+    const running = makeChange("docker.compose.restart", null, { state: "applying" })
+    const read = vi.fn(() => Promise.resolve(running))
+    const shown = new QueryObserver(client, { queryKey: ["change", "c1"], queryFn: read, initialData: running, staleTime: Infinity }).subscribe(() => undefined)
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    const stop = followChanges(client)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(read).not.toHaveBeenCalled()
+    seen.mockReturnValue("visible")
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(read).toHaveBeenCalledTimes(1)
+    stop()
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(read).toHaveBeenCalledTimes(1)
+    seen.mockRestore()
+    shown()
   })
 })
