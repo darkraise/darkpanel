@@ -1,4 +1,4 @@
-import { Suspense, useContext, useState } from "react"
+import { Suspense, useContext, useRef, useState } from "react"
 import { Link, useParams } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -8,21 +8,23 @@ import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/component
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "darkraise-ui/components/collapsible"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Box, ChevronRight, Play, RotateCw, Square } from "lucide-react"
-import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction, readResource } from "@/api/client"
+import { ApiError, HOSTS_QUERY_KEY, errorMessage, listHosts, readAction, readResource } from "@/api/client"
 import { CommandBlock } from "@/components/command-block"
+import { ReadState } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
 import { SectionHeader } from "@/components/visual/section-header"
 import type { ModuleState } from "@/api/types"
 import { isNotInstalled } from "@/lib/not-installed"
+import { useFailure } from "@/lib/use-failure"
 import { FIREWALL_MODULE, exposureQueryKey, type ExposureView } from "@/modules/firewall/types"
 import { moduleRegistry } from "@/modules/registry"
 import type { ContainerRef } from "@/modules/types"
-import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
+import { FALLBACK_FOCUS, useFocusFallback, useHandOver } from "@/lib/return-focus"
 import { DockerChange } from "./docker-change"
 import { LogsPanel } from "./logs-panel"
 import { HostScope, scopeAllows, useCanOnHost } from "@/session/can"
 import { StatsPanel } from "./stats-panel"
-import { DOCKER_ACTION_VERSION, containerPill, hasProcess, type ContainerDetail, type ContainerHealth, type DockerPort } from "./types"
+import { DOCKER_ACTION_VERSION, WHILE_SHOWN, containerPill, hasProcess, type ContainerDetail, type ContainerHealth, type DockerPort } from "./types"
 
 type RefPort = ContainerRef["ports"][number]
 
@@ -116,6 +118,19 @@ const VERBS = {
   Restart: { icon: RotateCw, action: "docker.container.restart" },
 } as const
 type Verb = keyof typeof VERBS
+
+function VerbButton({ verb, first, onClick }: { verb: Verb; first: boolean; onClick: () => void }) {
+  const { icon: Icon } = VERBS[verb]
+  // A read can find the container in a state that has other buttons.
+  const button = useRef<HTMLButtonElement>(null)
+  useHandOver(button)
+  return (
+    <Button ref={button} variant="outline" onClick={onClick} {...(first && { [FALLBACK_FOCUS]: "" })}>
+      <Icon aria-hidden />
+      {verb}
+    </Button>
+  )
+}
 
 // StaysDown is for a running container that Docker does not start again with
 // the machine. Darkpanel keeps the containers of its own modules running.
@@ -318,7 +333,9 @@ export function ContainerPage({ hostId }: { hostId: string }) {
   const container = useQuery({
     queryKey: ["resource", hostId, "docker.container", containerId],
     queryFn: () => readAction<ContainerDetail>("docker.container.inspect", DOCKER_ACTION_VERSION, { container: containerId }, hostId),
+    ...WHILE_SHOWN,
   })
+  const failure = useFailure(container)
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
   const modules = host?.modules ?? []
@@ -329,13 +346,13 @@ export function ContainerPage({ hostId }: { hostId: string }) {
   useFocusFallback(asked !== null)
 
   const back = [{ label: "Docker", to: `/hosts/${encodeURIComponent(hostId)}/docker` }]
-  if (container.isPending) return <Spinner aria-label="Loading the container" />
-  if (container.isError) {
+  if (container.data === undefined) {
+    if (failure === null) return <Spinner aria-label="Loading the container" />
     return (
       <div className="flex flex-col gap-6">
         <SectionHeader icon={Box} title="Container" breadcrumbs={back} />
         <Alert variant="destructive" role="alert">
-          <AlertDescription>{errorMessage(container.error)}</AlertDescription>
+          <AlertDescription>{errorMessage(failure)}</AlertDescription>
         </Alert>
       </div>
     )
@@ -353,6 +370,9 @@ export function ContainerPage({ hostId }: { hostId: string }) {
   // Exposure says it of the firewall.
   const unavailable = offers.filter((o) => !o.state.available && o.entry.id !== FIREWALL_MODULE)
 
+  // The page stays, as a dialog that is open on it goes with it.
+  const gone = failure instanceof ApiError && failure.status === 404
+
   const verbs: Verb[] = hasProcess(detail) ? ["Restart", "Stop"] : ["Start"]
 
   return (
@@ -360,23 +380,22 @@ export function ContainerPage({ hostId }: { hostId: string }) {
       <SectionHeader
         icon={Box}
         title={ref.name}
-        status={containerPill(detail.running ? "running" : detail.state, detail.health?.status)}
+        status={gone ? { status: "off", label: "Removed" } : containerPill(detail.running ? "running" : detail.state, detail.health?.status)}
         breadcrumbs={back}
         actions={
           // The module that a container belongs to is the only one that changes it.
-          operator && (detail.owner ?? "") === "" ? (
-            verbs.map((verb, i) => {
-              const { icon: Icon } = VERBS[verb]
-              return (
-                <Button key={verb} variant="outline" onClick={() => setAsked(verb)} {...(i === 0 && { [FALLBACK_FOCUS]: "" })}>
-                  <Icon aria-hidden />
-                  {verb}
-                </Button>
-              )
-            })
+          operator && !gone && (detail.owner ?? "") === "" ? (
+            verbs.map((verb, i) => <VerbButton key={verb} verb={verb} first={i === 0} onClick={() => setAsked(verb)} />)
           ) : undefined
         }
       />
+      {gone ? (
+        <Alert variant="warning" role="status">
+          <AlertDescription>This container is no longer there. What stands here is what it was last.</AlertDescription>
+        </Alert>
+      ) : (
+        <ReadState what="the container" read={container} />
+      )}
       {detail.health?.status === "unhealthy" && <Unhealthy health={detail.health} />}
       {detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && (
         <Unpublished ports={detail.unpublishedPorts} attached={detail.networks.length > 0} />
@@ -387,7 +406,7 @@ export function ContainerPage({ hostId }: { hostId: string }) {
         </CardHeader>
         <CardContent>
           {/* A container that starts again has new streams. */}
-          <LogsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} />
+          <LogsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} onEnd={() => void container.refetch()} />
         </CardContent>
       </Card>
       <Card>

@@ -12,14 +12,16 @@ export function dockerKey(hostId: string, resource: "engine" | "containers" | "i
 
 const LIST_REFRESH_MS = 30_000
 
-// dockerList reads one of a host's Docker lists, and again while somebody looks at it:
-// a container also stops without a change of Darkpanel.
+// A container also stops without a change of Darkpanel, so what is shown of the containers
+// is read again while somebody looks at it.
+export const WHILE_SHOWN = { refetchInterval: LIST_REFRESH_MS, refetchOnWindowFocus: true } as const
+
+// dockerList reads one of a host's Docker lists.
 export const dockerList = <T>(hostId: string, resource: "containers" | "images" | "networks" | "volumes" | "projects") =>
   queryOptions({
     queryKey: dockerKey(hostId, resource),
     queryFn: () => readResource<T>(hostId, DOCKER_MODULE, resource),
-    refetchInterval: LIST_REFRESH_MS,
-    refetchOnWindowFocus: true,
+    ...WHILE_SHOWN,
   })
 
 export interface DockerEngine {

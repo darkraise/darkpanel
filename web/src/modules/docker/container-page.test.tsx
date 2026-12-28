@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Host, ModuleState } from "@/api/types"
 import type { ExposureRow, ExposureView } from "@/modules/firewall/types"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkContainer, dkDetail } from "./fixtures"
 import DockerRoutes from "./routes"
 import type { ContainerDetail } from "./types"
@@ -38,7 +38,14 @@ vi.mock("@/modules/registry", async () => {
   return { moduleRegistry: [entry("alpha"), entry("beta"), entry("gamma")] }
 })
 vi.mock("./logs-panel", () => ({
-  LogsPanel: ({ hostId, containerId }: { hostId: string; containerId: string }) => <p>{`logs of ${containerId} on ${hostId}`}</p>,
+  LogsPanel: ({ hostId, containerId, onEnd }: { hostId: string; containerId: string; onEnd: () => void }) => (
+    <>
+      <p>{`logs of ${containerId} on ${hostId}`}</p>
+      <button type="button" onClick={onEnd}>
+        end the log
+      </button>
+    </>
+  ),
 }))
 vi.mock("./stats-panel", () => ({
   StatsPanel: ({ hostId, containerId }: { hostId: string; containerId: string }) => <p>{`stats of ${containerId} on ${hostId}`}</p>,
@@ -176,6 +183,36 @@ test("a container the daemon does not know is an error with the way back", async
   cpRender({ detail: { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "no container named web", code: "not_found" } } })
   expect((await screen.findByRole("alert")).textContent).toBe("no container named web")
   expect(screen.getByRole("link", { name: "Docker" })).toBeTruthy()
+})
+
+test("a container that is stopped, started or removed elsewhere shows it by itself", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    let answer: StubResponse = { body: { output: cpDetail() } }
+    cpRender({ detail: () => answer })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy()
+
+    answer = { body: { output: cpDetail({ state: "exited", running: false }) } }
+    await user.click(screen.getByRole("button", { name: "end the log" }))
+    expect(await screen.findByRole("button", { name: "Start" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+
+    answer = { body: { output: cpDetail() } }
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: "Stop" }))
+    expect(await screen.findByRole("dialog", { name: "Stop web" })).toBeTruthy()
+    answer = { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "no container c1", code: "not_found" } }
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(await screen.findByText(/^This container is no longer there\./)).toBeTruthy()
+    expect(screen.getByText("Removed")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Restart", hidden: true })).toBeNull()
+    expect(screen.getByRole("dialog", { name: "Stop web" })).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test("the slot renders the actions of enabled modules only, each with a ContainerRef built from the container", async () => {

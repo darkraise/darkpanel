@@ -1,7 +1,7 @@
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
 import { StreamEndNotice } from "./stream-end"
 import { streamUrl, useStream } from "./stream"
 import { DOCKER_MODULE } from "./types"
@@ -23,16 +23,23 @@ function LogFeed({
   follow,
   tail,
   onReconnect,
+  onEnd,
 }: {
   hostId: string
   containerId: string
   follow: boolean
   tail: string
   onReconnect: () => void
+  onEnd: () => void
 }) {
   const params: Record<string, string> = { container: containerId, tail }
   if (follow) params.live = "true"
   const { events, dropped, end } = useStream<LogEvent>(streamUrl(hostId, DOCKER_MODULE, "logs", params), MAX_LINES)
+  const tell = useEffectEvent(onEnd)
+  const ended = end?.reason === "done"
+  useEffect(() => {
+    if (ended) tell()
+  }, [ended])
   const box = useRef<HTMLDivElement>(null)
   // Whoever scrolls up reads on undisturbed until they are back at the end.
   const pinned = useRef(true)
@@ -69,7 +76,8 @@ function LogFeed({
   )
 }
 
-export function LogsPanel({ hostId, containerId }: { hostId: string; containerId: string }) {
+// onEnd hears that the log has ended, as it does when the container stops.
+export function LogsPanel({ hostId, containerId, onEnd = () => undefined }: { hostId: string; containerId: string; onEnd?: () => void }) {
   const [follow, setFollow] = useState(true)
   const [tail, setTail] = useState("200")
   const [attempt, setAttempt] = useState(0)
@@ -104,6 +112,7 @@ export function LogsPanel({ hostId, containerId }: { hostId: string; containerId
         follow={follow}
         tail={tail}
         onReconnect={() => setAttempt((a) => a + 1)}
+        onEnd={onEnd}
       />
     </div>
   )

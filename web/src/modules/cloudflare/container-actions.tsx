@@ -30,13 +30,12 @@ export function ExposeAction({ container, onDone }: { container: ContainerRef; o
     queryKey: dockerKey(hostId, "networks"),
     queryFn: () => readResource<{ networks: DockerNetwork[] }>(hostId, DOCKER_MODULE, "networks"),
   })
-  if (tunnels.isPending || connectors.isPending || detail.isPending || networks.isPending) {
-    return <Spinner aria-label="Loading the tunnels and the container's networks" />
-  }
-  if (tunnels.isError || connectors.isError || detail.isError || networks.isError) {
+  if (tunnels.data === undefined || connectors.data === undefined || detail.data === undefined || networks.data === undefined) {
+    const error = tunnels.error ?? connectors.error ?? detail.error ?? networks.error
+    if (error === null) return <Spinner aria-label="Loading the tunnels and the container's networks" />
     return (
       <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(tunnels.error ?? connectors.error ?? detail.error ?? networks.error)}</AlertDescription>
+        <AlertDescription>{errorMessage(error)}</AlertDescription>
       </Alert>
     )
   }

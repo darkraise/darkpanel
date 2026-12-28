@@ -146,16 +146,16 @@ describe("connectEvents", () => {
     expect(EvtSource.instances[0]?.closed).toBe(true)
   })
 
-  test("the end of a change reads the Docker lists of its host, and not the page of a container", () => {
+  test("the end of a change reads what is shown of the containers and jobs of its host", () => {
     const { client, source } = evtConnect()
-    const keys: QueryKey[] = [["resource", "h1", "docker.containers"], ["resource", "h1", "docker.volumes"], ["resource", "h1", "docker.container", "x"], ["resource", "h2", "docker.containers"]]
+    const keys: QueryKey[] = [["resource", "h1", "docker.containers"], ["resource", "h1", "docker.volumes"], ["resource", "h1", "docker.container", "x"], ["resource", "h1", "jobs.job.list"], ["resource", "h1", "hostinfo.summary"], ["resource", "h2", "docker.containers"]]
     for (const key of keys) client.setQueryData(key, {})
     const stale = () => keys.map((key) => client.getQueryState(key)?.isInvalidated)
     const change = (state: string) => source.emit("change", { hostId: "h1", changeId: "c1", action: "stacks.stack.deploy", state, updatedAt: "2026-12-27T12:00:00Z" })
     change("applying")
-    expect(stale()).toEqual([false, false, false, false])
+    expect(stale()).toEqual([false, false, false, false, false, false])
     change("completed")
-    expect(stale()).toEqual([true, true, false, false])
+    expect(stale()).toEqual([true, true, true, true, false, false])
   })
 
   test("a tab that nobody looks at reads no Docker list when a change ends", () => {

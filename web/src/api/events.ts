@@ -46,15 +46,13 @@ function headscaleKeys({ action, state }: Record<"action" | "state", string>): Q
   return /^(headscale|npm)\./.test(action) && !changeInProgress({ state }) ? [["headscale"]] : []
 }
 
-// refetchDockerLists reads the Docker lists of the host of a change that has ended, as
-// that of a stack or a database starts and removes containers too. A tab that nobody
-// looks at reads them when it is looked at. The page of one container is left alone: it
-// would close the dialog that tells of the container's removal.
-function refetchDockerLists(client: QueryClient, { hostId, state }: Partial<Record<string, string>>) {
+// refetchHostReads reads what is shown of the containers and the jobs of the host of a
+// change that has ended, as that of a stack or a database starts and removes containers
+// too. A tab that nobody looks at reads them when it is looked at.
+function refetchHostReads(client: QueryClient, { hostId, state }: Partial<Record<string, string>>) {
   if (!hostId || state === undefined || changeInProgress({ state })) return
   void client.invalidateQueries({
-    predicate: ({ queryKey: [kind, host, read] }) =>
-      kind === "resource" && host === hostId && String(read).startsWith("docker.") && read !== "docker.container",
+    predicate: ({ queryKey: [kind, host, read] }) => kind === "resource" && host === hostId && /^(docker|jobs)\./.test(String(read)),
     refetchType: document.visibilityState === "hidden" ? "none" : "active",
   })
 }
@@ -92,7 +90,7 @@ export function followChanges(client: QueryClient): () => void {
     const now = client.getQueryData<Change>(changeQueryKey(id))
     if (now === undefined || isOpen(now)) return
     refetchAfter(client, { id, state: now.state }, [...changeKeys({ changeId: id, action: now.action, state: now.state }), stepsQueryKey(id)])
-    refetchDockerLists(client, { hostId: now.hostId ?? undefined, state: now.state })
+    refetchHostReads(client, { hostId: now.hostId ?? undefined, state: now.state })
   }
   const timer = setInterval(() => {
     if (document.visibilityState === "hidden") return
@@ -142,7 +140,7 @@ export function connectEvents(
         }
         const { changeId: id, state }: Partial<Record<string, string>> = data
         refetchAfter(client, { id, state }, keys(data))
-        if (type === "change") refetchDockerLists(client, data)
+        if (type === "change") refetchHostReads(client, data)
       })
     }
     on("change", ["changeId", "action", "state"], changeKeys)
