@@ -659,7 +659,9 @@ test("a key is created and a device deleted by keyboard", async ({ page }) => {
   await noDialog(page)
   await expect(menu, "the focus goes back to the menu").toBeFocused()
   await page.keyboard.press("Enter")
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused()
   await page.keyboard.press("End")
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused()
   await page.keyboard.press("Enter")
   await press(page, button(leave, "Review change"))
   const review = dialog(page, "Delete old-laptop")
@@ -671,6 +673,26 @@ test("a key is created and a device deleted by keyboard", async ({ page }) => {
   await page.keyboard.press("Enter")
   await noDialog(page)
   await expect(button(page, "Add host"), "the menu is gone, so another button takes the focus").toBeFocused()
+})
+
+test("an item picked before its menu is painted keeps the focus in its dialog", async ({ page }) => {
+  await begin(page, { viewport: WIDE, theme: "dark" })
+  await open(page, `${SERVER}/devices`, {}, button(page, "Actions for old-laptop"))
+  await button(page, "Actions for old-laptop").evaluate(async (menu: HTMLElement) => {
+    const frame = () => new Promise(requestAnimationFrame)
+    await frame()
+    menu.focus()
+    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    await Promise.resolve()
+    const item = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((el) => el.textContent === "Delete")!
+    item.focus()
+    item.click()
+    await frame()
+    await frame()
+  })
+  const leave = dialog(page, "Delete old-laptop")
+  await expect(leave).toBeVisible()
+  expect(await leave.evaluate((el) => el.contains(document.activeElement)), "the dialog has the focus").toBe(true)
 })
 
 // ---- Every state

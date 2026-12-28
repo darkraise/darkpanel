@@ -27,6 +27,16 @@ export const FALLBACK_FOCUS = "data-focus-fallback"
 // The row-menu button whose item opened the dialog now open, if any.
 let dialogTrigger: HTMLElement | null = null
 
+// giveFocusBack makes the menu that has the focus return what it gets while it closes. The
+// kit gives the focus to the first item of a menu opened with a key only after the next
+// frame, and on a slow device an item can be picked and its dialog open before that.
+function giveFocusBack() {
+  const menu = document.activeElement?.closest<HTMLElement>("[role=menu]")
+  menu?.addEventListener("focusin", ({ relatedTarget }) => {
+    if (menu.dataset.state === "closed" && relatedTarget instanceof HTMLElement) relatedTarget.focus()
+  })
+}
+
 // useMenuDialogFocus is for a row menu whose items open dialogs. The menu
 // returns focus to its button when its content unmounts, after its exit
 // animation, which on a busy device lands after the dialog has taken focus
@@ -39,6 +49,7 @@ export function useMenuDialogFocus<T>(onPick: (d: T) => void) {
   const pick = useCallback(
     (d: T) => {
       picked.current = true
+      giveFocusBack()
       dialogTrigger = trigger.current
       onPick(d)
     },
