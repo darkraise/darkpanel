@@ -255,6 +255,7 @@ function Exposure({
   modulesPending: boolean
   modulesError: unknown
 }) {
+  const operator = useCanOnHost("operate")
   const firewall = modules.find((s) => s.id === FIREWALL_MODULE)
   const usable = firewall !== undefined && firewall.enabled && firewall.available
   const exposure = useQuery({
@@ -273,10 +274,15 @@ function Exposure({
   } else if (isNotInstalled(firewall.reason)) {
     body = (
       <p>
-        UFW is not installed.{" "}
-        <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="underline underline-offset-4">
-          Install it on the Firewall page
-        </Link>
+        UFW is not installed.
+        {operator && (
+          <>
+            {" "}
+            <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="underline underline-offset-4">
+              Install it on the Firewall page
+            </Link>
+          </>
+        )}
       </p>
     )
   } else if (!firewall.available) {

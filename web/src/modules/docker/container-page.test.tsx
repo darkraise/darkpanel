@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
-import type { Host, ModuleState } from "@/api/types"
+import type { Host, ModuleState, Scope } from "@/api/types"
 import type { ExposureRow, ExposureView } from "@/modules/firewall/types"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkContainer, dkDetail } from "./fixtures"
@@ -98,7 +98,7 @@ const cpDetail = (over: Partial<ContainerDetail> = {}) =>
     ...over,
   })
 
-function cpRender(opts: { detail?: StubHandler; host?: Host; hosts?: StubHandler; exposure?: StubHandler; id?: string } = {}) {
+function cpRender(opts: { detail?: StubHandler; host?: Host; hosts?: StubHandler; exposure?: StubHandler; id?: string; hostScope?: Scope } = {}) {
   const calls = stubFetch({
     [CP_HOSTS]: opts.hosts ?? { body: { output: { hosts: [opts.host ?? cpHost()] } } },
     [CP_INSPECT]: opts.detail ?? { body: { output: cpDetail() } },
@@ -108,7 +108,7 @@ function cpRender(opts: { detail?: StubHandler; host?: Host; hosts?: StubHandler
     <Routes>
       <Route path="/hosts/:hostId/docker/*" element={<DockerRoutes hostId="h1" />} />
     </Routes>,
-    { path: `/hosts/h1/docker/containers/${opts.id ?? "web"}` },
+    { path: `/hosts/h1/docker/containers/${opts.id ?? "web"}`, hostScope: opts.hostScope },
   )
   return { calls, ...result }
 }
@@ -371,4 +371,13 @@ test("the header has what the container's state and owner leave to do", async ()
   cpRender({ detail: { body: { output: cpDetail({ owner: "npm" }) } } })
   await screen.findByRole("heading", { name: "web" })
   expect(buttons()).toEqual([])
+})
+
+test.each<[Scope, boolean]>([
+  ["operate", true],
+  ["read", false],
+])("somebody with %s on the host is told where to install UFW: %s", async (hostScope, told) => {
+  cpRender({ hostScope, host: cpHost(cpState("firewall", true, false, "install UFW: ufw is missing")) })
+  expect(await screen.findByText(/^UFW is not installed\./)).toBeTruthy()
+  expect(screen.queryByRole("link", { name: "Install it on the Firewall page" }) !== null).toBe(told)
 })
