@@ -82,8 +82,8 @@ func TestLabAllocator(t *testing.T) {
 	if b := newLabAllocator(labPortMin); mustIndex(t, b, "TestM3") != first.Index {
 		t.Error("a name's first index depends on more than the name")
 	}
-	if last := labPortMin + labPortBlocks*labPortBlock - 1; last > 65535 {
-		t.Errorf("lab ports [%d, %d] leave the port range", labPortMin, last)
+	if last := labPortMin + labPortBlocks*labPortBlock - 1; last >= labPortLimit {
+		t.Errorf("lab ports [%d, %d] reach those that Linux gives out at random", labPortMin, last)
 	}
 }
 

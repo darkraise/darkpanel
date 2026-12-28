@@ -35,9 +35,11 @@ const labRoleMax = 31
 const labSlugMax = 24
 
 // The multicast ports of the labs: a process takes one of labPortBlocks blocks of
-// ports from labPortMin on, and lab i uses base+2i and base+2i+1 of its block.
+// ports from labPortMin on, and lab i uses base+2i and base+2i+1 of its block. They end
+// below labPortLimit, from which on Linux gives any program a port at random.
 const (
-	labPortMin    = 40100
+	labPortMin    = 23000
+	labPortLimit  = 32768
 	labPortBlock  = 2 * (labIndexes + 1)
 	labPortBlocks = 18
 )
