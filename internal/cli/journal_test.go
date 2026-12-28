@@ -20,6 +20,7 @@ func TestPrintJournal(t *testing.T) {
 				at(1798430042000000) + "  init.scope[1]: Finished it.\n",
 			"There are older entries. Add --cursor 's=1;i=2' to see them.\n"},
 		{`{"entries":[],"more":false}`, "(none)\n", ""},
+		{`{"entries":[],"more":true,"cursor":"s=1' x"}`, "(none)\n", "There are older entries.\n"},
 	} {
 		var out, errOut bytes.Buffer
 		cmd := &cobra.Command{}

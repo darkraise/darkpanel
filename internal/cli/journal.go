@@ -8,10 +8,16 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // journalQuery is the read whose entries printJournal writes.
 const journalQuery = "services.journal.query"
+
+// cursorText is what journald makes its cursors of; only such a one is printed as part
+// of a command to copy.
+var cursorText = lazyregexp.New(`^[0-9A-Za-z=;_-]+$`)
 
 // printJournal writes a page of journal entries as journalctl does: the oldest
 // first, each with its time here, its unit and its message. The API has the newest
@@ -55,7 +61,11 @@ func printJournal(cmd *cobra.Command, out json.RawMessage) error {
 		}
 	}
 	if page.More {
-		_, err := fmt.Fprintf(cmd.ErrOrStderr(), "There are older entries. Add --cursor '%s' to see them.\n", sanitize(page.Cursor))
+		more := "There are older entries.\n"
+		if cursorText.MatchString(page.Cursor) {
+			more = "There are older entries. Add --cursor '" + page.Cursor + "' to see them.\n"
+		}
+		_, err := fmt.Fprint(cmd.ErrOrStderr(), more)
 		return err
 	}
 	return nil
