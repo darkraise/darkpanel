@@ -169,7 +169,7 @@ func (m module) inTime(ctx context.Context, name string, plan func(context.Conte
 	out, err := plan(pctx)
 	if err != nil && pctx.Err() != nil && ctx.Err() == nil {
 		return core.PlanOutcome{}, cutShort(errcode.Unavailable, "the plan for stack %s did not end within %s; a repository of very many files can take it that long",
-			name, limit)
+			name, core.InWords(limit))
 	}
 	return out, err
 }

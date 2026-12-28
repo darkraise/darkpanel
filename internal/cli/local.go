@@ -155,7 +155,7 @@ func (a *app) withAgent(cmd *cobra.Command, def *core.ActionDef, input json.RawM
 	// localLimit with the transport's message, which names neither the
 	// socket nor the limit.
 	if errors.Is(err, context.DeadlineExceeded) && cmd.Context().Err() == nil {
-		return fmt.Errorf("the agent socket %s did not answer within %s", a.opts.AgentSocket, localLimit(def))
+		return fmt.Errorf("the agent socket %s did not answer within %s", a.opts.AgentSocket, core.InWords(localLimit(def)))
 	}
 	return err
 }
@@ -228,7 +228,7 @@ func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 		v, err := ask(cut)
 		switch {
 		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-			return changeWire{}, nil, fmt.Errorf("the agent socket %s did not answer within %s", socket, limit)
+			return changeWire{}, nil, fmt.Errorf("the agent socket %s did not answer within %s", socket, core.InWords(limit))
 		case err != nil:
 			return changeWire{}, nil, localError(err)
 		}

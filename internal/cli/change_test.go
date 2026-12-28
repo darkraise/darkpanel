@@ -187,7 +187,7 @@ func TestAnApplyEndsAsItsChangeEnds(t *testing.T) {
 			if c.says == "" && errOut != "Change c1: applying\n" {
 				t.Errorf("err %q, want the change named alone", errOut)
 			}
-			if offline := strings.Contains(errOut, "waiting up to 10m0s"); offline != slices.Contains(c.reads, away) {
+			if offline := strings.Contains(errOut, "waiting up to 10 minutes"); offline != slices.Contains(c.reads, away) {
 				t.Errorf("err %q; want it said once the host is away, and only then", errOut)
 			}
 		}
@@ -263,7 +263,7 @@ func TestAChangeWhoseEndIsUnknown(t *testing.T) {
 	t.Run("until the controller is back", func(t *testing.T) {
 		changeSilence = time.Minute
 		errOut, code := run(t, append([]exchange{applied, proxy, proxy}, reading("demo.item.add", "compensable", "completed")...)...)
-		if code != ExitOK || strings.Count(errOut, "502 Bad Gateway") != 1 || !strings.Contains(errOut, "waiting up to 1m0s") {
+		if code != ExitOK || strings.Count(errOut, "502 Bad Gateway") != 1 || !strings.Contains(errOut, "waiting up to 1 minute") {
 			t.Errorf("exit %d, err %q; want 0, and the wait said once", code, errOut)
 		}
 	})

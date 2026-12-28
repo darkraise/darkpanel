@@ -24,7 +24,7 @@ import (
 const Timeout = 10 * time.Second
 
 // ErrNoAnswer is Check's error for a daemon silent for Timeout.
-var ErrNoAnswer = fmt.Errorf("docker: the Docker daemon did not answer on %s within %s", dockerapi.DefaultSocket, Timeout)
+var ErrNoAnswer = fmt.Errorf("docker: the Docker daemon did not answer on %s within %s", dockerapi.DefaultSocket, core.InWords(Timeout))
 
 // PluginDir is the system directory that Docker's packages put CLI plugins in,
 // and ComposePlugin the Compose plugin in it.

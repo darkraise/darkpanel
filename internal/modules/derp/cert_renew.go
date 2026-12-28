@@ -218,7 +218,7 @@ func certRenewAwait(ctx context.Context, env core.Env, d dp, crt, key, old strin
 		}
 		if !env.Clock.Now().Before(deadline) {
 			return certRenewCert{}, errcode.Wrap(errcode.DERPVerifyFailed, last,
-				fmt.Sprintf("derper did not write a new certificate within %s (%s)", certWait, last))
+				fmt.Sprintf("derper did not write a new certificate within %s (%s)", core.InWords(certWait), last))
 		}
 		tick := make(chan struct{})
 		timer := env.Clock.AfterFunc(certRenewPoll, func() { close(tick) })

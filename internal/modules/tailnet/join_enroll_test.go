@@ -123,7 +123,7 @@ func TestJEPlanJoin(t *testing.T) {
 		}
 		text.WriteString(l.Text + "\n")
 	}
-	for _, want := range []string{"tag:ci, tag:web", "one use", "preauthorized", "not ephemeral", "1h0m0s", "darkpanel-enroll-<host id>", "tailnet_keys"} {
+	for _, want := range []string{"tag:ci, tag:web", "one use", "preauthorized", "not ephemeral", "1 hour", "darkpanel-enroll-<host id>", "tailnet_keys"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("the diff lacks %q:\n%s", want, text.String())
 		}

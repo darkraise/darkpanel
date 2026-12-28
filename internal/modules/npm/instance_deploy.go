@@ -429,7 +429,7 @@ func (h deployHandler) bootstrap(ctx context.Context, env core.Env, email, passw
 			return true, errcode.Wrap(errcode.NPMSetupFailed, cerr, deployWaitDetail(cerr))
 		}
 		if !env.Clock.Now().Before(deadline) {
-			return true, deploySetupFailed(ctx, err, fmt.Sprintf("did not answer within %s", deployReady))
+			return true, deploySetupFailed(ctx, err, fmt.Sprintf("did not answer within %s", core.InWords(deployReady)))
 		}
 		if err := deploySleep(ctx, env.Clock, deployPoll); err != nil {
 			return true, errcode.Wrap(errcode.NPMSetupFailed, err, deployWaitDetail(err))

@@ -117,7 +117,7 @@ func (t tn) planJoin(ctx context.Context, env core.Env, req core.JoinRequest) ([
 	}
 	diff := []core.DiffLine{
 		{Op: "+", Text: fmt.Sprintf("tailnet auth key with tags %s; one use, preauthorized, not ephemeral; expires after %s",
-			strings.Join(tags, ", "), authkeyExpiry(enrollKeySeconds))},
+			strings.Join(tags, ", "), core.InWords(authkeyExpiry(enrollKeySeconds)))},
 		{Op: "+", Text: "description " + enrollKeyPrefix + host},
 		{Op: "+", Text: "the key is recorded in tailnet_keys before it is requested"},
 	}

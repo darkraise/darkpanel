@@ -288,7 +288,7 @@ func TestInstanceUpdate(t *testing.T) {
 			if !hasLine(pv.Diff, "+", "pull "+pgRef, "recreate", "restarts") {
 				t.Errorf("the plan does not say it pulls %s, recreates the container and restarts the database: %+v", pgRef, pv.Diff)
 			}
-			if !hasLine(pv.Diff, " ", "not healthy within 5s", "previous image", "undo") {
+			if !hasLine(pv.Diff, " ", "not healthy within 5 seconds", "previous image", "undo") {
 				t.Errorf("the plan does not describe the rollback and the undo: %+v", pv.Diff)
 			}
 			if !hasLine(pv.Diff, " ", "darkpanel-db-pg1-data", "kept") {

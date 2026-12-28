@@ -615,7 +615,7 @@ func TestTaskReadsForModules(t *testing.T) {
 		{"failed", taskRowFailed, 0, core.ChangeError{Code: string(errcode.Unavailable), Message: mirror}, false},
 		{"died", taskRowRunning, 0, core.ChangeError{Code: string(errcode.Unavailable), Message: "the task ended without recording a result"}, true},
 		{"outran its time", taskRowRunning, tskTimeout + time.Second,
-			core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: "the task did not finish within 5m0s"}, true},
+			core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: "the task did not finish within 5 minutes"}, true},
 		{"never started", "", 0, core.ChangeError{Code: string(errcode.Unavailable), Message: "the task unit did not start"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {

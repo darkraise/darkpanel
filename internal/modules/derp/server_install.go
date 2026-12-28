@@ -291,9 +291,9 @@ func (h installHandler) await(ctx context.Context, env core.Env, cfg server.Conf
 			parseErr = pErr
 		}
 		if !env.Clock.Now().Before(deadline) {
-			detail := fmt.Sprintf("derper did not create its certificate within %s", certWait)
+			detail := fmt.Sprintf("derper did not create its certificate within %s", core.InWords(certWait))
 			if !active {
-				detail = fmt.Sprintf("%s did not become active within %s", server.UnitName, certWait)
+				detail = fmt.Sprintf("%s did not become active within %s", server.UnitName, core.InWords(certWait))
 			} else if parseErr != nil {
 				detail += fmt.Sprintf("; the file it wrote does not parse: %v", parseErr)
 			}

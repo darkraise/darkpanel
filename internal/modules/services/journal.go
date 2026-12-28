@@ -441,7 +441,7 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 	case err != nil && errors.Is(context.Cause(ctx), errQueryTimout) && last != "":
 		page.More, page.Cursor = true, last
 	case err != nil && errors.Is(context.Cause(ctx), errQueryTimout):
-		return JournalPage{}, errcode.New(errcode.DeadlineExceeded, fmt.Sprintf("no entry was found within %s; name a unit or a shorter time, and search again", journalQueryTime))
+		return JournalPage{}, errcode.New(errcode.DeadlineExceeded, fmt.Sprintf("no entry was found within %s; name a unit or a shorter time, and search again", core.InWords(journalQueryTime)))
 	case err != nil:
 		return JournalPage{}, fmt.Errorf("services: read the journal: %w", err)
 	}

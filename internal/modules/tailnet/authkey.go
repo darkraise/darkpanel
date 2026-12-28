@@ -74,7 +74,7 @@ func (h authkeyHandler) Plan(ctx context.Context, env core.Env, in AuthKeyInput)
 	}
 	diff := []core.DiffLine{
 		{Op: "+", Text: fmt.Sprintf("auth key with tags %s; reusable %t, ephemeral %t, preauthorized %t; expires after %s",
-			strings.Join(in.Tags, ", "), in.Reusable, in.Ephemeral, in.Preauthorized, authkeyExpiry(in.ExpirySeconds))},
+			strings.Join(in.Tags, ", "), in.Reusable, in.Ephemeral, in.Preauthorized, core.InWords(authkeyExpiry(in.ExpirySeconds)))},
 		{Op: "+", Text: "description darkpanel-<change id>"},
 		{Op: "+", Text: "the key is shown once, in the change's output"},
 		{Op: "+", Text: "the key is recorded in tailnet_keys before it is requested"},

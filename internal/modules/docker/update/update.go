@@ -1193,7 +1193,7 @@ func waitHealthy(ctx context.Context, api API, project string, wait, poll time.D
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			return unready{errcode.New(errcode.Unavailable, fmt.Sprintf("after %s, %s", wait, pending.text)), pending.id}
+			return unready{errcode.New(errcode.Unavailable, fmt.Sprintf("after %s, %s", core.InWords(wait), pending.text)), pending.id}
 		}
 		t := time.NewTimer(min(poll, left))
 		select {
@@ -1230,7 +1230,7 @@ func notReady(ctx context.Context, api API, project string, settled bool, servic
 		case st.Restarting:
 			return wait(" keeps restarting")
 		case st.Running && st.Health == nil && settled && justStarted(st):
-			return wait(fmt.Sprintf(" has run for less than %s", settle))
+			return wait(fmt.Sprintf(" has run for less than %s", core.InWords(settle)))
 		case st.Running && (st.Health == nil || st.Health.Status == "healthy"):
 		case st.Running:
 			return wait(" is " + st.Health.Status + ", not healthy")

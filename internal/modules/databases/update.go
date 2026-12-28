@@ -186,7 +186,7 @@ func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (
 		{Op: " ", Text: "the data volume " + volumeName(in.Name) + " is kept"},
 		{Op: " ", Text: fmt.Sprintf("when the new container is not healthy within %s, the previous image is tagged %s again and the "+
 			"container is recreated from it; an undo does the same, and restores the image, not data the new version wrote",
-			h.m.d.healthWait, m.Image())},
+			core.InWords(h.m.d.healthWait), m.Image())},
 	}
 	others, err := h.sharing(ctx, m.Image(), container)
 	if err != nil {

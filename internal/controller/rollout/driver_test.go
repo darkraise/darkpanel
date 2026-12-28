@@ -511,7 +511,7 @@ func TestDriverGivesUpAMuteHost(t *testing.T) {
 		e.passes(1)
 		got := e.want(t, r.ID, core.RolloutFailed, "OWN=failed", "A=skipped")
 		saysMute(t, got, "at the end")
-		if got.Error == nil || !strings.Contains(got.Error.Message, "OWN") || !strings.Contains(got.Error.Message, "10m0s") {
+		if got.Error == nil || !strings.Contains(got.Error.Message, "OWN") || !strings.Contains(got.Error.Message, "10 minutes") {
 			t.Errorf("the rollout says %+v, want the host and how long it was silent", got.Error)
 		}
 		if want := []string{"rollout.failed OWN host.no_answer"}; !slices.Equal(n.sent, want) {

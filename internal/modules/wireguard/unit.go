@@ -110,7 +110,7 @@ func settled(ctx context.Context, env core.Env, name string) (core.UnitState, er
 		}
 		select {
 		case <-ctx.Done():
-			return st, errcode.Wrap(errcode.Unavailable, ctx.Err(), fmt.Sprintf("systemd did not finish the %s of %s within %s", st.PendingJob, name, unitTime))
+			return st, errcode.Wrap(errcode.Unavailable, ctx.Err(), fmt.Sprintf("systemd did not finish the %s of %s within %s", st.PendingJob, name, core.InWords(unitTime)))
 		case <-time.After(unitPoll):
 		}
 	}

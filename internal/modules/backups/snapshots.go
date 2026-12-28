@@ -142,7 +142,7 @@ func readRestic(ctx context.Context, env core.Env, repo repoRow, out io.Writer, 
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case rctx.Err() != nil:
-		return errcode.New(errcode.DeadlineExceeded, fmt.Sprintf("restic had no answer within %s", snapshotReadTimeout))
+		return errcode.New(errcode.DeadlineExceeded, fmt.Sprintf("restic had no answer within %s", core.InWords(snapshotReadTimeout)))
 	}
 	code, cause := failure(err, []string{password, secret, rc.env["AWS_ACCESS_KEY_ID"]})
 	if !admin {

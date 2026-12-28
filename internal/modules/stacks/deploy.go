@@ -535,10 +535,10 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 	wait := h.m.healthWait(r)
 	if from == "" {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, "+
-			"docker compose down removes them again; volumes and data are kept", wait)})
+			"docker compose down removes them again; volumes and data are kept", core.InWords(wait))})
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, commit %s "+
-			"and the images the services ran are put back; an undo does the same", wait, short(from))})
+			"and the images the services ran are put back; an undo does the same", core.InWords(wait), short(from))})
 		diff = append(diff, core.DiffLine{Op: " ", Text: pullsMoved}, core.DiffLine{Op: " ", Text: dataStays})
 	}
 	return diff, nil
@@ -928,7 +928,7 @@ func runConfig(ctx context.Context, st stackCtx, format ...string) ([]byte, erro
 		err := writeChecked(cctx, st)
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return nil, cutShort(errcode.DockerComposeUnavailable, "the check of the Compose files of stack %s did not end within %s; "+
-				"very large files, or very many, can take it that long", st.name, limit)
+				"very large files, or very many, can take it that long", st.name, core.InWords(limit))
 		}
 		if err != nil {
 			return nil, err

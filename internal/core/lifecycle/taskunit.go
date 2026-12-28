@@ -198,7 +198,7 @@ func (e *Engine) followTask(ctx context.Context, changeID, op string, attempt in
 			// Not errcode.Internal, whose message nobody is shown.
 			ce := &core.ChangeError{Code: string(errcode.Unavailable), Message: taskDied}
 			if !now.Before(r.started.Add(timeout)) {
-				ce = &core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: taskOverdue + timeout.String()}
+				ce = &core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: taskOverdue + core.InWords(timeout)}
 			}
 			dead, err := e.taskRowUpdate(ctx,
 				`UPDATE core_task_runs SET state = ?, error_code = ?, error_message = ?, finished_at = ?

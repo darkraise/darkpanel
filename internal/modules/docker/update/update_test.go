@@ -739,7 +739,7 @@ func TestWaitHealthy(t *testing.T) {
 		api.add("shop", "web", "c0", "sha256:i", "img", started(0), "always")
 		api.inspected = func(int) { api.setState("c0", started(0)) }
 		err := waitHealthy(context.Background(), api, "shop", 30*time.Millisecond, time.Millisecond)
-		if e := errcode.From(err); err == nil || !strings.Contains(e.Detail, "service web") || !strings.Contains(e.Detail, "less than 10s") {
+		if e := errcode.From(err); err == nil || !strings.Contains(e.Detail, "service web") || !strings.Contains(e.Detail, "less than 10 seconds") {
 			t.Errorf("err = %v, want that service web has not run long enough", err)
 		}
 	})

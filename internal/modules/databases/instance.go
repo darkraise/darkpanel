@@ -644,7 +644,7 @@ func (m module) waitHealthy(ctx context.Context, container string) error {
 		}
 		if !time.Now().Before(deadline) {
 			return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s was not healthy within %s; its log says why: docker logs %s",
-				container, m.d.healthWait, container))
+				container, core.InWords(m.d.healthWait), container))
 		}
 		t := time.NewTimer(m.d.healthPoll)
 		select {
@@ -692,7 +692,7 @@ func (m module) abandon(ctx context.Context, env core.Env, r record, cause error
 	kept := "instance " + r.Name + " is kept: undo this change or remove the instance"
 	if ctx.Err() != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return errcode.Wrap(errcode.DeadlineExceeded, cause, fmt.Sprintf("the create did not finish within %s; %s", m.d.createWait, kept))
+			return errcode.Wrap(errcode.DeadlineExceeded, cause, fmt.Sprintf("the create did not finish within %s; %s", core.InWords(m.d.createWait), kept))
 		}
 		return cause
 	}

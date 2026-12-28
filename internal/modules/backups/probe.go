@@ -107,7 +107,7 @@ func probeResult(err error, timedOut bool) (controller.ProbeResult, error) {
 		stderr = cut.Stderr
 	default:
 		return controller.ProbeResult{Result: controller.ProbeUnreachable,
-			Detail: fmt.Sprintf("restic had no answer within %s", probeTimeout)}, nil
+			Detail: fmt.Sprintf("restic had no answer within %s", core.InWords(probeTimeout))}, nil
 	}
 	s := strings.ToLower(stderr)
 	detail := strings.TrimSpace(stderr)

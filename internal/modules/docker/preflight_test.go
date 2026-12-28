@@ -131,7 +131,7 @@ func TestMFPreflightTimesOut(t *testing.T) {
 	select {
 	case err := <-done:
 		if err == nil || !strings.HasPrefix(err.Error(), "docker: ") ||
-			!strings.Contains(err.Error(), "did not answer") || !strings.Contains(err.Error(), preflightTimeout.String()) {
+			!strings.Contains(err.Error(), "did not answer") || !strings.Contains(err.Error(), core.InWords(preflightTimeout)) {
 			t.Errorf("error = %v, want the daemon's silence within %v", err, preflightTimeout)
 		}
 	case <-time.After(30 * time.Second):

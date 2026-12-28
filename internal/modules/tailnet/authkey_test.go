@@ -137,8 +137,8 @@ func TestAkPlan(t *testing.T) {
 		field     string
 		diff      string
 	}{
-		{name: "default expiry", in: AuthKeyInput{Tags: []string{"tag:ci"}, Preauthorized: true}, diff: "24h0m0s"},
-		{name: "given expiry", in: AuthKeyInput{Tags: []string{"tag:ci", "tag:web"}, ExpirySeconds: 3600}, diff: "1h0m0s"},
+		{name: "default expiry", in: AuthKeyInput{Tags: []string{"tag:ci"}, Preauthorized: true}, diff: "1 day"},
+		{name: "given expiry", in: AuthKeyInput{Tags: []string{"tag:ci", "tag:web"}, ExpirySeconds: 3600}, diff: "1 hour"},
 		{name: "no tags", in: AuthKeyInput{}, code: errcode.InvalidInput, field: "/tags"},
 		{name: "tag outside tagsAllowed", in: AuthKeyInput{Tags: []string{"tag:db"}}, code: errcode.InvalidInput, field: "/tags"},
 		{name: "malformed tag", in: AuthKeyInput{Tags: []string{"ci"}}, code: errcode.InvalidInput, field: "/tags"},

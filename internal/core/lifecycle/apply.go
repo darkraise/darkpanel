@@ -500,7 +500,7 @@ func (e *Engine) run(ctx context.Context, p core.Principal, it *intent) (core.Ch
 	switch {
 	case err == nil:
 	case errors.Is(dctx.Err(), context.DeadlineExceeded):
-		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("%s did not finish within %s", ref, timeout))
+		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("%s did not finish within %s", ref, core.InWords(timeout)))
 	case ctx.Err() != nil:
 		err = errcode.Wrap(errcode.Unavailable, err, fmt.Sprintf("%s was cut off when the %s stopped", ref, e.cfg.Side))
 	}

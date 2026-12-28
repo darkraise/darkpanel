@@ -1523,7 +1523,7 @@ func TestHealthWaitIsTheStacksOwn(t *testing.T) {
 	for _, c := range []struct {
 		edit *int
 		want string
-	}{{nil, "within 3m0s"}, {ptr(7), "within 7m0s"}} {
+	}{{nil, "within 3 minutes"}, {ptr(7), "within 7 minutes"}} {
 		if c.edit != nil {
 			r.done(refEdit, EditInput{Name: "shop", HealthWaitMinutes: c.edit})
 		}

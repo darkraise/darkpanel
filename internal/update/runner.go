@@ -118,7 +118,7 @@ func (u *Updater) waitForChange(ctx context.Context, changeID string) error {
 		}
 		if !u.cfg.Clock.Now().Before(deadline) {
 			return errcode.New(errcode.UpdateInterrupted,
-				fmt.Sprintf("change %s, which started the update, did not complete within %s", changeID, ChangeWait))
+				fmt.Sprintf("change %s, which started the update, did not complete within %s", changeID, core.InWords(ChangeWait)))
 		}
 		if err := sleepOn(ctx, u.cfg.Clock, changePoll); err != nil {
 			return err
@@ -170,7 +170,7 @@ func (u *Updater) stage(ctx context.Context, r Record) error {
 	cancel()
 	if err != nil && timedOut {
 		return errcode.Wrap(errcode.UpdateInterrupted, err,
-			fmt.Sprintf("the download of %s did not finish within %s", r.ToVersion, u.downloadTimeout))
+			fmt.Sprintf("the download of %s did not finish within %s", r.ToVersion, core.InWords(u.downloadTimeout)))
 	}
 	if err != nil {
 		return err

@@ -103,7 +103,7 @@ func HostLock(ctx context.Context, wait time.Duration) (release func(), err erro
 		left := time.Until(deadline)
 		if left <= 0 {
 			_ = unix.Close(fd)
-			return nil, errcode.New(errcode.BackupsBusy, fmt.Sprintf("another backup or restore held this host's backup lock for %s", wait))
+			return nil, errcode.New(errcode.BackupsBusy, fmt.Sprintf("another backup or restore held this host's backup lock for %s", core.InWords(wait)))
 		}
 		t := time.NewTimer(min(left, 100*time.Millisecond))
 		select {

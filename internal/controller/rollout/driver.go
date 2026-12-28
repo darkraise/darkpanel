@@ -320,7 +320,7 @@ func (d *Driver) handOff(ctx context.Context, r record, h *hostRecord) (bool, er
 		return d.resolveChange(ctx, r, h, v)
 	default:
 		return d.overdue(ctx, r, h, h.ApplySentAt, core.ErrorDetail{Code: string(errcode.UpdateInterrupted),
-			Message: fmt.Sprintf("its update did not start within %s", HostTimeout)})
+			Message: fmt.Sprintf("its update did not start within %s", core.InWords(HostTimeout))})
 	}
 }
 
@@ -376,7 +376,7 @@ func (d *Driver) refused(ctx context.Context, r record, h *hostRecord, err error
 		return false, nil
 	}
 	// The rollout was last written when the host fell silent.
-	gaveUp := core.ErrorDetail{Code: e.Code, Message: fmt.Sprintf("the host was connected but did not answer for %s", HostTimeout)}
+	gaveUp := core.ErrorDetail{Code: e.Code, Message: fmt.Sprintf("the host was connected but did not answer for %s", core.InWords(HostTimeout))}
 	if !handedOff(h) && d.cfg.Clock.Now().Sub(r.UpdatedAt) >= HostTimeout {
 		return d.failHost(ctx, r, h, &gaveUp)
 	}
@@ -471,7 +471,7 @@ func (d *Driver) follow(ctx context.Context, r record, h *hostRecord) (bool, err
 		d.cfg.Log.Debug("rollout: operation status unavailable", "rollout", r.ID, "host", h.HostID, "error", err)
 	}
 	return d.overdue(ctx, r, h, h.FollowedAt, core.ErrorDetail{Code: string(errcode.UpdateInterrupted),
-		Message: fmt.Sprintf("its update did not finish within %s", HostTimeout)})
+		Message: fmt.Sprintf("its update did not finish within %s", core.InWords(HostTimeout))})
 }
 
 // overdue is for a host that was sent its update and has not said how it ended:

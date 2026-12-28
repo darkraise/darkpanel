@@ -382,7 +382,7 @@ func (e *Engine) Read(ctx context.Context, p core.Principal, ref core.ActionRef,
 	})
 	var coded *errcode.Error
 	if err != nil && !errors.As(err, &coded) && caller.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("%s did not finish within %s", ref, def.Spec.ApplyTimeout))
+		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("%s did not finish within %s", ref, core.InWords(def.Spec.ApplyTimeout)))
 	}
 	if err != nil {
 		return nil, err

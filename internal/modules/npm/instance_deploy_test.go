@@ -862,7 +862,7 @@ func TestDpBootstrap(t *testing.T) {
 		var err error
 		dpDrive(t, h, deployPoll, func() { _, err = dpApply(h, n, "c1") })
 		coded := failed(t, h, err, false)
-		if !strings.Contains(coded.Detail, "(HTTP 502)") || !strings.Contains(coded.Detail, deployReady.String()) {
+		if !strings.Contains(coded.Detail, "(HTTP 502)") || !strings.Contains(coded.Detail, core.InWords(deployReady)) {
 			t.Errorf("detail %q, want the last status and the wait", coded.Detail)
 		}
 		if waited := h.clock.Now().Sub(thStart); waited < deployReady || waited > deployReady+deployPoll {

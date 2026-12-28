@@ -124,7 +124,7 @@ func waitChange(cmd *cobra.Command, read changeReader, ch changeWire, raw json.R
 			return changeWire{}, nil, fmt.Errorf("change %s was %s and may still run: %w; see how it ended with: darkpanel change show %s",
 				ch.ID, ch.State, err, ch.ID)
 		default:
-			say("%v. Change %s may still run: waiting up to %s for an answer.", err, ch.ID, changeSilence)
+			say("%v. Change %s may still run: waiting up to %s for an answer.", err, ch.ID, core.InWords(changeSilence))
 		}
 	}
 }
