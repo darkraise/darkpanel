@@ -268,6 +268,29 @@ test("names what is gone as its deletion did, what is there as its list does, an
   expect(calls.filter((c) => /\.list\/v1\/read$/.test(c.path) && /notify|monitors|metrics/.test(c.path))).toHaveLength(0)
 })
 
+test("a container has its name with its short id behind it, in an entry without the name too", async () => {
+  const web = "0e1c0aa145b8".padEnd(64, "a")
+  const gone = "702510d07997".padEnd(64, "b")
+  stubFetch({
+    [AUDIT]: {
+      body: {
+        output: {
+          entries: [
+            entry("a3", "docker.container.start", { hostId: "h1", input: { container: web }, object: "blog-web-1" }),
+            entry("a2", "docker.container.stop", { hostId: "h1", input: { container: web } }),
+            entry("a1", "docker.container.stop", { hostId: "h1", input: { container: gone } }),
+          ],
+          nextBefore: null,
+        },
+      },
+    },
+  })
+  renderWithProviders(<AuditPage />)
+  const named = await screen.findAllByLabelText("Object: blog-web-1 (0e1c0aa145b8)")
+  expect(named.map((e) => e.title)).toEqual([web, web])
+  expect(screen.getByLabelText("Object: 702510d07997").title).toBe(gone)
+})
+
 test("the entries stand under their days", async () => {
   stubFetch({
     [AUDIT]: {

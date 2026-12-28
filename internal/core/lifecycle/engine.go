@@ -490,10 +490,10 @@ func (e *Engine) makePlan(ctx context.Context, p core.Principal, def core.Action
 	err = e.cfg.Base.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
 			`INSERT INTO core_plans (id, host_id, action, version, actor, input_ct, input_hash, state_hash,
-			 diff_json, guards_json, confirmation, call, repairs, lock_keys, created_at, expires_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 diff_json, guards_json, confirmation, call, repairs, lock_keys, object, created_at, expires_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			v.PlanID, v.HostID, v.Action, v.Version, p.Actor, sealed, v.InputHash, out.StateHash,
-			string(diff), string(guards), v.Confirmation, call, repairsCol, lockKeys, created, formatTime(v.ExpiresAt))
+			string(diff), string(guards), v.Confirmation, call, repairsCol, lockKeys, out.Object, created, formatTime(v.ExpiresAt))
 		return err
 	})
 	if err != nil {
@@ -588,7 +588,9 @@ func planInputAD(planID string) string { return "core_plans.input_ct." + planID 
 
 const changeColumns = `id, host_id, action, version, class, compensated_by, actor, state,
 	revert_deadline, output_json, error_code, error_message, created_at, updated_at,
-	parent_change_id, recovery_owner, repaired_by, repair_outcome, override_json, error_cause`
+	parent_change_id, recovery_owner, repaired_by, repair_outcome, override_json, error_cause, input_json,
+	(SELECT coalesce(nullif(p.object, ''), CASE WHEN p.host_id = '' THEN p.confirmation END, '')
+	 FROM core_plans p WHERE p.id = core_changes.plan_id)`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -597,11 +599,15 @@ type scanner interface {
 func scanChange(s scanner) (core.ChangeView, error) {
 	var v core.ChangeView
 	var class, created, updated string
-	var deadline, output, code, msg, parent, repairedBy, outcome, override, cause sql.NullString
+	var deadline, output, code, msg, parent, repairedBy, outcome, override, cause, object sql.NullString
+	var input string
 	if err := s.Scan(&v.ID, &v.HostID, &v.Action, &v.Version, &class, &v.CompensatedBy, &v.Actor, &v.State,
 		&deadline, &output, &code, &msg, &created, &updated,
-		&parent, &v.Owner, &repairedBy, &outcome, &override, &cause); err != nil {
+		&parent, &v.Owner, &repairedBy, &outcome, &override, &cause, &input, &object); err != nil {
 		return v, err
+	}
+	if v.Object = object.String; v.Object == "" {
+		v.Object = objectOf(json.RawMessage(input))
 	}
 	v.ParentChangeID, v.RepairedBy, v.RepairOutcome = parent.String, repairedBy.String, outcome.String
 	if override.Valid {

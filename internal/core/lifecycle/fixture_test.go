@@ -42,6 +42,7 @@ type fixHost struct {
 	items   map[string]string
 	blocked bool // the not-blocked guard fails while set
 	applies int
+	object  string // the Object of every plan
 	// onSnapshot, when set, runs at the start of Snapshot without mu held.
 	onSnapshot func()
 	// onRevert, when set, runs at the start of Revert without mu held.
@@ -125,6 +126,7 @@ func (x itemHandler) Plan(_ context.Context, env core.Env, in itemIn) (core.Plan
 		Guards:       []core.Guard{{ID: "not-blocked", OK: !x.h.blocked, Message: "the host is blocked"}},
 		StateHash:    string(state),
 		Confirmation: in.Name,
+		Object:       x.h.object,
 	}, nil
 }
 

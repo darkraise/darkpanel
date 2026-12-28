@@ -44,7 +44,7 @@ type AuditEntry struct {
 	Phase     string     `json:"phase" jsonschema_description:"apply, confirm, revert, recover, interrupt, login or logout."`
 	ChangeID  *string    `json:"changeId" jsonschema:"nullable" jsonschema_description:"The change; null for logins and logouts."`
 	Input     AuditInput `json:"input" jsonschema_description:"The input, with secret fields redacted when it was recorded; [redacted] as a whole below admin when the action records what only admins may read, such as where backups go."`
-	Object    *string    `json:"object" jsonschema:"nullable" jsonschema_description:"The name of what the change was about, where applying it had to repeat that name, such as a deletion on the controller; null otherwise."`
+	Object    *string    `json:"object" jsonschema:"nullable" jsonschema_description:"The name of what the change was about, where the input may hold only its id, such as the container of a Docker action or what a deletion on the controller removed; null otherwise."`
 	Result    string     `json:"result" jsonschema_description:"ok or error."`
 	ErrorCode *string    `json:"errorCode" jsonschema:"nullable" jsonschema_description:"The error code of a failed event; null when it succeeded."`
 	Source    *string    `json:"source" jsonschema:"nullable" jsonschema_description:"The client address, or socket; null when it was not recorded."`

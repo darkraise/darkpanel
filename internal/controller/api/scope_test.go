@@ -215,10 +215,13 @@ func TestAdminRecord(t *testing.T) {
 			want = string(record)
 		}
 		v := core.ChangeView{ID: "c1", HostID: tc.host, Action: tc.action, Version: 1, State: core.StateFailed,
-			Output: record, Override: record, Error: &core.ChangeError{Code: "core.internal", Message: "why"}}
+			Object: "here", Output: record, Override: record, Error: &core.ChangeError{Code: "core.internal", Message: "why"}}
 		got := h.srv.changeFor(member, v)
 		if string(got.Output) != want || string(got.Override) != want {
 			t.Errorf("%s on %s: output %s, override %s; want %s", tc.action, tc.host, got.Output, got.Override, want)
+		}
+		if (got.Object != "") != tc.shown {
+			t.Errorf("%s on %s: the name of its object is shown: %t, want %t", tc.action, tc.host, got.Object != "", tc.shown)
 		}
 		if got.State != core.StateFailed || got.Error == nil || got.Error.Message != "why" {
 			t.Errorf("%s on %s: %+v lost its state or its error", tc.action, tc.host, got)

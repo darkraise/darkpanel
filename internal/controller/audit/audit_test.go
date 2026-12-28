@@ -296,7 +296,8 @@ func TestListFiltersAndPages(t *testing.T) {
 }
 
 // A deletion takes an id. Its entry is named by what its confirmation repeated, unless
-// it is a host's, whose change ids only that host vouches for.
+// it is a host's, whose change ids only that host vouches for: that one has the name
+// that the host's journal gives.
 func TestListNamesWhatAChangeWasAbout(t *testing.T) {
 	s, db, _ := newTestStore(t)
 	ctx := context.Background()
@@ -311,7 +312,7 @@ func TestListNamesWhatAChangeWasAbout(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range []core.AuditEntry{{ChangeID: "c1"}, {ChangeID: "c1", HostID: "h1"}, {ChangeID: "c2"}, {}} {
+	for _, e := range []core.AuditEntry{{ChangeID: "c1"}, {ChangeID: "c1", HostID: "h1"}, {ChangeID: "c1", HostID: "h2", Object: "web"}, {ChangeID: "c2"}, {}} {
 		e.Actor, e.Action, e.Version, e.Phase, e.Result = "user:a", "kv.item.drop", 1, "apply", "ok"
 		if err := s.Record(ctx, e); err != nil {
 			t.Fatal(err)
@@ -322,11 +323,11 @@ func TestListNamesWhatAChangeWasAbout(t *testing.T) {
 	for _, e := range all {
 		named = append(named, e.Object)
 	}
-	if want := []string{"", "", "", "nas"}; !reflect.DeepEqual(named, want) {
+	if want := []string{"", "", "web", "", "nas"}; !reflect.DeepEqual(named, want) {
 		t.Errorf("objects, newest first, = %q, want %q", named, want)
 	}
-	if of, _ := list(t, s, core.AuditQuery{ChangeID: "c1"}); len(of) != 2 {
-		t.Errorf("the change has %d entries, want 2", len(of))
+	if of, _ := list(t, s, core.AuditQuery{ChangeID: "c1"}); len(of) != 3 {
+		t.Errorf("the change has %d entries, want 3", len(of))
 	}
 }
 

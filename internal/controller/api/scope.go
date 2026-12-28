@@ -255,6 +255,7 @@ func (s *Server) changeFor(p core.Principal, v core.ChangeView) changeResponse {
 				*raw = hiddenRecord
 			}
 		}
+		v.Object = ""
 	}
 	return s.ownChange(p, v)
 }

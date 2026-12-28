@@ -405,6 +405,10 @@ type PlanOutcome struct {
 	// resolves them again: an action that returns them re-resolves them in
 	// its Apply or Task and answers plan.state_changed when they differ.
 	LockKeys []string
+	// Object is the name of what the change is about, for an action whose input
+	// may hold an id that nobody can place, or that leads to nothing once the
+	// thing is gone. The change and its journal entries keep it.
+	Object string
 }
 
 // ActionSpec is an action's declaration (ADR 0002).
@@ -1163,6 +1167,7 @@ type JournalEntry struct {
 	Result    string          // "ok", "error"
 	ErrorCode string
 	Source    string // the acting principal's Source; empty for system actors
+	Object    string // the PlanOutcome.Object of the change; only a journal that is read has it
 }
 
 // Journal appends lifecycle events inside the change's transaction.
@@ -1171,8 +1176,9 @@ type Journal interface {
 }
 
 // AuditEntry is one row of the audit log (spec section 11), which gives it its
-// ID. Object, which only List fills, is the phrase that applying a change of the
-// controller had to repeat, the name of what it was about.
+// ID. Object is the name of what a change was about: of one of a host, what its
+// journal says; of one of the controller, which only List fills, the
+// PlanOutcome.Object or the phrase that applying it had to repeat.
 type AuditEntry struct {
 	ID, Actor, HostID, Action, Phase, ChangeID, Result, ErrorCode, Source, Object string
 	At                                                                            time.Time
@@ -1351,6 +1357,7 @@ type ChangeView struct {
 	RepairOutcome                            string          // a repaired change: "restored" or "kept"
 	Override                                 json.RawMessage // what a revert's connectivity exception overwrote
 	CompositeUndo                            bool            // a composite whose action sets ActionSpec.CompositeUndo
+	Object                                   string          // what the change is about, by name where one is known; "" for an older agent's
 }
 
 // ChangeRef is a change as somebody saw it who then acts on it. Its id alone

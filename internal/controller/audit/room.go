@@ -36,7 +36,7 @@ func (r hostRoom) now(l roomLimit, now time.Time) hostRoom {
 
 func sizeOf(entries []core.JournalEntry) (n int64) {
 	for _, e := range entries {
-		n += int64(entryRoom + len(e.Actor) + len(e.Action) + len(e.Phase) + len(e.ChangeID) + len(e.Input) + len(e.Result) + len(e.ErrorCode) + len(e.Source))
+		n += int64(entryRoom + len(e.Actor) + len(e.Action) + len(e.Phase) + len(e.ChangeID) + len(e.Input) + len(e.Result) + len(e.ErrorCode) + len(e.Source) + len(e.Object))
 	}
 	return n
 }

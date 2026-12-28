@@ -130,7 +130,7 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 		doc = append(doc, "\n"+l.Text...)
 	}
 	sum := sha256.Sum256(doc)
-	return core.PlanOutcome{Diff: append(diff, lines...), StateHash: hex.EncodeToString(sum[:])}, nil
+	return core.PlanOutcome{Diff: append(diff, lines...), StateHash: hex.EncodeToString(sum[:]), Object: containerName(c)}, nil
 }
 
 func (h runHandler) runDiff(running bool) []core.DiffLine {

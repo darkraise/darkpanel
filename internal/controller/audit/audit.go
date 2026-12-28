@@ -80,7 +80,7 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, e core.AuditEntry, epoch
 		return err
 	}
 	query := `INSERT INTO core_audit (id, seq, epoch, at, actor, host_id, action, version, phase, change_id, input_json,
-		result, error_code, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		result, error_code, source, object) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if skipDuplicate {
 		query += " ON CONFLICT (host_id, epoch, seq) DO NOTHING"
 	}
@@ -93,7 +93,7 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, e core.AuditEntry, epoch
 		input = string(e.Input)
 	}
 	_, err = tx.ExecContext(ctx, query, id, seq, epoch, e.At.UTC().Format(timeFormat), e.Actor, null(e.HostID),
-		e.Action, e.Version, e.Phase, null(e.ChangeID), input, e.Result, null(e.ErrorCode), null(e.Source))
+		e.Action, e.Version, e.Phase, null(e.ChangeID), input, e.Result, null(e.ErrorCode), null(e.Source), null(e.Object))
 	if err != nil {
 		return fmt.Errorf("audit: insert entry: %w", err)
 	}
@@ -114,7 +114,7 @@ func fromJournal(hostID string, e core.JournalEntry) core.AuditEntry {
 	return core.AuditEntry{
 		Actor: e.Actor, HostID: hostID, Action: e.Action, Phase: e.Phase, ChangeID: e.ChangeID,
 		Result: e.Result, ErrorCode: e.ErrorCode, Source: e.Source, At: e.At, Version: e.Version, Seq: e.Seq,
-		Input: e.Input,
+		Input: e.Input, Object: e.Object,
 	}
 }
 
@@ -164,8 +164,8 @@ func (s *Store) ingest(ctx context.Context, tx *sql.Tx, hostID, epoch string, en
 // last returned id when older matching entries remain, else empty.
 func (s *Store) List(ctx context.Context, q core.AuditQuery) ([]core.AuditEntry, string, error) {
 	query := `SELECT id, seq, at, actor, host_id, action, version, phase, change_id, input_json, result,
-		error_code, source, (SELECT p.confirmation FROM core_changes c JOIN core_plans p ON p.id = c.plan_id
-		WHERE c.id = core_audit.change_id AND core_audit.host_id IS NULL) FROM core_audit WHERE 1 = 1`
+		error_code, source, coalesce(object, (SELECT coalesce(nullif(p.object, ''), p.confirmation) FROM core_changes c
+		JOIN core_plans p ON p.id = c.plan_id WHERE c.id = core_audit.change_id AND core_audit.host_id IS NULL)) FROM core_audit WHERE 1 = 1`
 	var args []any
 	for _, f := range []struct{ column, value string }{
 		{"actor", q.Actor}, {"host_id", q.HostID}, {"action", q.Action},

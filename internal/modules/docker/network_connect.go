@@ -98,7 +98,7 @@ func endpointPlan(t endpointTarget, diff []core.DiffLine) (core.PlanOutcome, err
 		return core.PlanOutcome{}, fmt.Errorf("docker: render endpoint %s@%s: %w", t.container.ID, t.network.ID, err)
 	}
 	sum := sha256.Sum256([]byte(t.container.ID + "\n" + t.network.ID + "\n" + string(doc)))
-	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: hex.EncodeToString(sum[:])}, nil
+	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: hex.EncodeToString(sum[:]), Object: t.name}, nil
 }
 
 // endpointApply journals and makes the Engine call that changes t's endpoint.

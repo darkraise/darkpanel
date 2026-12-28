@@ -93,6 +93,7 @@ type changeResponse struct {
 	RepairOutcome  *string         `json:"repairOutcome"`
 	Override       json.RawMessage `json:"override"`
 	CompositeUndo  bool            `json:"compositeUndo,omitempty"`
+	Object         string          `json:"object,omitempty"`     // what it is about, by name where one is known
 	NoUndo         bool            `json:"noUndo,omitempty"`     // compensable, but its action has no undo handler
 	NeedsAdmin     bool            `json:"needsAdmin,omitempty"` // only an admin may decide, undo or repair it, see authorizeChange
 }
@@ -148,7 +149,7 @@ func toPlan(v core.PlanView) planResponse {
 }
 
 func toChange(v core.ChangeView) changeResponse {
-	c := changeResponse{ID: v.ID, HostID: nullable(v.HostID), Action: v.Action, Version: v.Version, Class: v.Class,
+	c := changeResponse{ID: v.ID, HostID: nullable(v.HostID), Action: v.Action, Object: v.Object, Version: v.Version, Class: v.Class,
 		State: v.State, Actor: v.Actor, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, RevertDeadline: v.RevertDeadline,
 		Output: orNull(v.Output), CompensatedBy: nullable(v.CompensatedBy), ParentChangeID: nullable(v.ParentChangeID),
 		Owner: nullable(v.Owner), RepairedBy: nullable(v.RepairedBy), RepairOutcome: nullable(v.RepairOutcome),

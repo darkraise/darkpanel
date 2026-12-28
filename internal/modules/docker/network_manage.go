@@ -382,7 +382,7 @@ func (h networkRemoveHandler) Plan(ctx context.Context, env core.Env, in Network
 		{Op: "-", Text: "network " + n.Name + " (" + n.ID[:min(len(n.ID), 12)] + ")"},
 		{Op: " ", Text: "driver " + n.Driver},
 	}
-	return core.PlanOutcome{Diff: diff, StateHash: hash, Confirmation: n.Name}, nil
+	return core.PlanOutcome{Diff: diff, StateHash: hash, Confirmation: n.Name, Object: n.Name}, nil
 }
 
 // Apply removes the network by the id it found, so a network created under

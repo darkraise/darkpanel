@@ -324,6 +324,7 @@ type ChangeView struct {
 	RepairedBy     string          `json:"repairedBy"`
 	RepairOutcome  string          `json:"repairOutcome"`
 	Override       json.RawMessage `json:"override"`
+	Object         string          `json:"object,omitempty"`
 }
 
 // FromChangeView converts v.
@@ -332,7 +333,7 @@ func FromChangeView(v core.ChangeView) ChangeView {
 		ID: v.ID, HostID: v.HostID, Action: v.Action, Version: v.Version, Actor: v.Actor, Class: string(v.Class),
 		CompensatedBy: v.CompensatedBy, State: v.State, CreatedAt: v.CreatedAt.UTC(), UpdatedAt: v.UpdatedAt.UTC(),
 		RevertDeadline: utcPtr(v.RevertDeadline), Output: raw(v.Output), ParentChangeID: v.ParentChangeID,
-		Owner: v.Owner, RepairedBy: v.RepairedBy, RepairOutcome: v.RepairOutcome, Override: raw(v.Override),
+		Owner: v.Owner, RepairedBy: v.RepairedBy, RepairOutcome: v.RepairOutcome, Override: raw(v.Override), Object: v.Object,
 	}
 	if v.Error != nil {
 		out.Error = &ChangeError{Code: v.Error.Code, Message: v.Error.Message, Cause: v.Error.Cause}
@@ -346,7 +347,7 @@ func (v ChangeView) Core() core.ChangeView {
 		ID: v.ID, HostID: v.HostID, Action: v.Action, Version: v.Version, Actor: v.Actor, Class: core.Class(v.Class),
 		CompensatedBy: v.CompensatedBy, State: v.State, CreatedAt: v.CreatedAt.UTC(), UpdatedAt: v.UpdatedAt.UTC(),
 		RevertDeadline: utcPtr(v.RevertDeadline), Output: raw(v.Output), ParentChangeID: v.ParentChangeID,
-		Owner: v.Owner, RepairedBy: v.RepairedBy, RepairOutcome: v.RepairOutcome, Override: raw(v.Override),
+		Owner: v.Owner, RepairedBy: v.RepairedBy, RepairOutcome: v.RepairOutcome, Override: raw(v.Override), Object: v.Object,
 	}
 	if v.Error != nil {
 		out.Error = &core.ChangeError{Code: v.Error.Code, Message: v.Error.Message, Cause: v.Error.Cause}
@@ -438,13 +439,14 @@ type JournalEntry struct {
 	Result    string          `json:"result"`
 	ErrorCode string          `json:"errorCode"`
 	Source    string          `json:"source"`
+	Object    string          `json:"object,omitempty"`
 }
 
 // FromJournalEntry converts e.
 func FromJournalEntry(e core.JournalEntry) JournalEntry {
 	return JournalEntry{
 		Seq: e.Seq, At: e.At.UTC(), Actor: e.Actor, Action: e.Action, Version: e.Version, Phase: e.Phase,
-		ChangeID: e.ChangeID, Input: raw(e.Input), Result: e.Result, ErrorCode: e.ErrorCode, Source: e.Source,
+		ChangeID: e.ChangeID, Input: raw(e.Input), Result: e.Result, ErrorCode: e.ErrorCode, Source: e.Source, Object: e.Object,
 	}
 }
 
@@ -452,7 +454,7 @@ func FromJournalEntry(e core.JournalEntry) JournalEntry {
 func (e JournalEntry) Core() core.JournalEntry {
 	return core.JournalEntry{
 		Seq: e.Seq, At: e.At.UTC(), Actor: e.Actor, Action: e.Action, Version: e.Version, Phase: e.Phase,
-		ChangeID: e.ChangeID, Input: raw(e.Input), Result: e.Result, ErrorCode: e.ErrorCode, Source: e.Source,
+		ChangeID: e.ChangeID, Input: raw(e.Input), Result: e.Result, ErrorCode: e.ErrorCode, Source: e.Source, Object: e.Object,
 	}
 }
 

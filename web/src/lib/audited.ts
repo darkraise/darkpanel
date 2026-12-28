@@ -9,9 +9,12 @@ import { useSession } from "@/session/use-session"
 
 // The members of an input that name what an action is about, the first of them
 // that an input has. No other member is shown: only the CLI prints whole inputs.
+// objectKeys of internal/core/lifecycle/object.go is the same list.
 const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "slug", "unit", "service", "hostname", "domain", "network", "database", "image", "destinationName", "repo", "jail", "package", "moduleId", "volume", "registry", "tunnel", "device", "node", "destination", "user", "object", "names", "domains", "path", "id"]
 const MAX_LISTED = 3
 const ID = /^[0-9A-HJKMNP-TV-Z]{26}$/
+const CONTAINER_ID = /^[0-9a-f]{12}([0-9a-f]{52})?$/
+const shortId = (id: string) => id.slice(0, 12)
 
 // What an action knows by an id alone, and who lists it with its name. Only an admin
 // is given such entries, and may read the lists.
@@ -54,7 +57,8 @@ export interface About {
 
 // useAbout tells what each entry is about: its object by name, and the hosts that a
 // controller's own action names in its input, since its entry has no host. A thing that
-// is gone keeps the name that another entry has for it, such as that of its deletion.
+// is gone keeps the name that another entry has for it, such as that of its deletion. A
+// container has its short id behind its name, since one made anew takes the same name.
 export function useAbout(entries: AuditEntry[], names: Names): (e: AuditEntry) => About {
   const known = new Map<string, string>()
   const changes = new Map<string, string>()
@@ -67,6 +71,7 @@ export function useAbout(entries: AuditEntry[], names: Names): (e: AuditEntry) =
     learn(destination, destinationName)
     learn(id ?? (e.action.startsWith("core.host.") ? hostId : undefined), e.object)
     const raw = rawObject(e)
+    if (raw !== undefined && CONTAINER_ID.test(raw) && typeof e.object === "string") known.set(raw, e.object)
     if (raw !== undefined && e.changeId !== null) changes.set(e.changeId, raw)
   }
   const nameless = (e: AuditEntry) => {
@@ -85,6 +90,10 @@ export function useAbout(entries: AuditEntry[], names: Names): (e: AuditEntry) =
     placeholderData: (previous) => previous,
   })
   const called = (action: string, raw: string) => {
+    if (CONTAINER_ID.test(raw)) {
+      const name = known.get(raw)
+      return name === undefined || name === raw ? shortId(raw) : `${name} (${shortId(raw)})`
+    }
     if (!ID.test(raw)) return names.named(action, raw)
     return known.get(raw) ?? lists.data?.get(raw) ?? names.named(action, raw)
   }

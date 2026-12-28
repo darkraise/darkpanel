@@ -79,7 +79,7 @@ func (h containerRemoveHandler) Plan(ctx context.Context, _ core.Env, in Contain
 	if in.Volumes {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "its anonymous volumes are deleted"})
 	}
-	return core.PlanOutcome{Diff: append(diff, lost...), StateHash: hex.EncodeToString(sum[:]), Confirmation: name}, nil
+	return core.PlanOutcome{Diff: append(diff, lost...), StateHash: hex.EncodeToString(sum[:]), Confirmation: name, Object: name}, nil
 }
 
 // Apply removes the container by the id it found, so a container created

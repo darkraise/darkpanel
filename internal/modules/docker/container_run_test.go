@@ -109,6 +109,21 @@ func TestCrActionDefinitions(t *testing.T) {
 	}
 }
 
+// An id is all that is left of a container that was made anew, so the plan names it.
+func TestThePlanNamesTheContainer(t *testing.T) {
+	h, k, _ := crSetup(t, true)
+	for _, action := range []string{"docker.container.stop", "docker.container.restart"} {
+		out, err := crDef(k, action).Handler.Plan(context.Background(), h.env(""), crIn(dkID("web")))
+		if err != nil || out.Object != "web" {
+			t.Errorf("%s of a container by its id is about %q (%v), want web", action, out.Object, err)
+		}
+	}
+	in := json.RawMessage(`{"container":"` + dkID("web") + `","force":true}`)
+	if out, err := k.containerRemove().Handler.Plan(context.Background(), h.env(""), in); err != nil || out.Object != "web" {
+		t.Errorf("its removal is about %q (%v), want web", out.Object, err)
+	}
+}
+
 func TestCrPlan(t *testing.T) {
 	head := core.DiffLine{Op: " ", Text: "container web (" + dkID("web")[:12] + ")"}
 	line := func(op, text string) core.DiffLine { return core.DiffLine{Op: op, Text: text} }
