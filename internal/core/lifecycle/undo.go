@@ -237,7 +237,11 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 				return err
 			}
 			if key != "" {
-				return errcode.New(errcode.UndoConflict, fmt.Sprintf("lock %s was taken by a later change", key))
+				why, err := e.takenBy(ctx, tx, changeID, key)
+				if err != nil {
+					return err
+				}
+				return errcode.New(errcode.UndoConflict, why)
 			}
 			stored, err := changeLockKeys(ctx, tx, changeID)
 			if err != nil {
@@ -275,6 +279,32 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 		e.took(keys)
 	}
 	return v, def, started && err == nil, err
+}
+
+// takenBy says which change took key last since changeID did, and what is left to
+// do. Several can have: each has to be undone, the last one first.
+func (e *Engine) takenBy(ctx context.Context, q queryer, changeID, key string) (string, error) {
+	text := "lock " + key + " was taken by a later change"
+	v, err := scanChange(q.QueryRowContext(ctx, "SELECT "+changeColumns+` FROM core_changes
+		WHERE id = (SELECT c.id FROM core_changes c JOIN json_each(c.lock_epochs) later ON later.key = ?1
+		WHERE later.value > (SELECT own.value FROM core_changes o JOIN json_each(o.lock_epochs) own ON own.key = ?1 WHERE o.id = ?2)
+		ORDER BY later.value DESC LIMIT 1)`, key, changeID))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return text, nil
+	case err != nil:
+		return "", fmt.Errorf("lifecycle: look for the change after %s: %w", changeID, err)
+	}
+	text += ", " + v.Action
+	def, err := e.action(v.Ref().Action)
+	if err == nil && !def.Spec.AdminRecord && v.Object != "" {
+		text += " of " + v.Object
+	}
+	text += " (change " + v.ID + ")"
+	if err == nil && v.Class == core.ClassCompensable && def.Handler.Inverse != nil {
+		return text + "; undo that one first, or make the change you need instead", nil
+	}
+	return text + ", which cannot be undone; make the change you need instead", nil
 }
 
 // undoRefusal applies the eligibility rules of spec 1.2 in order. It

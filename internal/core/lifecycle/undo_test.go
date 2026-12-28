@@ -19,7 +19,7 @@ func TestUndoUndoesTheLastChangesNewestFirst(t *testing.T) {
 	second := u.change(ufxOp{ID: "a", Value: "2"}, ufxOp{ID: "b", Value: "x"})
 
 	_, err := u.eng.Undo(ctx, bob, first.ID, nil)
-	wantRefusal(t, err, errcode.UndoConflict, "lock ufx was taken by a later change")
+	wantRefusal(t, err, errcode.UndoConflict, "lock ufx was taken by a later change, "+second.Action+" (change "+second.ID+"); undo that one first")
 
 	v, err := u.eng.Undo(ctx, bob, second.ID, nil)
 	if err != nil {
