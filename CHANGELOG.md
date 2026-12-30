@@ -2,6 +2,41 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.15 - 2026-12-30
+
+### Features
+
+- **web:** show the key an SFTP server refused
+
+### Fixes
+
+- **backups:** ask for the new database by name
+- **backups:** say that a forget is not known yet
+- **jobs:** start no job early when jobs is on
+- **cli:** list the jobs so that a terminal fits
+- **cli:** name the object in the audit list
+- **cli:** offer no --json to user create
+- **services:** show systemd by name in a journal
+- **lifecycle:** refuse an undo with nothing left
+- **cli:** put a code behind the first line
+- **notify:** name what a failed change was about
+- **backups:** ask no withheld host to confirm
+- **web:** warn of swap only when memory is short
+- **web:** offer nothing of a removed container
+- **web:** say why the Console ended a terminal
+- **web:** say why a step failed without its ids
+- **web:** say how to restore over the original
+- **core:** say that a module is on or off
+- **core:** name the object of a change with a lock
+- **web:** link the change that is in the way
+- **web:** fit the container table on a laptop
+- **web:** blame the key only where keys are taken
+- **web:** stack the containers on a small laptop
+
+### Documentation
+
+- **services:** describe the journal options
+- **docker:** tell of the link to a later change
 ## 1.0.0-rc.14 - 2026-12-28
 
 ### Features
