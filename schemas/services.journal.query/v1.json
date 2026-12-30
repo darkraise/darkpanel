@@ -11,28 +11,34 @@
       "JournalQuery": {
         "properties": {
           "unit": {
-            "type": "string"
+            "type": "string",
+            "description": "Only entries of this unit, such as nginx.service."
           },
           "priority": {
             "type": "integer",
             "maximum": 7,
-            "minimum": 0
+            "minimum": 0,
+            "description": "Only entries of this priority and more urgent ones: 0 emergency, 3 error, 4 warning, 6 information, 7 debug."
           },
           "since": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Only entries from this time on, in seconds since the epoch, as date +%s prints them."
           },
           "until": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Only entries up to this time, in seconds since the epoch."
           },
           "substring": {
             "type": "string",
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Only entries whose message holds this text, in any case."
           },
           "cursor": {
             "type": "string",
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "The cursor of the page before: only older entries are returned. A page holds at most 1000."
           }
         },
         "additionalProperties": false,

@@ -18,12 +18,12 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `cursor` | string | no |  |
-| `priority` | integer | no |  |
-| `since` | integer | no |  |
-| `substring` | string | no |  |
-| `unit` | string | no |  |
-| `until` | integer | no |  |
+| `cursor` | string | no | The cursor of the page before: only older entries are returned. A page holds at most 1000. |
+| `priority` | integer | no | Only entries of this priority and more urgent ones: 0 emergency, 3 error, 4 warning, 6 information, 7 debug. |
+| `since` | integer | no | Only entries from this time on, in seconds since the epoch, as date +%s prints them. |
+| `substring` | string | no | Only entries whose message holds this text, in any case. |
+| `unit` | string | no | Only entries of this unit, such as nginx.service. |
+| `until` | integer | no | Only entries up to this time, in seconds since the epoch. |
 
 ### Output
 

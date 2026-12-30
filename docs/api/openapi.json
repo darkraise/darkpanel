@@ -34099,26 +34099,32 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
+            "description": "The cursor of the page before: only older entries are returned. A page holds at most 1000.",
             "maxLength": 512,
             "type": "string"
           },
           "priority": {
+            "description": "Only entries of this priority and more urgent ones: 0 emergency, 3 error, 4 warning, 6 information, 7 debug.",
             "maximum": 7,
             "minimum": 0,
             "type": "integer"
           },
           "since": {
+            "description": "Only entries from this time on, in seconds since the epoch, as date +%s prints them.",
             "minimum": 0,
             "type": "integer"
           },
           "substring": {
+            "description": "Only entries whose message holds this text, in any case.",
             "maxLength": 256,
             "type": "string"
           },
           "unit": {
+            "description": "Only entries of this unit, such as nginx.service.",
             "type": "string"
           },
           "until": {
+            "description": "Only entries up to this time, in seconds since the epoch.",
             "minimum": 0,
             "type": "integer"
           }
