@@ -623,6 +623,11 @@ func TestDeleteGivesUpWhoCannotForget(t *testing.T) {
 			r.setUp(repoHost, false)
 			r.putBack(repoHost, image)
 		}},
+		{"withheld, then rebuilt", func(r *repoRig) {
+			r.setUp(repoHost, false)
+			r.env.run("update", r.withholding("S3CRET-new"))
+			r.addAgent(repoHost, &coretest.MemJournal{})
+		}},
 		{"gone for good", func(r *repoRig) {
 			r.setUp(repoHost, false)
 			r.disp.setOffline(repoHost, true)

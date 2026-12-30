@@ -514,7 +514,8 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`, p.from_backup,
 			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.offered_version, p.pushed_version, p.host_version,
 			p.location, p.host_location,
-			EXISTS (SELECT 1 FROM backups_given_up g WHERE g.host_id = p.host_id AND g.destination_id = p.destination_id AND g.at != '')
+			EXISTS (SELECT 1 FROM backups_given_up g WHERE g.host_id = p.host_id AND g.destination_id = p.destination_id
+				AND g.at != '' AND g.version > 0) -- an update that withheld the credentials left version at 0
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
 		WHERE p.destination_id = ? AND (p.state != ? OR EXISTS (
 			SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
