@@ -350,6 +350,15 @@ func undoRefusal(ctx context.Context, q queryer, f changeFacts, def core.ActionD
 		}
 		return errcode.New(errcode.ChangeNotPending, text)
 	}
+	if f.state == core.StateFailed && call == nil {
+		effs, err := loadEffects(ctx, q, f.id)
+		if err != nil {
+			return fmt.Errorf("lifecycle: undo %s: read its effects: %w", f.id, err)
+		}
+		if nothingLeft(effs) {
+			return errcode.New(errcode.ChangeNotPending, fmt.Sprintf("change %s failed, and nothing that it did is left to undo", f.id))
+		}
+	}
 	if f.state == core.StateReverted || undoable(f.state) {
 		return nil
 	}

@@ -120,7 +120,7 @@ func TestUndoStopsAtAConflict(t *testing.T) {
 }
 
 // A change that failed before it did anything has given its epoch back. Its undo
-// finds nothing, and gives back none that a later change took since.
+// is refused and leaves it failed, and the later change can be undone still.
 func TestUndoOfAFailedChangeKeepsTheNextUndoable(t *testing.T) {
 	u := newUfx(t)
 	ctx := context.Background()
@@ -131,13 +131,17 @@ func TestUndoOfAFailedChangeKeepsTheNextUndoable(t *testing.T) {
 	}
 	u.store.refuse = nil
 	later := u.change(ufxOp{ID: "a", Value: "1"})
-	for _, c := range []core.ChangeView{failed, later} {
-		if _, err := u.eng.Undo(ctx, alice, c.ID, nil); err != nil {
-			t.Fatalf("undo of the change that ended %s: %v", c.State, err)
-		}
-		if v := u.settled(c.ID); v.State != core.StateReverted {
-			t.Fatalf("the undone change is %s, want reverted", v.State)
-		}
+	if _, err := u.eng.Undo(ctx, alice, failed.ID, nil); errcode.From(err).Code != errcode.ChangeNotPending || !strings.Contains(err.Error(), "nothing that it did is left") {
+		t.Errorf("undo of a change that left nothing: %v, want %s", err, errcode.ChangeNotPending)
+	}
+	if v := u.settled(failed.ID); v.State != core.StateFailed {
+		t.Errorf("the failed change is %s after the refused undo, want failed", v.State)
+	}
+	if _, err := u.eng.Undo(ctx, alice, later.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := u.settled(later.ID); v.State != core.StateReverted {
+		t.Fatalf("the undone change is %s, want reverted", v.State)
 	}
 	if _, ok := u.store.get("a"); ok {
 		t.Error("object a is still there")
