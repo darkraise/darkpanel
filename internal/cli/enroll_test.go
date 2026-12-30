@@ -69,6 +69,9 @@ func TestUserCreateEnrollment(t *testing.T) {
 	if strings.Contains(out+errOut, testUserPassword) {
 		t.Error("the password was echoed")
 	}
+	if out, _, exit := cli.run(t, "user", "create", "--help"); exit != 0 || strings.Contains(out, "--json") || !strings.Contains(out, "--username") {
+		t.Errorf("exit %d, the help names --json, which the command refuses:\n%s", exit, out)
+	}
 }
 
 // TestEnrollmentAsksForTheCodeAgain: the first codes of a new owner are easily mistyped or too old.

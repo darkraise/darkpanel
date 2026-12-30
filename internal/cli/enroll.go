@@ -44,8 +44,8 @@ const codeAttempts = 3
 
 // wrapEnrollment makes the generated `user create` and `user reset-totp`
 // commands run the enrollment flow, and `user activate` on a terminal its end. They keep their flags and annotations,
-// so FindCommand still reports them; --input is hidden, because the flow
-// asks for the password and the code itself.
+// so FindCommand still reports them; --input and --json are hidden, because
+// the flow asks for the password and the code itself and refuses both.
 func (a *app) wrapEnrollment(root *cobra.Command) {
 	activate, ok := latestAction(a.opts.Registry, actionUserActivate)
 	if !ok {
@@ -59,6 +59,7 @@ func (a *app) wrapEnrollment(root *cobra.Command) {
 		}
 		cmd.RunE = func(cmd *cobra.Command, _ []string) error { return a.runEnrollment(cmd, def, activate) }
 		_ = cmd.Flags().MarkHidden("input")
+		_ = cmd.Flags().MarkHidden("json")
 	}
 	if cmd, found := FindCommand(root, actionUserActivate); found {
 		generated := cmd.RunE
