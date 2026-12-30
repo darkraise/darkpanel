@@ -241,8 +241,8 @@ backup, a host that had forgotten its repository counts again until it has said
 so once more.
 `backups.destination.list` names all these hosts under `cannotForget`. One that
 has only just forgotten its repository is among them until the controller has
-asked it again, which takes a minute at most. Free the destination in one of two
-ways:
+asked it again, which takes a minute at most: a delete refused before that says
+to try again then. Free the destination from any other in one of two ways:
 
 - Attach the repository on the host again, then forget it there.
 - When the host will never need the password again, give it up: put its name or id

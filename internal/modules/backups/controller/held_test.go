@@ -352,7 +352,7 @@ func TestDeleteTakesForgottenPasswords(t *testing.T) {
 	}
 
 	r.forget(repoHost)
-	if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "if you have just forgotten the repository there, try again") {
+	if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "yet to confirm that it forgot") {
 		t.Errorf("delete before the host said that it forgot the repository: %v", err)
 	}
 	if pv, err := r.planDelete(repoHost); err != nil || !strings.Contains(diffText(pv), "so they may need the password again: web-1") {
@@ -464,6 +464,9 @@ func TestForgottenNeedsTheHostsList(t *testing.T) {
 		}
 		r.watch(c.reads)
 		r.wantUsed(c.name, "web-1")
+		if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "try again then") || strings.Contains(err.Error(), "cannot be forgotten") {
+			t.Errorf("%s: delete: %v; want only that the controller has yet to learn of the forget", c.name, err)
+		}
 		if c.end != nil {
 			c.end()
 		}
@@ -633,6 +636,9 @@ func TestDeleteGivesUpWhoCannotForget(t *testing.T) {
 			c.lose(r)
 			r.watch(&hostReads{})
 			r.wantUsed("with a host that cannot forget", "web-1", "web-2")
+			if _, err := r.planDelete(); err == nil || strings.Contains(err.Error(), "try again then") || !strings.Contains(err.Error(), "on web-1 the repository cannot be forgotten") {
+				t.Errorf("delete: %v; want web-1 named as one that cannot forget, now or later", err)
+			}
 			if got := r.listed().CannotForget; !slices.Equal(got, []string{"web-1"}) {
 				t.Errorf("the list says that %v cannot forget their repositories, want web-1 alone", got)
 			}

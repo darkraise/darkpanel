@@ -467,6 +467,7 @@ type user struct {
 	FromBackup bool // the setup is known only from the backup the controller was restored from
 	Attached   bool // it has its repository there; what it said before its setup was undone does not count
 	Enrolled   bool
+	Asked      bool   // the controller asked it to forget its repository, and no setup followed
 	Offered    int    // the credentials version the controller last sent it
 	Pushed     int    // the credentials version that arrived there
 	Version    int    // the credentials version it last said it holds
@@ -512,7 +513,8 @@ func (u user) behind(r row) bool {
 func users(ctx context.Context, q querier, id string) ([]user, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.id, h.name, p.password_ct IS NOT NULL, `+stands+`, p.from_backup,
 			p.state = ? AND NOT `+setupOver+`, h.state = ?, p.offered_version, p.pushed_version, p.host_version,
-			p.location, p.host_location
+			p.location, p.host_location,
+			EXISTS (SELECT 1 FROM backups_given_up g WHERE g.host_id = p.host_id AND g.destination_id = p.destination_id AND g.at != '')
 		FROM backups_repo_passwords p JOIN core_hosts h ON h.id = p.host_id
 		WHERE p.destination_id = ? AND (p.state != ? OR EXISTS (
 			SELECT 1 FROM core_composite_steps s JOIN core_changes c ON c.id = s.change_id
@@ -530,7 +532,7 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 	for rows.Next() {
 		var u user
 		if err := rows.Scan(&u.ID, &u.Name, &u.Password, &u.SetUp, &u.FromBackup, &u.Attached, &u.Enrolled, &u.Offered, &u.Pushed, &u.Version,
-			&u.Location, &u.Claimed); err != nil {
+			&u.Location, &u.Claimed, &u.Asked); err != nil {
 			return nil, fmt.Errorf("backups: read the repositories of destination %s: %w", id, err)
 		}
 		out = append(out, u)
@@ -644,12 +646,14 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 // will need its password again is for the admin to say, and so is whether to
 // believe a host that no admin set up.
 func inUse(name string, hosts []user) error {
-	var forget, kit, claim, over, giveUp []string
-	forgotten := false
+	var forget, kit, claim, over, asked, giveUp []string
 	for _, u := range hosts {
 		if !u.canForget() {
-			giveUp = append(giveUp, u.Name)
-			forgotten = forgotten || u.Enrolled
+			if u.Enrolled && u.Asked {
+				asked = append(asked, u.Name)
+			} else {
+				giveUp = append(giveUp, u.Name)
+			}
 			continue
 		}
 		forget = append(forget, u.Name)
@@ -680,8 +684,9 @@ func inUse(name string, hosts []user) error {
 		detail += fmt.Sprintf("; no setup of the repository of %s stands any more: to delete the destination without a forget, and with it the password "+
 			"the controller holds for %s, name the host in giveUp", names, names)
 	}
-	if forgotten {
-		detail += "; the controller learns of a forget within a minute: if you have just forgotten the repository there, try again then"
+	if len(asked) > 0 {
+		detail += fmt.Sprintf("; %s has yet to confirm that it forgot its repository, which the controller learns within a minute while it is online: try again then, "+
+			"and name the host in giveUp only if this stays so", strings.Join(asked, ", "))
 	}
 	if len(giveUp) > 0 {
 		detail += fmt.Sprintf("; on %s the repository cannot be forgotten, because the host is not enrolled or does not have it now: "+
