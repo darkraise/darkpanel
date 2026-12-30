@@ -14,9 +14,9 @@ var objectKeys = []string{"username", "name", "container", "containerId", "proje
 
 const maxListed = 3
 
-// objectOf is what a change with this redacted input is about, "" when no member
+// ObjectOf is what a change with this redacted input is about, "" when no member
 // of the input says so. A list is told by its first members.
-func objectOf(input json.RawMessage) string {
+func ObjectOf(input json.RawMessage) string {
 	var in map[string]any
 	if json.Unmarshal(input, &in) != nil {
 		return ""

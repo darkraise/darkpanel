@@ -21,8 +21,8 @@ func TestObjectOf(t *testing.T) {
 		`{"secret":"[redacted]"}`:               "",
 		`"[redacted]"`:                          "",
 	} {
-		if got := objectOf(json.RawMessage(input)); got != want {
-			t.Errorf("objectOf(%s) = %q, want %q", input, got, want)
+		if got := ObjectOf(json.RawMessage(input)); got != want {
+			t.Errorf("ObjectOf(%s) = %q, want %q", input, got, want)
 		}
 	}
 }

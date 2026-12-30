@@ -11,6 +11,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 )
 
@@ -100,14 +101,16 @@ type listTable struct {
 // listTables are the lists of the outputs that hold more than a terminal can
 // show, by action, in the order in which they are shown. --json prints everything.
 var listTables = map[string][]listTable{
-	"core.host.list":  {{"hosts", []string{"name", "state", "online", "agentVersion", "supported", "os", "controllerAddress", "id"}}},
-	"core.audit.list": {{"entries", []string{"at", "actor", "action", "object", "phase", "result", "errorCode", "hostId", "changeId", "input"}}},
+	"core.host.list": {{"hosts", []string{"name", "state", "online", "agentVersion", "supported", "os", "controllerAddress", "id"}}},
+	auditListAction:  {{"entries", []string{"at", "actor", "action", "object", "phase", "result", "errorCode", "hostId", "changeId", "input"}}},
 	"jobs.job.list": {
 		{"jobs", []string{"slug", "schedule", "lastResult", "lastStart", "nextRun", "enabled", "running", "user"}},
 		{"timers", []string{"name", "nextRun", "lastRun", "unit", "source"}},
 		{"cron", []string{"schedule", "user", "source", "command"}},
 	},
 }
+
+const auditListAction = "core.audit.list"
 
 // pickColumns puts the listTables of action first in raw, an output of it, and
 // reduces their objects to the columns, in their order. A column that no object
@@ -130,7 +133,7 @@ func pickColumns(action string, raw json.RawMessage) (json.RawMessage, error) {
 		m := ms[i]
 		ms = slices.Delete(ms, i, i+1)
 		if rows := objectRows(m.Value); rows != nil {
-			if m.Value, err = pickRows(rows, t.columns); err != nil {
+			if m.Value, err = pickRows(action, rows, t.columns); err != nil {
 				return nil, err
 			}
 		}
@@ -139,12 +142,17 @@ func pickColumns(action string, raw json.RawMessage) (json.RawMessage, error) {
 	return object(append(first, ms...)), nil
 }
 
-func pickRows(rows []json.RawMessage, columns []string) (json.RawMessage, error) {
+func pickRows(action string, rows []json.RawMessage, columns []string) (json.RawMessage, error) {
 	fields := make([]map[string]json.RawMessage, len(rows))
 	some := map[string]bool{}
 	for i, r := range rows {
 		if err := json.Unmarshal(r, &fields[i]); err != nil {
 			return nil, err
+		}
+		if object, ok := fields[i]["object"]; ok && action == auditListAction && string(object) == "null" {
+			if about := lifecycle.ObjectOf(fields[i]["input"]); about != "" {
+				fields[i]["object"], _ = json.Marshal(about)
+			}
 		}
 		for key := range fields[i] {
 			some[key] = true

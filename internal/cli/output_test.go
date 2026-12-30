@@ -150,6 +150,16 @@ func TestPickColumns(t *testing.T) {
 				"new   daily                 true     false    root\n" +
 				"old   hourly    success     true     false    ann\n" +
 				"timers: []\ncron:\nschedule  user  source        command\n@daily    root  /etc/crontab  true\ntimeZone: UTC\n"},
+		// The log names what an entry is about only when the input does not.
+		"core.audit.list": {`{"entries":[{"action":"docker.container.stop","input":{"id":"0123"},"object":"web"},
+			{"action":"jobs.job.create","input":{"slug":"nightly"},"object":null},
+			{"action":"backups.repo.forget","input":"[redacted]","object":null}],"nextBefore":null}`,
+			"entries:\n" +
+				"action                 object   input\n" +
+				"docker.container.stop  web      {\"id\":\"0123\"}\n" +
+				"jobs.job.create        nightly  {\"slug\":\"nightly\"}\n" +
+				"backups.repo.forget    -        [redacted]\n" +
+				"nextBefore: -\n"},
 	} {
 		raw, err := pickColumns(action, []byte(c.raw))
 		if err != nil {

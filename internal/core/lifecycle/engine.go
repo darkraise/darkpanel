@@ -608,7 +608,7 @@ func scanChange(s scanner) (core.ChangeView, error) {
 		return v, err
 	}
 	if v.Object = object.String; v.Object == "" {
-		v.Object = objectOf(json.RawMessage(input))
+		v.Object = ObjectOf(json.RawMessage(input))
 	}
 	v.ParentChangeID, v.RepairedBy, v.RepairOutcome = parent.String, repairedBy.String, outcome.String
 	if override.Valid {
