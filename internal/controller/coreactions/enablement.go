@@ -165,6 +165,18 @@ func pushEnabled(ctx context.Context, env core.Env, in ModuleInput, enabled bool
 	}
 }
 
+// inWords is a module's enablement as a plan says it.
+func inWords(state string) string {
+	switch state {
+	case stateEnabled:
+		return "on"
+	case stateDisabled:
+		return "off"
+	default:
+		return state
+	}
+}
+
 type enableModule struct{ m module }
 
 func (h enableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (core.PlanOutcome, error) {
@@ -172,14 +184,14 @@ func (h enableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (c
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	subject := fmt.Sprintf("module %s on host %s", in.ModuleID, host)
+	subject := fmt.Sprintf("module %s on %s", in.ModuleID, host)
 	var diff []core.DiffLine
 	if cur == stateEnabled {
-		diff = append(diff, core.DiffLine{Op: " ", Text: subject + ": already enabled; its preflight checks run again"})
+		diff = append(diff, core.DiffLine{Op: " ", Text: subject + ": on already; whether it can be used there is checked again"})
 	} else {
 		diff = append(diff,
-			core.DiffLine{Op: "-", Text: subject + ": " + cur},
-			core.DiffLine{Op: "+", Text: subject + ": enabled; its preflight checks run again and set its availability"})
+			core.DiffLine{Op: "-", Text: subject + ": " + inWords(cur)},
+			core.DiffLine{Op: "+", Text: subject + ": on"})
 	}
 	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by turning the module off"})
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(in.HostID, in.ModuleID, cur)}, nil
@@ -227,14 +239,14 @@ func (h disableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	subject := fmt.Sprintf("module %s on host %s", in.ModuleID, host)
+	subject := fmt.Sprintf("module %s on %s", in.ModuleID, host)
 	var diff []core.DiffLine
 	if cur == stateDisabled {
-		diff = append(diff, core.DiffLine{Op: " ", Text: subject + ": already disabled; nothing changes"})
+		diff = append(diff, core.DiffLine{Op: " ", Text: subject + ": off already; nothing changes"})
 	} else {
 		diff = append(diff,
-			core.DiffLine{Op: "-", Text: subject + ": " + cur},
-			core.DiffLine{Op: "+", Text: subject + ": disabled; its actions and resources answer module.unavailable"})
+			core.DiffLine{Op: "-", Text: subject + ": " + inWords(cur)},
+			core.DiffLine{Op: "+", Text: subject + ": off"})
 	}
 	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by turning the module on"})
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(in.HostID, in.ModuleID, cur)}, nil
