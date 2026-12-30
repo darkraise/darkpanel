@@ -738,11 +738,12 @@ const cdxNetwork = { id: "network", ordinal: 1, action: "cdx.net.create/v1", chi
 const cdxPorts = { id: "ports", ordinal: 2, state: "undone", childChangeId: "k2", error: { code: "core.child_failed", message: CDX_SENTENCE } }
 const CDX_CHILD = "GET /api/v1/changes/k2"
 
-test("a failed composite shows the words of the step that failed, and the list of steps the engine's", async () => {
+test("a failed composite and its list of steps show the words of the step that failed", async () => {
   const child = cdxChange({ id: "k2", state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } })
   await cdxFailedComposite({}, [cdxNetwork, cdxPorts], { [CDX_CHILD]: { body: child } })
   expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
-  expect(screen.getAllByText(CDX_SENTENCE).map((e) => e.closest("li")?.textContent)).toEqual([`ports (cdx.ports.open/v1)Undone${CDX_SENTENCE}`])
+  const steps = within(screen.getByRole("list", { name: "Steps" }))
+  expect(steps.getByText("ufw refused the rule").closest("li")?.textContent).toBe("ports (cdx.ports.open/v1)Undoneufw refused the rule")
   expect(stepStates()).toEqual(["ok", "ok", "error"])
 })
 

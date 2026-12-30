@@ -33,6 +33,7 @@ import { StatusDot } from "@/components/visual/status-dot"
 import { Stepper } from "@/components/visual/stepper"
 import { statusText, type Status } from "@/components/visual/status"
 import { useAbout } from "@/lib/audited"
+import { stepReason } from "@/lib/change-failure"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
@@ -138,14 +139,15 @@ function ChangeErrorAlert({ action, error }: { action: string; error: ChangeErro
     staleTime: Infinity,
   })
   if (words.isLoading) return null
+  const own = words.data === undefined || words.data === error.message ? stepReason(error.message) : words.data
   return (
     <Alert variant="destructive" role="alert">
       <AlertDescription className="wrap-anywhere">
-        {words.data === undefined || words.data === error.message ? (
+        {own === error.message ? (
           <EngineError error={error} />
         ) : (
           <>
-            <p>{words.data}</p>
+            <p className="whitespace-pre-line">{own}</p>
             <details className="mt-1">
               <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">Details</summary>
               <EngineError error={error} />
@@ -265,7 +267,7 @@ function Steps({ changeId }: { changeId: string }) {
                 <TableCell data-label="State" className={`whitespace-normal ${STACKED_CELL}`}>
                   <div className="min-w-0">
                     <StateText state={s.error !== null ? "failed" : s.state} text={stateLabel(s.state)} />
-                    {s.error !== null && <p className="text-xs text-destructive-text">{s.error.message}</p>}
+                    {s.error !== null && <p className="text-xs text-destructive-text">{stepReason(s.error.message)}</p>}
                   </div>
                 </TableCell>
                 <TableCell data-label="Change" className={`whitespace-normal ${STACKED_CELL}`}>

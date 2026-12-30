@@ -29,7 +29,7 @@ import { RegistryHelp } from "@/components/registry-help"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { isBlank } from "@/lib/blank"
-import { failureOf, useChangeFailure, type Failure } from "@/lib/change-failure"
+import { failureOf, stepReason, useChangeFailure, type Failure } from "@/lib/change-failure"
 import { awaitsWord, lastStepDeadline, stateLabel, stateStatus } from "@/lib/change-state"
 import { verbOf } from "@/lib/change-verb"
 import { useFormBehind, useWayBack } from "@/lib/form-behind"
@@ -184,7 +184,7 @@ function Steps({ changeId }: { changeId: string }) {
         <li key={s.id} className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{`${s.id} (${s.action})`}</span>
           <StatusPill status={stateStatus(s.state)} label={stateLabel(s.state)} />
-          {s.error !== null && <span className="whitespace-pre-line wrap-anywhere text-destructive-text">{s.error.message}</span>}
+          {s.error !== null && <span className="whitespace-pre-line wrap-anywhere text-destructive-text">{stepReason(s.error.message)}</span>}
         </li>
       ))}
     </ol>

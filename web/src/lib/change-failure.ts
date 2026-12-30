@@ -22,6 +22,13 @@ export function failureOf(err: unknown): Failure {
   return err instanceof ApiError ? { code: err.code, message, fields: err.fields } : { code: "", message, fields: [] }
 }
 
+// stepReason is what a step's error says without the engine's account of it, such as
+// "step attach (backups.repo.attach/v1 on host h1): child c2 is failed: docker.in_use: ",
+// which names the step by ids that say nothing beside its name.
+export function stepReason(message: string): string {
+  return /^step \S+ \([^()]+\): (?:child \S+ is \w+: )?[a-z_]+(?:\.[a-z_]+)*: (?:[a-z_]+(?:\.[a-z_]+)+: )?(.+)$/s.exec(message)?.[1] ?? message
+}
+
 // endOf is the change that says why change ended with an error. A composite's own
 // error says which step failed, in the engine's words; the reason is in that step's
 // own change, when it came to one. An internal error gives none: its words are in

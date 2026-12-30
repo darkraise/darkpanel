@@ -91,6 +91,21 @@ test("a DNS record in doubt is told in the words of the DNS pages, with the engi
   expect(own.closest("details")?.textContent).toContain("cloud.uncertain_outcome")
 })
 
+test("a composite that failed says why without the engine's account of its step", async () => {
+  const message = "step attach (backups.repo.attach/v1 on host h1): child k2 is failed: backups.restic_failed: ssh: Permission denied (publickey)."
+  const error = { code: "core.child_failed", message }
+  const step: Step = { id: "attach", ordinal: 1, host: "h1", action: "backups.repo.attach/v1", state: "undone", attempt: 1, childChangeId: "k2", earlierChildChangeIds: null, childDeadline: null, error }
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ class: "composite", state: "reverted", error }) },
+    "GET /api/v1/changes/c1/steps": { body: { steps: [step] } },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+  })
+  const reason = "ssh: Permission denied (publickey)."
+  expect(within(await screen.findByRole("alert")).getByText(reason)).toBeTruthy()
+  expect(within(await screen.findByRole("table", { name: "Steps" })).getByText(reason)).toBeTruthy()
+  expect(screen.getByText(new RegExp("child k2 is failed")).closest("details")?.open).toBe(false)
+})
+
 test("a composite lists its steps in order with links to their changes", async () => {
   const steps: Step[] = [
     { id: "ports", ordinal: 2, host: "h1", action: "cdx.ports.open/v1", state: "pending", attempt: 0, childChangeId: "", earlierChildChangeIds: null, childDeadline: null, error: null },
