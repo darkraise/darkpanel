@@ -51,7 +51,8 @@ kinds:
 B2 runs through Backblaze's S3-compatible endpoint of the bucket's region.
 For an `sftp` destination, Darkpanel answers the public key to add to the
 server's `authorized_keys`; an update with `newKeyPair` makes a new pair. The page
-shows the key once the change is done, and later under **Edit**.
+shows the key once the change is done, and later under **Edit**. When a set-up
+fails since the server refuses the key, the dialog shows it again.
 The `known_hosts` line must name the destination's host, as `[host]:port`
 off port 22.
 

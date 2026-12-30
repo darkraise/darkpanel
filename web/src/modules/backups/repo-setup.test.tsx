@@ -28,6 +28,7 @@ const invalid = (path: string, message: string): StubResponse => ({
 const SAID: Partial<Record<string, string>> = {
   "backups.wrong_password": "the password does not open the repository named web-1 at the destination",
   not_found: "there is no repository named web-1 at the destination",
+  "backups.restic_failed": "restic could not open the destination: ssh: Permission denied (publickey).",
 }
 const described = (field: HTMLElement) => document.getElementById(field.getAttribute("aria-describedby")!)?.textContent
 
@@ -155,6 +156,19 @@ describe("a new repository", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(document.body.innerHTML).not.toContain(recoveryKit.password)
     expect(taken(calls)).toBe(1)
+  })
+
+  test("an SFTP server that refuses the key is told with the key to add and the way to the destination", async () => {
+    const destination = destinationsDefault.find((d) => d.kind === "sftp")!
+    setup(["backups.restic_failed"], { [`${ACTIONS}/backups.destination.list/v1/read`]: ok({ destinations: [destination] }) })
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    const alert = within(await screen.findByRole("alert"))
+    expect(alert.getByRole("heading", { name: `The server refused the key of ${destination.name}` })).toBeTruthy()
+    expect(alert.getByText(`Add this key to authorized_keys of ${destination.sftp!.user} on ${destination.sftp!.host}, then try again.`)).toBeTruthy()
+    expect((alert.getByLabelText("Public key") as HTMLInputElement).value).toBe(destination.sftp!.publicKey)
+    expect(alert.getByRole("link", { name: "Open the backup destinations" }).getAttribute("href")).toBe("/settings/backup-destinations")
   })
 
   test("a repository the host had before keeps its place, which the page cannot always know of", async () => {

@@ -13,8 +13,9 @@ import { changeError, changeInProgress, changeQueryKey, errorMessage } from "@/a
 import type { Change, ChangeError, Plan } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { Loading, ReadState } from "@/components/section"
+import { CopyField } from "@/components/secret-clipboard"
 import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, withPort, type BackupDestination } from "@/lib/backup-destinations"
-import { endError, type Failure } from "@/lib/change-failure"
+import { endError, stepReason, type Failure } from "@/lib/change-failure"
 import { takeChangeOutput, useChangeEnd } from "@/lib/change-output"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { useFormPlan } from "@/lib/form-plan"
@@ -309,6 +310,28 @@ function passwordRefusal(error: Failure, onEnter: () => void) {
   )
 }
 
+// keyRefused reports whether the SFTP server let the host in with none of the keys it has.
+const keyRefused = ({ code, message }: Pick<ChangeError, "code" | "message">) => code === "backups.restic_failed" && /\bssh: (\S+: )?Permission denied \(/.test(message)
+
+function KeyRefused({ id, name }: Pick<BackupDestination, "id" | "name">) {
+  const list = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: listDestinations })
+  const sftp = list.data?.destinations.find((d) => d.id === id)?.sftp
+  return (
+    <Alert variant="warning" role="alert">
+      <AlertTitle as="h3" className="wrap-anywhere">{`The server refused the key of ${name}`}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-3">
+        <span className="wrap-anywhere">
+          {sftp ? `Add this key to authorized_keys of ${sftp.user} on ${sftp.host}, then try again.` : "Add its public key to authorized_keys on the server, then try again."}
+        </span>
+        {sftp && <CopyField id="setup-key" label="Public key" value={sftp.publicKey} />}
+        <Link to="/settings/backup-destinations" className="self-start underline underline-offset-4">
+          Open the backup destinations
+        </Link>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 export interface RepoSetupProps {
   hostId: string
   hostName: string
@@ -369,7 +392,8 @@ export function RepoSetup({ hostId, hostName, taken, again, onClose, onKit }: Re
       if (error.code === "backups.wrong_password") setTyped({ ...typed, password: "" })
       go({ at: "password", problem: openProblem(error, typed.location) })
     } else if (away) {
-      toast.error("Couldn't set up the repository", { description: failure })
+      const why = error !== null && keyRefused(error) ? `The server refused the key of ${destination.name}. Add its public key to authorized_keys there.` : stepReason(failure)
+      toast.error("Couldn't set up the repository", { description: why })
       onClose()
     }
   }
@@ -448,7 +472,7 @@ export function RepoSetup({ hostId, hostName, taken, again, onClose, onKit }: Re
           target={{ name: adopt ? "backups.repo.adopt" : "backups.repo.init", version: 1 }}
           input={{ hostId, destination: destination.id, ...(stage.op === "existing" && { existing: true }) }}
           plan={stage.plan}
-          refusal={(error) => passwordRefusal(error, () => go({ at: "password" }))}
+          refusal={(error) => (keyRefused(error) ? <KeyRefused id={destination.id} name={destination.name} /> : passwordRefusal(error, () => go({ at: "password" })))}
           onApplied={(change) => setChangeId(change.id)}
         />
       )
