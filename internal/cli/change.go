@@ -209,7 +209,7 @@ func endedIn(ch changeWire, want string) error {
 		return nil
 	}
 	if ch.Error != nil {
-		return fmt.Errorf("change %s is %s, not %s: %s (%s)", ch.ID, ch.State, want, ch.Error.Message, ch.Error.Code)
+		return fmt.Errorf("change %s is %s, not %s: %s", ch.ID, ch.State, want, withCode(ch.Error.Message, ch.Error.Code))
 	}
 	return fmt.Errorf("change %s is %s, not %s", ch.ID, ch.State, want)
 }

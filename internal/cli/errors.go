@@ -58,11 +58,26 @@ type problemError struct {
 }
 
 func (e *problemError) Error() string {
-	msg := fmt.Sprintf("%s (%s)", e.Detail, e.Code)
+	msg := withCode(e.Detail, string(e.Code))
 	if e.Hint != "" {
 		msg += "; " + e.Hint
 	}
 	return msg
+}
+
+// withCode is message with code behind its first line, since the lines after that
+// can quote what a program wrote.
+func withCode(message, code string) string {
+	first, rest, more := strings.Cut(message, "\n")
+	first, colon := strings.CutSuffix(strings.TrimRight(first, "\r"), ":")
+	first += " (" + code + ")"
+	if colon {
+		first += ":"
+	}
+	if more {
+		first += "\n" + rest
+	}
+	return first
 }
 
 // runError marks an error that a command's run returned. Cobra's own flag,

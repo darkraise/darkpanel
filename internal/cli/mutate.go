@@ -588,12 +588,11 @@ func printChange(w io.Writer, ch changeWire, secrets []string) error {
 	}
 	if ch.State == core.StateNeedsRepair {
 		if ch.Error != nil {
-			cause := ""
+			code := ch.Error.Code
 			if ch.Error.Cause != "" {
-				cause = ", caused by " + ch.Error.Cause
+				code += ", caused by " + ch.Error.Cause
 			}
-			if _, err := fmt.Fprintf(w, "Needs repair: %s (%s%s)\n",
-				sanitizeLines(ch.Error.Message), sanitize(ch.Error.Code), sanitize(cause)); err != nil {
+			if _, err := fmt.Fprintf(w, "Needs repair: %s\n", sanitizeLines(withCode(ch.Error.Message, code))); err != nil {
 				return err
 			}
 		}
@@ -629,7 +628,7 @@ func outcomeOf(what string, ch changeWire, good ...string) error {
 		return nil
 	}
 	if ch.Error != nil {
-		return fmt.Errorf("%s %s: %s (%s)", what, ch.State, ch.Error.Message, ch.Error.Code)
+		return fmt.Errorf("%s %s: %s", what, ch.State, withCode(ch.Error.Message, ch.Error.Code))
 	}
 	return fmt.Errorf("%s %s", what, ch.State)
 }

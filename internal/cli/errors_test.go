@@ -146,3 +146,16 @@ func TestPrintErrorSanitizes(t *testing.T) {
 		t.Errorf("printed %q, want %q", b.String(), want)
 	}
 }
+
+func TestTheCodeStandsBehindTheFirstLine(t *testing.T) {
+	for message, want := range map[string]string{
+		"it did not start":                         "it did not start (unavailable)",
+		"it was put back\nThe log:\nhealth: 500":   "it was put back (unavailable)\nThe log:\nhealth: 500",
+		"apt says:\r\nE: the disk is full":         "apt says (unavailable):\nE: the disk is full",
+		"unhealthy; its log ends with:\n\nrefused": "unhealthy; its log ends with (unavailable):\n\nrefused",
+	} {
+		if got := withCode(message, "unavailable"); got != want {
+			t.Errorf("withCode(%q) = %q, want %q", message, got, want)
+		}
+	}
+}
