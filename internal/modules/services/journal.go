@@ -37,22 +37,22 @@ const (
 // matching entry back; cursor continues from the last entry of the page
 // before.
 type JournalQuery struct {
-	Unit      string `json:"unit,omitempty"`
-	Priority  *int   `json:"priority,omitempty" jsonschema:"minimum=0,maximum=7"` // this priority and more urgent
-	Since     int64  `json:"since,omitempty" jsonschema:"minimum=0"`              // seconds since the epoch
-	Until     int64  `json:"until,omitempty" jsonschema:"minimum=0"`              // seconds since the epoch
-	Substring string `json:"substring,omitempty" jsonschema:"maxLength=256"`      // in the message, any case
-	Cursor    string `json:"cursor,omitempty" jsonschema:"maxLength=512"`
+	Unit      string `json:"unit,omitempty" jsonschema_description:"Only entries of this unit, such as nginx.service."`
+	Priority  *int   `json:"priority,omitempty" jsonschema:"minimum=0,maximum=7" jsonschema_description:"Only entries of this priority and more urgent ones: 0 emergency, 3 error, 4 warning, 6 information, 7 debug."`
+	Since     int64  `json:"since,omitempty" jsonschema:"minimum=0" jsonschema_description:"Only entries from this time on, in seconds since the epoch, as date +%s prints them."`
+	Until     int64  `json:"until,omitempty" jsonschema:"minimum=0" jsonschema_description:"Only entries up to this time, in seconds since the epoch."`
+	Substring string `json:"substring,omitempty" jsonschema:"maxLength=256" jsonschema_description:"Only entries whose message holds this text, in any case."`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"maxLength=512" jsonschema_description:"The cursor of the page before: only older entries are returned. A page holds at most 1000."`
 }
 
 // JournalFollow filters the services.journal-follow stream, which starts
 // with the last lines entries before following.
 type JournalFollow struct {
-	Unit      string `json:"unit,omitempty"`
-	Priority  *int   `json:"priority,omitempty" jsonschema:"minimum=0,maximum=7"`
-	Since     int64  `json:"since,omitempty" jsonschema:"minimum=0"`
-	Substring string `json:"substring,omitempty" jsonschema:"maxLength=256"`
-	Lines     int    `json:"lines,omitempty" jsonschema:"minimum=0,maximum=500"` // 0 means 100
+	Unit      string `json:"unit,omitempty" jsonschema_description:"Only entries of this unit, such as nginx.service."`
+	Priority  *int   `json:"priority,omitempty" jsonschema:"minimum=0,maximum=7" jsonschema_description:"Only entries of this priority and more urgent ones: 0 emergency, 3 error, 4 warning, 6 information, 7 debug."`
+	Since     int64  `json:"since,omitempty" jsonschema:"minimum=0" jsonschema_description:"Only entries from this time on, in seconds since the epoch, as date +%s prints them."`
+	Substring string `json:"substring,omitempty" jsonschema:"maxLength=256" jsonschema_description:"Only entries whose message holds this text, in any case."`
+	Lines     int    `json:"lines,omitempty" jsonschema:"minimum=0,maximum=500" jsonschema_description:"How many entries to start with, at most 500; 100 when omitted or 0."`
 }
 
 // Entry is one journal entry.
