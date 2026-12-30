@@ -43,6 +43,7 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [conflict, setConflict] = useState(false) // whether another try would be refused as well
 
   async function undo() {
     setBusy(true)
@@ -54,6 +55,7 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
       onDone("Undo started.")
       onClose()
     } catch (err) {
+      setConflict(err instanceof ApiError && err.code === "core.undo_conflict")
       setError(errorMessage(await inWordsFor(change.action, err)))
     } finally {
       setBusy(false)
@@ -86,11 +88,13 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
         )}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            {conflict ? "Close" : "Cancel"}
           </Button>
-          <BusyButton busy={busy} onClick={() => void undo()}>
-            Undo
-          </BusyButton>
+          {!conflict && (
+            <BusyButton busy={busy} onClick={() => void undo()}>
+              Undo
+            </BusyButton>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

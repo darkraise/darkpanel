@@ -147,12 +147,15 @@ test("an undo whose step-up is cancelled sends no retry", async () => {
 })
 
 test("a refused undo stays open with the reason", async () => {
-  cacRender(cacChange(), { "POST /api/v1/changes/c1/undo": problem(409, "core.undo_conflict", "lock firewall was taken by a later change") })
+  cacRender(cacChange(), { "POST /api/v1/changes/c1/undo": problem(409, "core.undo_conflict", "lock docker was taken by a later change, docker.container.remove of web (change c2), which cannot be undone; make the change you need instead") })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Undo" }))
   const dialog = screen.getByRole("dialog", { name: "Undo this change?" })
   await user.click(within(dialog).getByRole("button", { name: "Undo" }))
-  expect((await within(dialog).findByRole("alert")).textContent).toBe("lock firewall was taken by a later change")
+  const link = await within(await within(dialog).findByRole("alert")).findByRole("link", { name: "Remove a container (web)" })
+  expect(link.getAttribute("href")).toBe("/changes/c2")
+  // Another try would be refused as well.
+  expect(within(dialog).queryByRole("button", { name: "Undo" })).toBeNull()
 })
 
 const LOCKED = "panel.example.com is in use by the panel; managed on the page "

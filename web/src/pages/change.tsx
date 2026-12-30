@@ -26,6 +26,7 @@ import {
 import type { AuditList, Change, ChangeError, Effect, EffectKind, StateDoc } from "@/api/types"
 import { CommandBlock } from "@/components/command-block"
 import { PageNotFound } from "@/components/page-not-found"
+import { Refusal } from "@/components/refusal"
 import { RegistryHelp } from "@/components/registry-help"
 import { Fact } from "@/components/visual/fact"
 import { SectionHeader } from "@/components/visual/section-header"
@@ -147,7 +148,9 @@ function ChangeErrorAlert({ action, error }: { action: string; error: ChangeErro
           <EngineError error={error} />
         ) : (
           <>
-            <p className="whitespace-pre-line">{own}</p>
+            <p className="whitespace-pre-line">
+              <Refusal text={own} />
+            </p>
             <details className="mt-1">
               <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">Details</summary>
               <EngineError error={error} />

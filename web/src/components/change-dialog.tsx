@@ -25,6 +25,7 @@ import {
 } from "@/api/client"
 import type { Change, DiffLine, Guard, Plan } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
+import { Refusal } from "@/components/refusal"
 import { RegistryHelp } from "@/components/registry-help"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
@@ -163,7 +164,9 @@ function FailureAlert({ failure, refusal }: { failure: Failure } & Pick<ChangeDi
   if (typeof told !== "string") return told
   return (
     <Alert variant="destructive" role="alert">
-      <AlertDescription className="whitespace-pre-line wrap-anywhere">{told}</AlertDescription>
+      <AlertDescription className="whitespace-pre-line wrap-anywhere">
+        <Refusal text={told} />
+      </AlertDescription>
     </Alert>
   )
 }
