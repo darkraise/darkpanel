@@ -117,6 +117,9 @@ A job made so is in the list and in the audit log like any other.
 | `jobs.job.disable` | `darkpanel jobs job disable` | Stops a job's timer and keeps it off at boot. | Nothing. Undo with `change undo`. |
 | `jobs.job.run` | `darkpanel jobs job run` | Runs a job now. | Nothing; a run cannot be undone. |
 
+`job list` prints the jobs first, then the other timers and the cron entries. It
+leaves out what a job runs and its other settings, which `--json` prints.
+
 ```sh
 darkpanel jobs job list --host web-1
 darkpanel jobs schedule check --host web-1 --schedule "Mon..Fri 02:30"

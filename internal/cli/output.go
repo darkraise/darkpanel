@@ -91,47 +91,79 @@ func objectRows(raw json.RawMessage) []json.RawMessage {
 	return items
 }
 
-// listColumns are the columns of the lists that hold more than a terminal can
-// show, by action. --json prints everything.
-var listColumns = map[string][]string{
-	"core.host.list":  {"name", "state", "online", "agentVersion", "supported", "os", "controllerAddress", "id"},
-	"core.audit.list": {"at", "actor", "action", "object", "phase", "result", "errorCode", "hostId", "changeId", "input"},
+// listTable is a list of an output and the columns that a terminal shows of it.
+type listTable struct {
+	name    string
+	columns []string
 }
 
-// pickColumns reduces the objects in the lists of raw, an output of action, to
-// the action's listColumns, in their order.
+// listTables are the lists of the outputs that hold more than a terminal can
+// show, by action, in the order in which they are shown. --json prints everything.
+var listTables = map[string][]listTable{
+	"core.host.list":  {{"hosts", []string{"name", "state", "online", "agentVersion", "supported", "os", "controllerAddress", "id"}}},
+	"core.audit.list": {{"entries", []string{"at", "actor", "action", "object", "phase", "result", "errorCode", "hostId", "changeId", "input"}}},
+	"jobs.job.list": {
+		{"jobs", []string{"slug", "schedule", "lastResult", "lastStart", "nextRun", "enabled", "running", "user"}},
+		{"timers", []string{"name", "nextRun", "lastRun", "unit", "source"}},
+		{"cron", []string{"schedule", "user", "source", "command"}},
+	},
+}
+
+// pickColumns puts the listTables of action first in raw, an output of it, and
+// reduces their objects to the columns, in their order. A column that no object
+// has is left out, and one that only some have is empty in the others.
 func pickColumns(action string, raw json.RawMessage) (json.RawMessage, error) {
-	columns := listColumns[action]
-	if columns == nil {
+	tables := listTables[action]
+	if tables == nil {
 		return raw, nil
 	}
 	ms, err := members(raw)
 	if err != nil {
 		return nil, err
 	}
-	for i, m := range ms {
-		rows := objectRows(m.Value)
-		if rows == nil {
+	var first []member
+	for _, t := range tables {
+		i := slices.IndexFunc(ms, func(m member) bool { return m.Key == t.name })
+		if i < 0 {
 			continue
 		}
-		for j, r := range rows {
-			fields, err := members(r)
-			if err != nil {
+		m := ms[i]
+		ms = slices.Delete(ms, i, i+1)
+		if rows := objectRows(m.Value); rows != nil {
+			if m.Value, err = pickRows(rows, t.columns); err != nil {
 				return nil, err
 			}
-			var picked []member
-			for _, c := range columns {
-				if at := slices.IndexFunc(fields, func(f member) bool { return f.Key == c }); at >= 0 {
-					picked = append(picked, fields[at])
-				}
-			}
-			rows[j] = object(picked)
 		}
-		if ms[i].Value, err = json.Marshal(rows); err != nil {
+		first = append(first, m)
+	}
+	return object(append(first, ms...)), nil
+}
+
+func pickRows(rows []json.RawMessage, columns []string) (json.RawMessage, error) {
+	fields := make([]map[string]json.RawMessage, len(rows))
+	some := map[string]bool{}
+	for i, r := range rows {
+		if err := json.Unmarshal(r, &fields[i]); err != nil {
 			return nil, err
 		}
+		for key := range fields[i] {
+			some[key] = true
+		}
 	}
-	return object(ms), nil
+	for i := range rows {
+		var picked []member
+		for _, c := range columns {
+			value, ok := fields[i][c]
+			switch {
+			case ok:
+				picked = append(picked, member{Key: c, Value: value})
+			case some[c]:
+				picked = append(picked, member{Key: c, Value: json.RawMessage(`""`)})
+			}
+		}
+		rows[i] = object(picked)
+	}
+	return json.Marshal(rows)
 }
 
 // object is the JSON object of ms, in their order.

@@ -138,3 +138,29 @@ func TestNoteSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestPickColumns(t *testing.T) {
+	for action, c := range map[string]struct{ raw, want string }{
+		"jobs.job.list": {`{"cron":[{"command":"true","schedule":"@daily","source":"/etc/crontab","user":"root"}],
+			"jobs":[{"command":"one\ntwo","enabled":true,"running":false,"schedule":"daily","slug":"new","timeoutSeconds":60,"user":"root"},
+				{"command":"x","enabled":true,"lastResult":"success","running":false,"schedule":"hourly","slug":"old","user":"ann"}],
+			"timeZone":"UTC","timers":[]}`,
+			"jobs:\n" +
+				"slug  schedule  lastResult  enabled  running  user\n" +
+				"new   daily                 true     false    root\n" +
+				"old   hourly    success     true     false    ann\n" +
+				"timers: []\ncron:\nschedule  user  source        command\n@daily    root  /etc/crontab  true\ntimeZone: UTC\n"},
+	} {
+		raw, err := pickColumns(action, []byte(c.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		if err := render(&b, raw); err != nil {
+			t.Fatal(err)
+		}
+		if b.String() != c.want {
+			t.Errorf("%s: rendered\n%s\nwant\n%s", action, b.String(), c.want)
+		}
+	}
+}
