@@ -505,6 +505,9 @@ func TestRestoreIntoNewName(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if pv.Confirmation != "shop_copy" {
+				t.Errorf("the plan asks for the phrase %q, want the name of the new database", pv.Confirmation)
+			}
 			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "shop is not touched") }) {
 				t.Errorf("the plan %+v does not say that the original database is left alone", pv.Diff)
 			}

@@ -777,7 +777,8 @@ copies in place.
 
 A restore in place overwrites what a snapshot was taken of. It cannot be
 undone, so it asks for a fresh authenticator code before it shows its plan and
-for the backup plan's name as its confirmation phrase, and it first takes a
+for the backup plan's name as its confirmation phrase, or for the name of the new
+database when it makes one. It first takes a
 pre-restore snapshot of what it is about to overwrite. The result names that snapshot; restore it
 in place to go back. It is then the newest one of its source in the list, marked
 **Pre-restore**, and holds what you replaced: to restore a backup, pick one that
@@ -1193,7 +1194,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source, size, and whether another host took it, whether it lacks files that restic could not read and whether a database dump is unconfirmed. An admin of the host also reads what PostgreSQL refused for want of superuser rights when the snapshot was restored last. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
-| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. `superuser` loads a PostgreSQL dump with the superuser's rights. The confirmation phrase is the plan's name. |
+| `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. `superuser` loads a PostgreSQL dump with the superuser's rights. The confirmation phrase is the plan's name, or the name of the new database. |
 | `backups.restore.delete` | Irreversible | `admin` on the host | Deletes a restored copy, or what a restore that was cut off left. The confirmation phrase is the restore's id. |
 | `backups.restore.list` | Read | `read` on the host | Lists the restored copies on the host: id, snapshot, chosen paths, path, size and time. |
 

@@ -33,8 +33,9 @@ function setup(routes: Record<string, StubHandler> = {}, route = "/hosts/h1/back
   const answers: Record<string, StubHandler> = { "GET /api/v1/changes/c1": () => ({ body: change }) }
   for (const action of ["backups.restore.copy", "backups.restore.inplace", "backups.restore.delete"]) {
     answers[`${HOST}/${action}/v1/plan`] = (c) => {
-      planned.push({ action, input: (c.body as { input: unknown }).input })
-      return { body: makePlan(action, { hostId: "h1", confirmation: action === "backups.restore.inplace" ? "nightly-files" : action === "backups.restore.delete" ? restoreCopyResult.id : null }) }
+      const { input } = c.body as { input: { newName?: string } }
+      planned.push({ action, input })
+      return { body: makePlan(action, { hostId: "h1", confirmation: action === "backups.restore.inplace" ? (input.newName ?? "nightly-files") : action === "backups.restore.delete" ? restoreCopyResult.id : null }) }
     }
     answers[`${HOST}/${action}/v1/apply`] = (c) => {
       applied.push(c.body)
@@ -258,7 +259,7 @@ describe("in place", () => {
     await user.type(screen.getByLabelText("New database name"), "shop_restored")
     expect(within(form).getByText("Restoring into a new database asks for your authenticator code first.")).toBeTruthy()
     await review(user)
-    await apply(user, "nightly-files")
+    await apply(user, "shop_restored")
     expect(planned[0]!.input).toEqual({ repo: "dst-01", snapshot: "4f9c2a1b7d55", kind: "database", newName: "shop_restored" })
     await screen.findByRole("dialog", { name: "Restoring into a new database" })
     await finish({ output: restoreNewDatabaseResult })

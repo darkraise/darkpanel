@@ -360,8 +360,8 @@ func (h restoreInplace) open(ctx context.Context, env core.Env, in RestoreInplac
 }
 
 // Plan reads the snapshot from the repository: its tags name the plan,
-// which is the phrase, and the volume, whose containers' keys the change
-// takes.
+// which is the phrase unless a new database is made, and the volume, whose
+// containers' keys the change takes.
 func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplaceInput) (core.PlanOutcome, error) {
 	if err := in.check(); err != nil {
 		return core.PlanOutcome{}, err
@@ -456,7 +456,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			"backup plan %s is running; the restore waits up to %s for it and fails when it has not ended by then", slug, h.m.d.lockWait)})
 	}
 	return core.PlanOutcome{
-		Diff: append(whose, diff...), Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
+		Diff: append(whose, diff...), Guards: []core.Guard{}, Confirmation: cmp.Or(in.NewName, t.slug), LockKeys: keys,
 		StateHash: stateHash(repo, snap, t, in, keys, state),
 	}, nil
 }
