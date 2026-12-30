@@ -20,6 +20,7 @@ func FuzzTarget(f *testing.F) {
 		"https://shop.example.com/health?token=x", "http://[2001:db8::1]:8080/a%2Fb;c", "http://h/a\"b?", "HTTP://H:81",
 		"shop.example.com:443", "[fd12::1]:22", "192.168.1.1", "::1", "router", "http://169.254.169.254/",
 		"http://[::ffff:a9fe:a9fe]/", "200-299,401", "100-599", "200, 204", "",
+		"http://a/" + strings.Repeat("'", 700),
 	} {
 		for kind := range byte(4) {
 			f.Add(kind, s)
@@ -28,7 +29,10 @@ func FuzzTarget(f *testing.F) {
 	f.Fuzz(func(t *testing.T, kind byte, s string) {
 		k := []string{KindHTTP, KindTCP, KindTLS, KindPing}[kind%4]
 		if got, err := ParseTarget(k, s); err == nil {
-			if again, err := ParseTarget(k, got.String()); err != nil || again.String() != got.String() || again.Address() != got.Address() {
+			// A monitor keeps its address as typed. Written by net/url it can be longer, as a quote becomes %27, so
+			// only one that is still within the limit has to be read again.
+			if again, err := ParseTarget(k, got.String()); len(got.String()) <= maxTarget &&
+				(err != nil || again.String() != got.String() || again.Address() != got.Address()) {
 				t.Errorf("%s %q reads as %q, which reads as %q, %v", k, s, got, again, err)
 			}
 			if a, err := netip.ParseAddr(got.Host); err == nil && !netguard.Named.Allows(a) {

@@ -54,7 +54,7 @@ func (t Target) Address() string {
 	return net.JoinHostPort(t.Host, strconv.Itoa(int(t.Port)))
 }
 
-// String is the target as ParseTarget reads it.
+// String is the target as ParseTarget reads it, unless escapes make it longer than a target may be.
 func (t Target) String() string {
 	if t.URL != nil {
 		return t.URL.String()
