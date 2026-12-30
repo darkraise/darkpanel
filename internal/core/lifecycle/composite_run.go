@@ -1225,7 +1225,7 @@ func (e *Engine) commitComposite(ctx context.Context, p core.Principal, pl planR
 	if !now.Before(pl.expiresAt) {
 		return "", nil, errcode.New(errcode.PlanExpired, "the plan expired; plan again")
 	}
-	if err := locksFree(ctx, db.Read(), "", def.Spec.LockKeys); err != nil {
+	if err := e.locksFree(ctx, db.Read(), "", def.Spec.LockKeys); err != nil {
 		return "", nil, err
 	}
 	if err := checkReplan(pl, out); err != nil {
@@ -1238,7 +1238,7 @@ func (e *Engine) commitComposite(ctx context.Context, p core.Principal, pl planR
 		if err := uninstallingErr(ctx, tx); err != nil {
 			return err
 		}
-		epochs, err := takeLocks(ctx, tx, id, def.Spec.LockKeys, true)
+		epochs, err := e.takeLocks(ctx, tx, id, def.Spec.LockKeys, true)
 		if err != nil {
 			return err
 		}

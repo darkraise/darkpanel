@@ -139,13 +139,24 @@ func heldErr(ctx context.Context, q rowQuerier, key, owner string) error {
 }
 
 // lockHeld is the refusal of a change that needs key while owner has it.
-func lockHeld(ctx context.Context, q rowQuerier, key, owner string) error {
-	h := Holder{Owner: owner}
-	err := q.QueryRowContext(ctx, "SELECT action, state FROM core_changes WHERE id = ?", owner).Scan(&h.Action, &h.State)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+func (e *Engine) lockHeld(ctx context.Context, q rowQuerier, key, owner string) error {
+	v, err := scanChange(q.QueryRowContext(ctx, "SELECT "+changeColumns+" FROM core_changes WHERE id = ?", owner))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return errcode.New(errcode.LockHeld, Holder{Owner: owner}.holds(key))
+	case err != nil:
 		return fmt.Errorf("lifecycle: read the holder of lock %s: %w", key, err)
 	}
-	return errcode.New(errcode.LockHeld, h.holds(key))
+	who := "another change"
+	// The network shows neither one of an unknown action nor a break-glass one.
+	if def, err := e.action(v.Ref().Action); err == nil && !def.Spec.BreakGlass {
+		who = v.Action
+		if !def.Spec.AdminRecord && v.Object != "" {
+			who += " of " + v.Object
+		}
+		who += " (change " + v.ID + ")"
+	}
+	return errcode.New(errcode.LockHeld, holding(who, v.State, key))
 }
 
 // Holder is who holds a lock on a host: a change that has not ended, with its
@@ -170,7 +181,11 @@ func (h Holder) holds(key string) string {
 	} else if !strings.Contains(h.Owner, ":") {
 		who = "change " + h.Owner
 	}
-	switch h.State {
+	return holding(who, h.State, key)
+}
+
+func holding(who, state, key string) string {
+	switch state {
 	case core.StatePending, core.StateAwaitingConfirmation:
 		return fmt.Sprintf("%s waits for its confirmation and holds the lock %s; confirm or revert it, then try again", who, key)
 	case core.StateNeedsRepair:

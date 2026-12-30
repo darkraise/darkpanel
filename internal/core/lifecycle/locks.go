@@ -206,7 +206,7 @@ func ReturnLockKeys(ctx context.Context, db *store.DB, owner, action string) err
 // key's epoch in core_lock_epochs goes up by one and the new epochs are
 // returned, so the change can later tell whether a later change took one of
 // its keys (spec 1.2, undo window). Without bump the result is nil.
-func takeLocks(ctx context.Context, tx *sql.Tx, owner string, keys []string, bump bool) (map[string]int64, error) {
+func (e *Engine) takeLocks(ctx context.Context, tx *sql.Tx, owner string, keys []string, bump bool) (map[string]int64, error) {
 	if len(keys) > 0 {
 		if err := notReserved(ctx, tx, owner, keys[0]); err != nil {
 			return nil, err
@@ -226,7 +226,7 @@ func takeLocks(ctx context.Context, tx *sql.Tx, owner string, keys []string, bum
 			return nil, err
 		}
 		if held != owner {
-			return nil, lockHeld(ctx, tx, key, held)
+			return nil, e.lockHeld(ctx, tx, key, held)
 		}
 		if _, seen := epochs[key]; !bump || seen {
 			continue

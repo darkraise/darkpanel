@@ -181,7 +181,7 @@ func (e *Engine) undoCheck(ctx context.Context, p core.Principal, changeID strin
 	if err != nil {
 		return err
 	}
-	if err := locksFree(ctx, q, changeID, lockSet(def.Spec.LockKeys, keys)); err != nil {
+	if err := e.locksFree(ctx, q, changeID, lockSet(def.Spec.LockKeys, keys)); err != nil {
 		return err
 	}
 	effs, err := loadEffects(ctx, q, changeID)
@@ -248,7 +248,7 @@ func (e *Engine) claimUndo(ctx context.Context, p core.Principal, changeID strin
 				return err
 			}
 			keys = lockSet(def.Spec.LockKeys, stored)
-			if _, err := takeLocks(ctx, tx, changeID, keys, false); err != nil {
+			if _, err := e.takeLocks(ctx, tx, changeID, keys, false); err != nil {
 				return err
 			}
 			now := e.cfg.Base.Clock.Now()

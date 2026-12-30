@@ -117,7 +117,7 @@ func (e *Engine) repairReverse(ctx context.Context, c compositeRow, keys []strin
 		return errcode.New(errcode.NeedsRepair, why.Message+"; repair the child or decide the step first")
 	}
 	return e.claimComposite(ctx, c.ID, core.StateUndoing, func(tx *sql.Tx) error {
-		if _, err := takeLocks(ctx, tx, c.ID, keys, false); err != nil {
+		if _, err := e.takeLocks(ctx, tx, c.ID, keys, false); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE core_composites SET direction = ?, cursor = ? WHERE change_id = ?",
@@ -135,7 +135,7 @@ func (e *Engine) repairReverse(ctx context.Context, c compositeRow, keys []strin
 func (e *Engine) repairForward(ctx context.Context, c compositeRow, keys []string, steps []stepRow) error {
 	claimForward := func() error {
 		return e.claimComposite(ctx, c.ID, core.StateApplying, func(tx *sql.Tx) error {
-			if _, err := takeLocks(ctx, tx, c.ID, keys, false); err != nil {
+			if _, err := e.takeLocks(ctx, tx, c.ID, keys, false); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE core_composites SET steps_deadline = ? WHERE change_id = ?",

@@ -66,7 +66,7 @@ func (e *Engine) undoComposite(ctx context.Context, p core.Principal, id string,
 		if err := uninstallingErr(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := takeLocks(ctx, tx, id, def.Spec.LockKeys, false); err != nil {
+		if _, err := e.takeLocks(ctx, tx, id, def.Spec.LockKeys, false); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE core_composites SET direction = ?, cursor = ? WHERE change_id = ?",

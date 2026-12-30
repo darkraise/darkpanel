@@ -56,7 +56,7 @@ func (f *fixture) lockedChange(id string, keys ...string) {
 	ctx := context.Background()
 	now := formatTime(f.clock.Now())
 	err := f.db.Write(ctx, func(tx *sql.Tx) error {
-		epochs, err := takeLocks(ctx, tx, id, keys, true)
+		epochs, err := f.eng.takeLocks(ctx, tx, id, keys, true)
 		if err != nil {
 			return err
 		}
@@ -181,7 +181,7 @@ func TestTakeLocksWithoutBumpLeavesEpochs(t *testing.T) {
 	ctx := context.Background()
 	f.lockedChange("c1", "a")
 	err := f.db.Write(ctx, func(tx *sql.Tx) error {
-		epochs, err := takeLocks(ctx, tx, "c1", []string{"a"}, false)
+		epochs, err := f.eng.takeLocks(ctx, tx, "c1", []string{"a"}, false)
 		if epochs != nil {
 			t.Errorf("epochs = %v, want nil without bump", epochs)
 		}

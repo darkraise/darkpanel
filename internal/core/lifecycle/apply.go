@@ -253,7 +253,7 @@ func (e *Engine) check(ctx context.Context, p core.Principal, planID string, opt
 	}
 	keys := lockSet(def.Spec.LockKeys, pl.lockKeys)
 	if repairs == "" {
-		if err := locksFree(ctx, db.Read(), "", keys); err != nil {
+		if err := e.locksFree(ctx, db.Read(), "", keys); err != nil {
 			return nil, nil, err
 		}
 	} else if err := repairTargetReady(ctx, db.Read(), repairs); err != nil {
@@ -324,7 +324,7 @@ func (e *Engine) begin(ctx context.Context, p core.Principal, planID string, opt
 				return err
 			}
 		}
-		epochs, err := takeLocks(ctx, tx, it.id, keys, true)
+		epochs, err := e.takeLocks(ctx, tx, it.id, keys, true)
 		if err != nil {
 			return err
 		}
@@ -456,7 +456,7 @@ func checkReplan(pl planRecord, out core.PlanOutcome) error {
 
 // locksFree fails with lock.held when another owner than owner holds one of
 // keys, or an update operation holds every lock.
-func locksFree(ctx context.Context, db *sql.DB, owner string, keys []string) error {
+func (e *Engine) locksFree(ctx context.Context, db *sql.DB, owner string, keys []string) error {
 	if len(keys) > 0 {
 		if err := notReserved(ctx, db, owner, keys[0]); err != nil {
 			return err
@@ -470,7 +470,7 @@ func locksFree(ctx context.Context, db *sql.DB, owner string, keys []string) err
 		case err != nil:
 			return fmt.Errorf("lifecycle: read lock %s: %w", key, err)
 		default:
-			return lockHeld(ctx, db, key, held)
+			return e.lockHeld(ctx, db, key, held)
 		}
 	}
 	return nil

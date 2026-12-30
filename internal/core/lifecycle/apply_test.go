@@ -273,16 +273,22 @@ func TestApplyConfirmTimeoutBounds(t *testing.T) {
 
 func TestApplyLockHeld(t *testing.T) {
 	f := newFixture(t)
+	f.host.object = "shop"
 	first := f.apply(alice, f.plan(alice, refSet, `{"name":"a","value":"1"}`).PlanID, core.ApplyOptions{})
 	pl := f.plan(alice, refAdd, `{"name":"b","value":"2"}`)
 	_, err := f.eng.Apply(context.Background(), alice, pl.PlanID, core.ApplyOptions{})
-	wantRefusal(t, err, errcode.LockHeld, refSet.Name+" (change "+first.ID+") waits for its confirmation and holds the lock ")
+	wantRefusal(t, err, errcode.LockHeld, refSet.Name+" of shop (change "+first.ID+") waits for its confirmation and holds the lock ")
 	if n := f.count("SELECT count(*) FROM core_changes WHERE id != ?", first.ID); n != 0 {
 		t.Errorf("changes besides the lock holder = %d, want 0", n)
 	}
 	if n := f.count("SELECT count(*) FROM core_locks WHERE owner = ?", first.ID); n != 1 {
 		t.Errorf("locks of the holder = %d, want 1", n)
 	}
+
+	// The network never shows a change whose action it does not know, so nor does this.
+	f.recoverExec("UPDATE core_changes SET action = 'gone.item.set' WHERE id = ?", first.ID)
+	_, err = f.eng.Apply(context.Background(), alice, pl.PlanID, core.ApplyOptions{})
+	wantRefusal(t, err, errcode.LockHeld, "another change waits for its confirmation and holds the lock ")
 }
 
 // A plan made while another change holds its lock describes the state with
