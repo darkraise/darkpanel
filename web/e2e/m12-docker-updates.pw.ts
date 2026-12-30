@@ -132,3 +132,19 @@ test("the containers stack as cards on a phone, without sideways scroll", async 
   await expect(stop).toBeInViewport({ ratio: 1 })
   await expect(stop.getByText("Stop")).toBeVisible()
 })
+
+for (const width of [1280, 1440]) {
+  test(`the table of containers is in sight whole at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await mockApi(page, { signedIn: true, m12: true })
+    const { containers } = dockerOf(m12.imagesEvery)
+    const port = (publicPort: number, privatePort: number) => ({ ip: "0.0.0.0", publicPort, privatePort, proto: "tcp" as const })
+    const wide = containers.map((c, i) => ({ ...c, name: `${c.name}-with-a-long-name-${i}`, project: "a-project-of-some-length", service: `service-${i}`, state: "running", health: "unhealthy", ports: [port(18080, 8080), port(18443, 8443)], usage: { cpuPercent: 12.3, memUsage: 676.5 * 2 ** 20, memLimit: 3.8 * 2 ** 30 } }))
+    await page.route(/\/resources\/docker\/containers$/, (r) => r.fulfill(json({ containers: wide })))
+    await page.route(/\/actions\/docker\.images\.updates\/v1\/read$/, (r) => r.fulfill(json({ output: { ...m12.imagesEvery, containers: m12.imagesEvery.containers.map((c, i) => ({ ...c, name: wide.find((w) => w.name.startsWith(`${c.name}-with`))?.name ?? `x${i}` })) } })))
+    await page.goto(url(`/hosts/${HOST_ID}/docker`))
+    const table = page.getByRole("table", { name: "Docker containers" })
+    await expect(table.getByRole("button", { name: /^Remove / }).first()).toBeVisible()
+    expect(await table.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), "nothing of a row is out of sight").toBeLessThanOrEqual(1)
+  })
+}

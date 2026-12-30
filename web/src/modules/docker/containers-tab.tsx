@@ -61,6 +61,10 @@ const IMAGE_ID = /^(sha256:)?[0-9a-f]{12,64}$/
 // holds says whether a container is one that wanted, in lower case, looks for.
 const holds = (c: DockerContainer, image: string, wanted: string) => [c.name, project(c), image].some((text) => text.toLowerCase().includes(wanted))
 
+// With the side menu open a laptop has room for the buttons only beside narrower columns.
+const NAMES = "min-w-0 @max-5xl:max-w-32 @max-3xl:max-w-none"
+const WORDS = "whitespace-normal @max-6xl:min-w-40"
+
 interface ContainerRowProps {
   container: DockerContainer
   imageName: string
@@ -100,12 +104,12 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
   return (
     <TableRow ref={row} data-container={c.id} className={STACKED_ROW}>
       <TableCell data-label="Name" className={STACKED_CELL}>
-        <div className="flex flex-col items-start gap-0.5 @max-3xl:items-end">
-          <Link ref={name} to={`containers/${encodeURIComponent(c.id)}`} className="underline underline-offset-4">
+        <div className={`flex flex-col items-start gap-0.5 @max-3xl:items-end ${NAMES}`}>
+          <Link ref={name} to={`containers/${encodeURIComponent(c.id)}`} className="max-w-full underline underline-offset-4">
             <Truncated text={c.name} width="22ch" />
           </Link>
           {project(c) !== "" && (
-            <span className="text-xs text-muted-foreground">
+            <span className="max-w-full text-xs text-muted-foreground">
               <Truncated text={project(c)} width="24ch" />
             </span>
           )}
@@ -118,11 +122,11 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
         </div>
       </TableCell>
       <TableCell data-label="Image" className={STACKED_CELL}>
-        <span className="font-mono text-xs">
+        <span className={`block font-mono text-xs ${NAMES}`}>
           <Truncated text={imageName} width="24ch" />
         </span>
       </TableCell>
-      <TableCell data-label="Updates" className={`min-w-54 whitespace-normal ${STACKED_CELL}`}>
+      <TableCell data-label="Updates" className={`min-w-54 ${WORDS} ${STACKED_CELL}`}>
         {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} of={name} update={update} onSignIn={onSignIn} />}
       </TableCell>
       <TableCell data-label="State" className={STACKED_CELL}>
@@ -133,7 +137,7 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
       <TableCell data-label="Ports" className={`min-w-28 whitespace-normal ${STACKED_CELL}`}>
         {ports(c.ports)}
       </TableCell>
-      <TableCell data-label="Usage" className={`min-w-36 whitespace-normal ${STACKED_CELL}`}>
+      <TableCell data-label="Usage" className={`min-w-28 whitespace-normal ${STACKED_CELL}`}>
         {usage(c.usage)}
       </TableCell>
       {operator && (
