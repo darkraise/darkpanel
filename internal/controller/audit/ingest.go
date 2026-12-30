@@ -94,6 +94,9 @@ type IngesterConfig struct {
 	// Notifier records the notifications of the stored entries in their
 	// write transaction (M10 spec section 4); nil records nothing.
 	Notifier core.Notifier
+	// Registry tells which actions keep what they are about from callers below
+	// admin; without it no notification names that.
+	Registry *core.Registry
 }
 
 // Ingester copies agent journals into core_audit (ADR 0003, spec section
@@ -382,7 +385,7 @@ func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) e
 			j.room.left -= entryRoom
 		}
 		n := in.notices(j)
-		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, n); err != nil {
+		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, n, in.cfg.Registry); err != nil {
 			return err
 		}
 		j.room.left -= sizeOf(entries)
@@ -504,12 +507,12 @@ func (s *Store) restart(ctx context.Context, hostID, epoch string, why *core.Aud
 // advance stores entries of hostID's journal epoch epoch and moves its
 // cursor to (epoch, seq) in one transaction, so a crash between the two can
 // neither lose nor repeat rows.
-func (s *Store) advance(ctx context.Context, hostID, epoch string, entries []core.JournalEntry, seq int64, n core.Notifier) error {
+func (s *Store) advance(ctx context.Context, hostID, epoch string, entries []core.JournalEntry, seq int64, n core.Notifier, reg *core.Registry) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		if err := s.ingest(ctx, tx, hostID, epoch, entries); err != nil {
 			return err
 		}
-		if err := notifyEntries(ctx, tx, core.NotifierOrNop(n), hostID, entries); err != nil {
+		if err := notifyEntries(ctx, tx, core.NotifierOrNop(n), reg, hostID, entries); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
@@ -534,8 +537,9 @@ func (s *Store) advance(ctx context.Context, hostID, epoch string, entries []cor
 // image.auto_update_failed instead, and change.failed as well when it left
 // the change needing repair. Keys name the host, so an agent's change ids
 // never meet another host's; a change's key is stored once, so entries
-// ingested again emit nothing.
-func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID string, entries []core.JournalEntry) error {
+// ingested again emit nothing. They name what the change was about, except for
+// an action whose records are for admins.
+func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, reg *core.Registry, hostID string, entries []core.JournalEntry) error {
 	for _, e := range entries {
 		var kind, state string
 		switch {
@@ -557,8 +561,19 @@ func notifyEntries(ctx context.Context, tx *sql.Tx, n core.Notifier, hostID stri
 		default:
 			continue
 		}
+		subject := ""
+		if reg != nil {
+			def, ok := reg.Action(core.ActionRef{Name: e.Action, Version: e.Version})
+			if ok && !def.Spec.AdminRecord && !def.Spec.BreakGlass {
+				subject = cmp.Or(e.Object, lifecycle.ObjectOf(e.Input))
+			}
+			// Only the effects of a compensable action say all that it did.
+			if ok && state == core.StateFailed && e.NothingLeft && def.Spec.Class == core.ClassCompensable && def.Handler.Inverse != nil {
+				state = core.StateReverted
+			}
+		}
 		err := n.Emit(ctx, tx, core.NotifyEvent{Kind: kind, HostID: hostID, DedupeKey: kind + ":" + hostID + ":" + e.ChangeID,
-			Facts: &core.NotifyFacts{ChangeID: e.ChangeID, Action: e.Action, State: state, ErrorCode: e.ErrorCode}})
+			Facts: &core.NotifyFacts{Subject: subject, ChangeID: e.ChangeID, Action: e.Action, State: state, ErrorCode: e.ErrorCode}})
 		if err != nil {
 			return fmt.Errorf("audit: notify change %s of %s: %w", e.ChangeID, hostID, err)
 		}

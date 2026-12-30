@@ -230,7 +230,7 @@ func TestIngestAcksWhatTheLogHasAfterARestart(t *testing.T) {
 	m.mu.Lock()
 	entries := append([]core.JournalEntry(nil), m.entries...)
 	m.mu.Unlock()
-	if err := e.store.advance(ctx, "h1", "", entries, 5, nil); err != nil {
+	if err := e.store.advance(ctx, "h1", "", entries, 5, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.newIngester().IngestHost(ctx, "h1"); err != nil {
@@ -593,7 +593,7 @@ func TestNoChangeFailedForAutoActors(t *testing.T) {
 	}
 	entries[0].NothingLeft = true
 	n := &recordingNotifier{refuse: "No Such/Name"}
-	if err := db.Write(ctx, func(tx *sql.Tx) error { return notifyEntries(ctx, tx, n, "h1", entries) }); err != nil {
+	if err := db.Write(ctx, func(tx *sql.Tx) error { return notifyEntries(ctx, tx, n, nil, "h1", entries) }); err != nil {
 		t.Fatal(err)
 	}
 	type sent struct{ kind, key, state, subject string }
@@ -615,6 +615,36 @@ func TestNoChangeFailedForAutoActors(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("emitted\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// The message about a failed change names what it was about and says when nothing
+// of it is left, but keeps to itself what only admins may read.
+func TestAFailedChangeIsToldByName(t *testing.T) {
+	_, db, _ := newTestStore(t)
+	ctx := context.Background()
+	reg := m12Registry(t)
+	entry := func(action, input, object string, nothingLeft bool) core.JournalEntry {
+		e := m12Entry(t, reg, 1, "user:u1", action, input, "error", string(errcode.Unavailable))
+		e.Object, e.NothingLeft = object, nothingLeft
+		return e
+	}
+	for _, c := range []struct {
+		entry          core.JournalEntry
+		subject, state string
+	}{
+		{entry("docker.compose.update", `{"project":"shop"}`, "", true), "shop", core.StateReverted},
+		{entry("docker.container.stop", `{"id":"0123"}`, "web", false), "web", core.StateFailed},
+		{entry("backups.repo.forget", `{"destination":"D1"}`, "offsite", true), "", core.StateFailed},
+		{core.JournalEntry{Action: "of.tomorrow", Version: 1, Phase: "apply", ChangeID: "c1", Result: "error", Input: json.RawMessage(`{"name":"x"}`)}, "", core.StateFailed},
+	} {
+		n := &recordingNotifier{}
+		if err := db.Write(ctx, func(tx *sql.Tx) error { return notifyEntries(ctx, tx, n, reg, "h1", []core.JournalEntry{c.entry}) }); err != nil {
+			t.Fatal(err)
+		}
+		if len(n.events) != 1 || n.events[0].Facts.Subject != c.subject || n.events[0].Facts.State != c.state {
+			t.Errorf("%s: emitted %+v, want one about %q that ended %s", c.entry.Action, n.events, c.subject, c.state)
+		}
 	}
 }
 

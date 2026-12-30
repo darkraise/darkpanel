@@ -311,7 +311,7 @@ func TestBodiesAreTemplates(t *testing.T) {
 		"change.failed:c5": {Severity: core.SeverityWarning, Title: "Change failed on db @everyone",
 			Body: "Change c5 (unknown) on db @everyone failed with error unknown. Its page says whether it was undone."},
 		"change.failed:c6": {Severity: core.SeverityWarning, Title: "Change failed on the controller",
-			Body: "Change c6 (core.settings.update) on the controller failed with error request.invalid_input. It was undone."},
+			Body: "Change c6 (core.settings.update) on the controller failed with error request.invalid_input. Nothing that it did is left."},
 		"rollout.failed:r1:h1": {Severity: core.SeverityCritical, Title: "Update rollout failed on web",
 			Body: "Rollout r1 of version 1.4.0 failed on web with error update.health_failed."},
 		"update.rolled_back:r1:h1": {Severity: core.SeverityCritical, Title: "Update rolled back on web",

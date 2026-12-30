@@ -8,8 +8,8 @@ check](modules/baseline.md#messages) of a host finds something new, or a
 container registry no longer takes the sign-in stored on a host. You choose
 where those messages go by adding channels in Settings, then Notifications.
 
-The message about a failed change leads to its page, which says whether the
-change was undone. A failed run of a [scheduled job](modules/jobs.md) sends no
+The message about a failed change says when nothing that it did is left, and leads
+to its page, which says whether the change was undone. A failed run of a [scheduled job](modules/jobs.md) sends no
 message: look at the **Jobs** tab of the host, or let the command report by
 itself.
 
@@ -81,7 +81,9 @@ message about a monitor names it and says what is wrong, but not which address i
 checks or which text it looks for.
 
 Messages carry the host name, the action, the change id, the state and the
-error code, never an action's input or output. That of a security check carries
+error code, never the rest of an action's input or output. A message about a
+change on a host also names what it was about, such as a container or a project,
+unless only admins may read that. That of a security check carries
 the host name and how many critical and high findings are new, never what they
 are. A webhook body is:
 

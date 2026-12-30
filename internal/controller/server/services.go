@@ -147,7 +147,7 @@ func (s *Server) startServices(ctx context.Context) error {
 
 	s.ingester = audit.NewIngester(audit.IngesterConfig{
 		Store: s.auditLog, Agents: s.hosts, Clock: s.clock, Log: s.log, OnEntries: s.ingestedEntries(eng.Wake, s.agentChange, rechecks...),
-		Notifier: s.notifier,
+		Notifier: s.notifier, Registry: reg,
 	})
 	if err := s.ingester.IngestAll(ctx); err != nil {
 		s.log.Warn("server: audit ingestion", "error", err)

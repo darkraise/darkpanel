@@ -948,6 +948,20 @@ func TestDataServiceTemplates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for subject, named := range map[string]string{
+		"shop": " of shop", "nginx.service": " of nginx.service", "": "", "/etc/hosts": "", "two words": "", strings.Repeat("ab", 32): "",
+	} {
+		if err := x.db.Write(ctx, func(tx *sql.Tx) error {
+			got, err := render(ctx, tx, core.NotifyEvent{Kind: core.NotifyChangeFailed, HostID: "h1", Facts: &core.NotifyFacts{
+				ChangeID: "01J", Action: "docker.compose.update", State: core.StateReverted, ErrorCode: "unavailable", Subject: subject}})
+			if want := "Change 01J (docker.compose.update" + named + ") on web failed with error unavailable. Nothing that it did is left."; err == nil && got.Body != want {
+				t.Errorf("a change about %q:\n%s\nwant\n%s", subject, got.Body, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	longest := strings.Repeat("a", 255) + ":" + strings.Repeat("T", 128) + "@sha256:ab12"
 	for subject, ok := range map[string]bool{
 		"mcr.microsoft.com/mssql/server:2022-CU14@sha256:ab12":         true,

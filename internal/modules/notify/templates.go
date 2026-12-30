@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // controllerName is how a template names a host-less change's host.
@@ -70,7 +71,8 @@ var templateSeverity = map[string]string{
 // backup plan slug, a stack name, an image reference, the Compose
 // project, stack or database instance an automatic update targets, or a
 // container registry. That of a security check counts its critical and high
-// findings. Every other kind has no subject.
+// findings. Every other kind has no subject, except that of a change, which is
+// left out where it is no plain name (changeSubject).
 var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 	slug := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	// A tag may hold uppercase letters, a repository's name none.
@@ -86,12 +88,16 @@ var subjectPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
 	}
 })
 
+// changeSubject is the name of what a change was about: a container, a project, a
+// unit and the like. A path, an id of Docker's and free text are none.
+var changeSubject = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.@-]{0,62}$`)
+
 // render writes e's title and body from its kind's fixed template, its
 // facts and its host's name, and its severity when e names none. A body
 // carries only the host name, the action name, the change or rollout id,
-// the state or version, the error code and the subject of a data service or
-// security check kind: never an error's message or cause, an action's input
-// or an output, since bodies leave for third parties. A subject outside its
+// the state or version, the error code and the subject of a change, a data
+// service or a security check: never an error's message or cause, the rest of
+// an action's input or an output, since bodies leave for third parties. A subject outside its
 // kind's pattern is refused rather than written as "unknown", since it is
 // the event's point.
 func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEvent, error) {
@@ -114,6 +120,10 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 		return e, err
 	}
 	host = truncate(oneLine(host), maxHostName)
+	action := f.Action
+	if changeSubject.MatchString(f.Subject) {
+		action += " of " + f.Subject
+	}
 	withCode := func(s, code string) string {
 		if code == "" {
 			return s + "."
@@ -123,20 +133,20 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 	switch e.Kind {
 	case core.NotifyChangeFailed:
 		e.Title = "Change failed on " + host
-		change := fmt.Sprintf("Change %s (%s) on %s", f.ChangeID, f.Action, host)
+		change := fmt.Sprintf("Change %s (%s) on %s", f.ChangeID, action, host)
 		switch f.State {
 		case core.StateFailed:
 			// An agent's journal tells of the failure before it is known whether the
 			// change was put back.
 			e.Body = withCode(change+" failed", f.ErrorCode) + " Its page says whether it was undone."
 		case core.StateReverted:
-			e.Body = withCode(change+" failed", f.ErrorCode) + " It was undone."
+			e.Body = withCode(change+" failed", f.ErrorCode) + " Nothing that it did is left."
 		default:
 			e.Body = withCode(change+" ended "+f.State, f.ErrorCode)
 		}
 	case core.NotifyChangeAutoReverted:
 		e.Title = "Change reverted automatically on " + host
-		e.Body = fmt.Sprintf("Change %s (%s) on %s was reverted automatically and ended %s.", f.ChangeID, f.Action, host, f.State)
+		e.Body = fmt.Sprintf("Change %s (%s) on %s was reverted automatically and ended %s.", f.ChangeID, action, host, f.State)
 	case core.NotifyRolloutFailed:
 		e.Title = "Update rollout failed on " + host
 		e.Body = withCode(fmt.Sprintf("Rollout %s of version %s failed on %s", f.RolloutID, f.Version, host), f.ErrorCode)

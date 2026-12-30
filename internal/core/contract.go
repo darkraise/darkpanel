@@ -1287,8 +1287,9 @@ type NotifyEvent struct {
 	Facts *NotifyFacts
 }
 
-// NotifyFacts are what a kind's template names: the change, action, state
-// and error code of a change event, the rollout and version of a rollout
+// NotifyFacts are what a kind's template names: the change, action, state,
+// error code and, where it is known and not for admins alone, the subject of a
+// change event, the rollout and version of a rollout
 // event, the subject of a data service event, the state and subject of a
 // security check event. LastUntil is set on the last event of its kind that
 // a host's journal sends until then. They are never stored; only the text
