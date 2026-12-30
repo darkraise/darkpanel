@@ -30,6 +30,7 @@ export const HOST_OFFLINE: Closed = { text: "The host is offline; reconnect once
 export const AGENT_TOO_OLD: Closed = { text: "Update the agent to use the terminal", label: "Closed: agent too old", reconnect: false }
 export const NOT_OPENED: Closed = { text: "The terminal was not opened", label: "Closed: not opened", reconnect: true }
 export const COULD_NOT_OPEN: Closed = { text: "Couldn't open the terminal", label: "Closed: couldn't open", reconnect: true }
+export const REVOKED: Closed = { text: "Your access to this host was revoked", label: "Closed: access revoked", reconnect: false }
 export const CLOSED_BY_YOU: Closed = { text: "You closed the terminal", label: "Closed by you", reconnect: true }
 
 // closedFor is what a close of the bridge with reason means; exit is the
@@ -46,7 +47,7 @@ export function closedFor(reason: string, exit: number | null): Closed {
     case "disconnected":
       return { text: "The agent restarted; open a new terminal", label: "Closed: agent restarted", reconnect: true }
     case "revoked":
-      return { text: "Your access to this host was revoked", label: "Closed: access revoked", reconnect: false }
+      return REVOKED
     case "error":
       return { text: "The panel couldn't check your session", label: "Closed", reconnect: true }
     case "bad frame":

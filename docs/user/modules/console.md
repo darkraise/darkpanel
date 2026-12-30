@@ -66,8 +66,11 @@ why, and **Reconnect** opens a new one:
   open terminals and a user at most 8 (`console.limit`).
 - "The agent restarted; open a new terminal".
 - "Your access to this host was revoked": for example your user was disabled
-  or demoted, or the module was turned off.
+  or demoted.
 - "The shell exited", with its exit code.
+
+When somebody turns the Console off meanwhile, the page shows it as off and says
+that this ended your terminal.
 
 Changing to **Files** keeps the terminal. Leaving the **Console** tab ends it,
 also when you go to another host's: that one asks for a code of its own.

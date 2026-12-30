@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { RotateCw, X } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { request } from "@/api/client"
 import { useStepUp } from "@/components/step-up-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
+import { WhenOff } from "@/lib/when-off"
 import {
   AGENT_TOO_OLD,
   chunks,
@@ -14,6 +15,7 @@ import {
   HOST_OFFLINE,
   KEYS,
   NOT_OPENED,
+  REVOKED,
   terminalUrl,
   withCtrl,
   type Closed,
@@ -67,6 +69,12 @@ export function TerminalView({ hostId, hostName, online, reported, openSurface =
   const [phase, setPhase] = useState<Phase>({ kind: "asking" })
   const [attempt, setAttempt] = useState(0)
   const narrow = useNarrow()
+
+  // The controller closes a terminal as revoked when the module is turned off, which
+  // can come before the page hears of the module.
+  const cut = phase.kind === "connected" || (phase.kind === "closed" && phase.closed === REVOKED)
+  const whenOff = useContext(WhenOff)
+  useEffect(() => whenOff(cut ? "The Console was turned off, which ended this terminal." : null), [cut, whenOff])
 
   const send = useCallback((data: string) => {
     const ws = socket.current

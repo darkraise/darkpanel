@@ -1,4 +1,4 @@
-import { Fragment, Suspense } from "react"
+import { Fragment, Suspense, useState } from "react"
 import { useParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight, Lock, Puzzle, Server } from "lucide-react"
@@ -17,6 +17,7 @@ import { usePageTitle } from "@/lib/page-title"
 import { useSeenHosts } from "@/lib/seen-hosts"
 import { useTabStrip } from "@/lib/tab-strip"
 import { useRecheck } from "@/lib/use-recheck"
+import { WhenOff } from "@/lib/when-off"
 import { HostScope, canOnHost, isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { hostTabs, moduleRegistry, moduleView, type ModuleView } from "@/modules/registry"
@@ -33,7 +34,7 @@ function hostTitle(loaded: boolean, name: string | undefined, moduleId: string |
   return `${name} · ${label}`
 }
 
-function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
+function ModuleBody({ view, host, ended }: { view: ModuleView; host: Host; ended: string | null }) {
   switch (view.kind) {
     case "not-enabled":
       return (
@@ -42,7 +43,7 @@ function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
         </div>
       )
     case "off":
-      return <ModuleOff host={host} entry={view.entry} />
+      return <ModuleOff host={host} entry={view.entry} ended={ended} />
     case "unreported": {
       const Unreported = view.entry.unreported
       return (
@@ -81,6 +82,15 @@ function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
       )
     }
   }
+}
+
+function ModuleTab({ view, host }: { view: ModuleView; host: Host }) {
+  const [ended, setEnded] = useState<string | null>(null)
+  return (
+    <WhenOff value={setEnded}>
+      <ModuleBody view={view} host={host} ended={ended} />
+    </WhenOff>
+  )
 }
 
 // A module whose pages need more than the host's scope: only admin pages
@@ -184,7 +194,7 @@ export function HostPage() {
     const view = moduleView(moduleRegistry, host, moduleId)
     body = (
       <>
-        <ModuleBody view={view} host={host} />
+        <ModuleTab view={view} host={host} />
         {scope === "admin" && entry?.off !== undefined && (
           <TurnOff host={host} entry={{ ...entry, off: entry.off }} on={view.kind === "pages" || view.kind === "unavailable"} />
         )}

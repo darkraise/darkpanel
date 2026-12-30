@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { toast } from "darkraise-ui/components/sonner"
 import { HOSTS_QUERY_KEY } from "@/api/client"
@@ -15,14 +16,20 @@ import type { ModuleEntry } from "./types"
 type Switchable = ModuleEntry & { off: NonNullable<ModuleEntry["off"]> }
 
 // ModuleOff is the tab of a module turned off on the host (UX-12): what
-// turning it on allows and, for admins, Enable through core.module.enable.
-export function ModuleOff({ host, entry }: { host: Host; entry: Switchable }) {
+// turning it on allows and, for admins, Enable through core.module.enable. ended says
+// what of the page that was open here ended with it.
+export function ModuleOff({ host, entry, ended = null }: { host: Host; entry: Switchable; ended?: string | null }) {
   const admin = useCanOnHost("admin")
   const client = useQueryClient()
   const [enabling, setEnabling] = useState(false)
   return (
     <div className="flex flex-col gap-6" data-testid="state-off">
       <SectionHeader icon={entry.icon} title={entry.label} status={{ status: "off", label: "Off" }} />
+      {ended !== null && (
+        <Alert variant="warning" role="alert">
+          <AlertDescription>{ended}</AlertDescription>
+        </Alert>
+      )}
       <Empty icon={entry.icon} title="Off on this host" description={entry.off.allows} action={admin ? <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setEnabling(true)}>Enable</Button> : undefined} />
       {enabling && (
         <ChangeDialog

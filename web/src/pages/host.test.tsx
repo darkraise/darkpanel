@@ -452,6 +452,21 @@ describe("switching to another host", () => {
     expect(plans().map((c) => c.body)).toEqual([{ input: { hostId: "h1", moduleId: "console" } }])
   })
 
+  test("a Console turned off elsewhere says that it ended the terminal, and only where one was open", async () => {
+    const said = "The Console was turned off, which ended this terminal."
+    const modules = on("console")
+    const { user, read } = renderHosts("/hosts/h1/console", modules, ticket)
+    await connect(user, "web-1")
+    modules[0] = state("console", false, true)
+    await read(false)
+    expect((await screen.findByRole("alert")).textContent).toBe(said)
+    expect(screen.getByText("Off on this host")).toBeTruthy()
+    await user.click(screen.getByRole("link", { name: "db-2/console" }))
+    await screen.findByRole("heading", { level: 1, name: "db-2" })
+    expect(screen.getByText("Off on this host")).toBeTruthy()
+    expect(screen.queryByText(said)).toBeNull()
+  })
+
   test("a list of hosts that cannot be read again leaves the page and its shell as they are", async () => {
     const { user, read } = renderHosts("/hosts/h1/console", on("console"), ticket)
     const connected = await connect(user, "web-1")
