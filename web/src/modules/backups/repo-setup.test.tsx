@@ -171,6 +171,17 @@ describe("a new repository", () => {
     expect(alert.getByRole("link", { name: "Open the backup destinations" }).getAttribute("href")).toBe("/settings/backup-destinations")
   })
 
+  test("a server that takes no keys at all is not said to refuse one", async () => {
+    const said = "restic could not open the destination: ssh: Permission denied (password)."
+    const child = makeChange("backups.repo.attach", null, { id: "c1-child", state: "failed", error: { code: "backups.restic_failed", message: said } })
+    setup(["backups.restic_failed"], { "GET /api/v1/changes/c1-child": () => ({ body: child }) })
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    expect((await screen.findByRole("alert")).textContent).toContain(said)
+    expect(screen.queryByText(/The server refused the key/)).toBeNull()
+  })
+
   test("a repository the host had before keeps its place, which the page cannot always know of", async () => {
     setup([])
     const dialog = await openSetup(userEvent.setup())

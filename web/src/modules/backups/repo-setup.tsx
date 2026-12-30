@@ -311,7 +311,8 @@ function passwordRefusal(error: Failure, onEnter: () => void) {
 }
 
 // keyRefused reports whether the SFTP server let the host in with none of the keys it has.
-const keyRefused = ({ code, message }: Pick<ChangeError, "code" | "message">) => code === "backups.restic_failed" && /\bssh: (\S+: )?Permission denied \(/.test(message)
+// ssh names in the brackets what the server lets one sign in with: without publickey no key helps.
+const keyRefused = ({ code, message }: Pick<ChangeError, "code" | "message">) => code === "backups.restic_failed" && /\bssh: (\S+: )?Permission denied \([^)]*\bpublickey\b/.test(message)
 
 function KeyRefused({ id, name }: Pick<BackupDestination, "id" | "name">) {
   const list = useQuery({ queryKey: DESTINATIONS_QUERY_KEY, queryFn: listDestinations })
