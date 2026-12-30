@@ -210,7 +210,10 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   let nameProblem: string | undefined
   if (named && newName !== "" && !DATABASE_NAME.test(newName)) nameProblem = "Use lower case letters, digits and underscores, at most 63"
   if (named && newName === "") nameProblem = "Enter a name"
-  const nameError = (submitted || newName !== "" ? nameProblem : undefined) ?? refused.newName
+  // The name of the original may only be the beginning of the one being typed.
+  const original = named && !unconfirmed && full !== null && newName === full.source.slice(full.source.indexOf("/") + 1)
+  if (original) nameProblem = `${newName} is the original database. Pick another name, or choose Restore in place.`
+  const nameError = (submitted || (newName !== "" && !original) ? nameProblem : undefined) ?? refused.newName
 
   const plan = useMutation({
     mutationFn: () => {
