@@ -37,7 +37,7 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `StatusDot` | A state as an icon, named for screen readers | `status`, `label` |
 | `StatusPill` | A state as an icon and a visible label; `live` announces changes | `status`, `label`, `icon?`, `live?` |
 | `StatTile` | A summary figure with an icon and caption | `icon`, `figure`, `caption`, `children?` |
-| `Gauge` | A radial view of a value against its limit, in the warning colour above 90 % | `value`, `max`, `label`, `unit?`, `titled?` where the card around it has the name already |
+| `Gauge` | A radial view of a value against its limit, in the warning colour above 90 % | `value`, `max`, `label`, `unit?`, `titled?` where the card around it has the name already, `full?` where the share alone does not say whether to warn, as with swap |
 | `UsageBar` | A segmented bar showing used of total, with the figures, in the warning colour above 90 % | `used`, `total`, `label`, `unit?`, `progress?` where the total is an aim and no limit |
 | `StatusDonut` | The share of each state, such as Docker containers or rollout outcomes | `segments: {status, label, value}[]`, `label` |
 | `DayStrip` | A bar for each day in UTC that tells days up, with downtime, not measured and paused apart by height and colour; its name counts them | `days: {day, up, down, unmeasured, paused}[]`, `label` |

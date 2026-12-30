@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Card, CardContent } from "darkraise-ui/components/card"
 import { Activity, Clock, Cpu, HardDrive, Info, MemoryStick } from "lucide-react"
 import { Fact } from "@/components/visual/fact"
-import { amount } from "@/components/visual/figures"
+import { amount, swapAmount } from "@/components/visual/figures"
 import { Gauge } from "@/components/visual/gauge"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatTile } from "@/components/visual/stat-tile"
@@ -70,7 +70,7 @@ export function SummaryPage({ hostId }: { hostId: string }) {
           {s.swap.totalBytes === 0 ? (
             <p className="text-muted-foreground text-sm">No swap</p>
           ) : (
-            <Gauge {...amount(s.swap.totalBytes - s.swap.freeBytes, s.swap.totalBytes)} label="Swap" titled />
+            <Gauge {...swapAmount(s)} label="Swap" titled />
           )}
         </GaugeCard>
         <div className="flex flex-col gap-4">

@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react"
 import { expect, test } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { amount } from "./figures"
+import { amount, swapAmount } from "./figures"
 import { Gauge } from "./gauge"
 import { UsageBar } from "./usage-bar"
 import { StatusDonut } from "./status-donut"
@@ -21,6 +21,16 @@ test("a gauge of bytes works its share out before it rounds", () => {
   render(<><Gauge {...amount(50 * MiB, 512 * MiB)} label="Swap" /><Gauge {...amount(50 * MiB, 1024 * MiB)} label="Memory" /></>)
   screen.getByRole("img", { name: "Swap: 50 of 512 MiB (10%)" })
   screen.getByRole("img", { name: "Memory: 0 of 1 GiB (5%)" })
+})
+
+test("a swap in use warns only while memory is short too", () => {
+  const swap = { totalBytes: 512, freeBytes: 47 }
+  const memory = (availableBytes: number) => ({ totalBytes: 1000, availableBytes })
+  expect(swapAmount({ swap, memory: memory(780) })).toMatchObject({ pct: 91, full: false })
+  expect(swapAmount({ swap, memory: memory(50) }).full).toBe(true)
+  expect(swapAmount({ swap: { ...swap, freeBytes: 400 }, memory: memory(50) }).full).toBe(false)
+  render(<Gauge value={465} max={512} label="Swap" unit="MiB" full={false} />)
+  expect(screen.getByRole("img", { name: "Swap: 465 of 512 MiB (91%)" }).querySelector(".stroke-warning-solid, .lucide-triangle-alert")).toBeNull()
 })
 
 test("A6: a gauge clamps an over-limit value and a zero limit", () => {

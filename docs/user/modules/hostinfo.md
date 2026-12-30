@@ -46,7 +46,9 @@ The summary card shows these values, except for the public addresses. With
 | `darkpanelVersion` | The version of Darkpanel running on the host. | text | The agent's own build. |
 | `publicAddresses` | The host's own public addresses, at most 8, with those its default routes send from first. The list is empty when it has none, for example behind its provider's address translation, and `null` when they could not be read. An older agent leaves it out. | addresses | The kernel's list of the addresses of interfaces that are up. Addresses the internet cannot reach, such as private and Tailscale ones, those of Docker's bridges, and IPv6 addresses that are temporary or deprecated are left out. |
 
-The web card shows its values in readable units. Swap shows `None` when the
+The web card shows its values in readable units, and marks one above 90 % in
+use with a warning sign. Swap gets the sign only while memory is above 90 % too,
+as a full swap beside free memory does no harm. It shows **No swap** when the
 host has none.
 
 ## Reading a host the controller cannot reach

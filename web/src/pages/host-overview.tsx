@@ -10,7 +10,7 @@ import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import type { Host, UpdateStatus } from "@/api/types"
 import { Attention } from "@/components/visual/attention"
 import { Empty } from "@/components/visual/empty"
-import { amount } from "@/components/visual/figures"
+import { amount, swapAmount } from "@/components/visual/figures"
 import { Gauge } from "@/components/visual/gauge"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatTile } from "@/components/visual/stat-tile"
@@ -124,9 +124,7 @@ function FigureRow({ host }: { host: Host }) {
     <div className={ROW}>
       {gauge("Memory", ({ memory: m }) => <Gauge {...amount(m.totalBytes - m.availableBytes, m.totalBytes)} label="Memory" titled />)}
       {gauge("Disk", ({ rootFs: d }) => <Gauge {...amount(d.totalBytes - d.availableBytes, d.totalBytes)} label="Disk" titled />)}
-      {gauge("Swap", ({ swap: w }) =>
-        w.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge {...amount(w.totalBytes - w.freeBytes, w.totalBytes)} label="Swap" titled />,
-      )}
+      {gauge("Swap", (read) => (read.swap.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge {...swapAmount(read)} label="Swap" titled />))}
       <div className="flex flex-col gap-4">
         <StatTile icon={Cpu} figure={load} caption={whole ? "Load of the whole machine" : "Load per core"} />
         <StatTile icon={Clock} figure={!host.online || s === undefined ? DASH : formatUptime(s.uptimeSeconds)} caption="Uptime" />

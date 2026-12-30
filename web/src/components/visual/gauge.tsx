@@ -5,10 +5,10 @@ const R = 40
 const ARC = 2 * Math.PI * R * 0.75
 
 // The label is shown unless titled says that what stands around the gauge names it already.
-export function Gauge({ value, max, label, unit, titled, pct = percent(value, max) }: { value: number; max: number; label: string; unit?: string; titled?: boolean; pct?: number }) {
-  const full = nearlyFull(pct)
+// full says whether to warn, where the share alone does not tell.
+export function Gauge({ value, max, label, unit, titled, pct = percent(value, max), full = nearlyFull(pct) }: { value: number; max: number; label: string; unit?: string; titled?: boolean; pct?: number; full?: boolean }) {
   return (
-    <div role="img" aria-label={figureLabel(label, value, max, unit, pct)} className="flex flex-col items-center gap-1">
+    <div role="img" aria-label={figureLabel(label, value, max, unit, pct, full)} className="flex flex-col items-center gap-1">
       <div className="relative size-24">
         <svg viewBox="0 0 100 100" className="size-full rotate-[135deg]" aria-hidden>
           <circle cx="50" cy="50" r={R} fill="none" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${ARC} 1000`} className="stroke-border" />
