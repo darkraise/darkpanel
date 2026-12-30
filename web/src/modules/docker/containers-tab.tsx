@@ -13,7 +13,7 @@ import { Empty } from "@/components/visual/empty"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
 import { useHandOver } from "@/lib/return-focus"
-import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { STACKED_FRAME, WIDE_BODY, WIDE_CELL, WIDE_HEAD, WIDE_ROW, WIDE_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { containerState, matches, projectUpdate, type Filter, type ImageState, type Offer } from "./image-updates"
@@ -62,7 +62,7 @@ const IMAGE_ID = /^(sha256:)?[0-9a-f]{12,64}$/
 const holds = (c: DockerContainer, image: string, wanted: string) => [c.name, project(c), image].some((text) => text.toLowerCase().includes(wanted))
 
 // With the side menu open a laptop has room for the buttons only beside narrower columns.
-const NAMES = "min-w-0 @max-5xl:max-w-32 @max-3xl:max-w-none"
+const NAMES = "min-w-0 @max-5xl:max-w-32 @max-[59.5rem]:max-w-none"
 const WORDS = "whitespace-normal @max-6xl:min-w-40"
 
 interface ContainerRowProps {
@@ -97,14 +97,14 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
       >
         <Icon aria-hidden />
         {/* The table has no room for the words; a card does. */}
-        <span className="hidden @max-3xl:inline">{verb}</span>
+        <span className="hidden @max-[59.5rem]:inline">{verb}</span>
       </Button>
     )
   }
   return (
-    <TableRow ref={row} data-container={c.id} className={STACKED_ROW}>
-      <TableCell data-label="Name" className={STACKED_CELL}>
-        <div className={`flex flex-col items-start gap-0.5 @max-3xl:items-end ${NAMES}`}>
+    <TableRow ref={row} data-container={c.id} className={WIDE_ROW}>
+      <TableCell data-label="Name" className={WIDE_CELL}>
+        <div className={`flex flex-col items-start gap-0.5 @max-[59.5rem]:items-end ${NAMES}`}>
           <Link ref={name} to={`containers/${encodeURIComponent(c.id)}`} className="max-w-full underline underline-offset-4">
             <Truncated text={c.name} width="22ch" />
           </Link>
@@ -121,28 +121,28 @@ function ContainerRow({ container: c, imageName, image, update, operator, onChan
           ) : null}
         </div>
       </TableCell>
-      <TableCell data-label="Image" className={STACKED_CELL}>
+      <TableCell data-label="Image" className={WIDE_CELL}>
         <span className={`block font-mono text-xs ${NAMES}`}>
           <Truncated text={imageName} width="24ch" />
         </span>
       </TableCell>
-      <TableCell data-label="Updates" className={`min-w-54 ${WORDS} ${STACKED_CELL}`}>
+      <TableCell data-label="Updates" className={`min-w-54 @max-[59.5rem]:*:items-end ${WORDS} ${WIDE_CELL}`}>
         {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} of={name} update={update} onSignIn={onSignIn} />}
       </TableCell>
-      <TableCell data-label="State" className={STACKED_CELL}>
+      <TableCell data-label="State" className={WIDE_CELL}>
         <span title={c.status} className="inline-flex">
           <StatusPill {...containerPill(c.state, c.health)} />
         </span>
       </TableCell>
-      <TableCell data-label="Ports" className={`min-w-28 whitespace-normal ${STACKED_CELL}`}>
+      <TableCell data-label="Ports" className={`min-w-28 whitespace-normal ${WIDE_CELL}`}>
         {ports(c.ports)}
       </TableCell>
-      <TableCell data-label="Usage" className={`min-w-28 whitespace-normal ${STACKED_CELL}`}>
+      <TableCell data-label="Usage" className={`min-w-28 whitespace-normal ${WIDE_CELL}`}>
         {usage(c.usage)}
       </TableCell>
       {operator && (
-        <TableCell className={STACKED_CELL}>
-          <div className="flex gap-1 @max-3xl:flex-wrap @max-3xl:gap-2">
+        <TableCell className={WIDE_CELL}>
+          <div className="flex gap-1 @max-[59.5rem]:flex-wrap @max-[59.5rem]:gap-2">
             {running ? (
               <>
                 {act("Stop", "docker.container.stop", Square)}
@@ -212,8 +212,8 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
           wanted === "" ? <Empty icon={Container} title={NO_MATCH[filter]} /> : <Empty icon={SearchX} title={`No container matches ${typed.trim()}`} />
         ) : (
           <div className={STACKED_FRAME}>
-            <Table aria-label="Docker containers" className={STACKED_TABLE}>
-              <TableHeader className={STACKED_HEAD}>
+            <Table aria-label="Docker containers" className={WIDE_TABLE}>
+              <TableHeader className={WIDE_HEAD}>
                 <TableRow>
                   <TableHead>Name and project</TableHead>
                   <TableHead>Image</TableHead>
@@ -228,7 +228,7 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
                   )}
                 </TableRow>
               </TableHeader>
-              <TableBody className={STACKED_BODY}>
+              <TableBody className={WIDE_BODY}>
                 {shown.map((c) => (
                   <ContainerRow key={c.id} container={c} imageName={nameOf(c)} image={imageOf(c.name)} update={data !== undefined && c.project !== undefined && projectUpdate(data, c.project)?.updateAvailable === true ? c.project : undefined} operator={operator} onChange={setPending} onSignIn={onSignIn} />
                 ))}

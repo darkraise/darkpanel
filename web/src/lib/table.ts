@@ -34,6 +34,15 @@ export const STACKED_WIDE_CELL =
 // another column nor is squeezed.
 export const WRAPPED = "w-max whitespace-normal wrap-anywhere @max-3xl:w-auto @max-3xl:max-w-none"
 
+// The same for a table whose columns and buttons need some 950 px. A window of 1280 px
+// leaves it 954 beside the side menu, so it stacks just below that.
+export const WIDE_TABLE = "@max-[59.5rem]:block"
+export const WIDE_HEAD = "@max-[59.5rem]:sr-only"
+export const WIDE_BODY = "@max-[59.5rem]:flex @max-[59.5rem]:flex-col @max-[59.5rem]:gap-3"
+export const WIDE_ROW = "@max-[59.5rem]:flex @max-[59.5rem]:flex-col @max-[59.5rem]:gap-1 @max-[59.5rem]:rounded-lg @max-[59.5rem]:border @max-[59.5rem]:border-border @max-[59.5rem]:p-3"
+export const WIDE_CELL =
+  "@max-[59.5rem]:flex @max-[59.5rem]:max-w-none @max-[59.5rem]:items-center @max-[59.5rem]:justify-between @max-[59.5rem]:gap-3 @max-[59.5rem]:h-auto @max-[59.5rem]:overflow-visible @max-[59.5rem]:whitespace-normal @max-[59.5rem]:wrap-anywhere @max-[59.5rem]:text-right @max-[59.5rem]:p-0 @max-[59.5rem]:before:shrink-0 @max-[59.5rem]:before:text-xs @max-[59.5rem]:before:text-muted-foreground @max-[59.5rem]:before:content-[attr(data-label)]"
+
 // The same for a table in a sheet, which is never as wide as 48rem: it stacks
 // below 28rem.
 export const SHEET_TABLE = "@max-md:block"

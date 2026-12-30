@@ -133,8 +133,8 @@ test("the containers stack as cards on a phone, without sideways scroll", async 
   await expect(stop.getByText("Stop")).toBeVisible()
 })
 
-for (const width of [1280, 1440]) {
-  test(`the table of containers is in sight whole at ${width}`, async ({ page }) => {
+for (const width of [1200, 1280, 1440]) {
+  test(`the list of containers is in sight whole at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await mockApi(page, { signedIn: true, m12: true })
     const { containers } = dockerOf(m12.imagesEvery)
