@@ -17,7 +17,7 @@ func TestPrintJournal(t *testing.T) {
 			{"time":1798430041000000,"priority":6,"unit":"job.service","pid":42,"message":"one\ntwo\u001b[2J","truncated":true},
 			{"time":1798430040628584,"priority":null,"message":"first"}],"more":true,"cursor":"s=1;i=2"}`,
 			at(1798430040628584) + "  first\n" + at(1798430041000000) + "  job.service[42]: one\n    two\\x1b[2J (cut)\n" +
-				at(1798430042000000) + "  init.scope[1]: Finished it.\n",
+				at(1798430042000000) + "  systemd[1]: Finished it.\n",
 			"There are older entries. Add --cursor 's=1;i=2' to see them.\n"},
 		{`{"entries":[],"more":false}`, "(none)\n", ""},
 		{`{"entries":[],"more":true,"cursor":"s=1' x"}`, "(none)\n", "There are older entries.\n"},

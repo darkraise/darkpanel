@@ -194,13 +194,14 @@ describe("follow behaviour", () => {
   test("turning Follow off reads a page of the journal, oldest first", async () => {
     const calls = stubFetch({
       "POST /api/v1/hosts/h1/actions/services.journal.query/v1/read": {
-        body: { output: { entries: [{ time: 2_000_000, priority: 6, unit: "nginx.service", message: "second" }, { time: 1_000_000, priority: 6, unit: "nginx.service", message: "first" }], more: true } },
+        body: { output: { entries: [{ time: 2_000_000, priority: 6, unit: "nginx.service", message: "second" }, { time: 1_000_000, priority: 6, unit: "init.scope", message: "first" }], more: true } },
       },
     })
     renderWithProviders(<JournalPanel hostId="h1" unit="nginx.service" onUnitChange={() => {}} />)
     await userEvent.setup().click(screen.getByRole("switch", { name: "Follow" }))
     await screen.findByText("first")
     expect(screen.getAllByRole("listitem").map((li) => li.textContent.includes("first"))).toEqual([true, false])
+    expect([screen.queryByText("systemd"), screen.queryByText("init.scope")].map((el) => el !== null)).toEqual([true, false])
     expect(screen.getByText(/Only the last 2 lines are shown/)).toBeTruthy()
     const body = calls.find((c) => c.path.includes("journal.query"))?.body as { input: Record<string, unknown> }
     expect(body.input).toMatchObject({ unit: "nginx.service", priority: 6 })

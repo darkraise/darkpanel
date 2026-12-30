@@ -82,7 +82,7 @@ darkpanel services journal-follow --host web-1 --unit nginx.service --lines 50 -
 ```
 
 `journal query` prints a line for each entry, the oldest first: its time in your
-time zone, its unit and process, and its message. `--json` has the entries as the
+time zone, its unit and process, or `systemd` for what systemd itself says, and its message. `--json` has the entries as the
 API gives them, the newest first, with the time in microseconds since the epoch.
 
 `--since` and `--until` take epoch seconds. A message filter matches case

@@ -20,8 +20,9 @@ const journalQuery = "services.journal.query"
 var cursorText = lazyregexp.New(`^[0-9A-Za-z=;_-]+$`)
 
 // printJournal writes a page of journal entries as journalctl does: the oldest
-// first, each with its time here, its unit and its message. The API has the newest
-// first, since a page runs back from there.
+// first, each with its time here, its unit and its message, and systemd itself by
+// that name instead of the scope it runs in. The API has the newest first, since a
+// page runs back from there.
 func printJournal(cmd *cobra.Command, out json.RawMessage) error {
 	var page struct {
 		Entries []struct {
@@ -45,6 +46,9 @@ func printJournal(cmd *cobra.Command, out json.RawMessage) error {
 	}
 	for _, e := range slices.Backward(page.Entries) {
 		from := e.Unit
+		if from == "init.scope" {
+			from = "systemd"
+		}
 		if e.PID != 0 {
 			from += "[" + strconv.Itoa(e.PID) + "]"
 		}

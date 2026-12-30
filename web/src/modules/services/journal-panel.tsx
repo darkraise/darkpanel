@@ -177,7 +177,8 @@ const Line = memo(function Line({ line: e }: { line: JournalLine }) {
         <span>{time(e.time)}</span>
         <span>{e.priority === null ? "" : (PRIORITIES[e.priority] ?? String(e.priority))}</span>
         <span className="truncate" title={e.unit}>
-          {e.unit ?? ""}
+          {/* What systemd itself says comes from the scope that it runs in. */}
+          {e.unit === "init.scope" ? "systemd" : (e.unit ?? "")}
         </span>
         {/* In a frame under 36rem the message takes its own line, full
             width: the frame, not the viewport, decides, because the
