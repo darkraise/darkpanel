@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
@@ -148,4 +148,16 @@ test("following stays at the newest line until the reader scrolls up", () => {
   fireEvent.scroll(log)
   line("three\n")
   expect(log.scrollTop).toBe(1000)
+})
+
+test("the lines of a container that is gone stay, with nothing to read them anew", () => {
+  const { rerender } = render(<LogsPanel hostId="h1" containerId="web" />)
+  act(() => {
+    lpSource(0).emit("data", { stream: "stdout", text: "bye\n" })
+    lpSource(0).emit("end", { reason: "done" })
+  })
+  rerender(<LogsPanel hostId="h1" containerId="web" gone />)
+  expect(lpLines()).toEqual(["bye"])
+  expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
+  expect(screen.queryByRole("checkbox", { name: "Follow" })).toBeNull()
 })

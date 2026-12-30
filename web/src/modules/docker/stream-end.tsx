@@ -17,14 +17,16 @@ function endMessage(end: StreamEnd, done: string): string {
   }
 }
 
-export function StreamEndNotice({ end, done, onReconnect }: { end: StreamEnd; done: string; onReconnect: () => void }) {
+export function StreamEndNotice({ end, done, onReconnect }: { end: StreamEnd; done: string; onReconnect?: () => void }) {
   return (
     <Alert variant={end.reason === "done" ? "default" : "warning"} role="status">
       <AlertDescription className="flex items-center justify-between gap-2">
         <span>{endMessage(end, done)}</span>
-        <Button size="sm" variant="outline" onClick={onReconnect}>
-          Reconnect
-        </Button>
+        {onReconnect !== undefined && (
+          <Button size="sm" variant="outline" onClick={onReconnect}>
+            Reconnect
+          </Button>
+        )}
       </AlertDescription>
     </Alert>
   )

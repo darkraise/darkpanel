@@ -29,7 +29,7 @@ function LogFeed({
   containerId: string
   follow: boolean
   tail: string
-  onReconnect: () => void
+  onReconnect?: () => void
   onEnd: () => void
 }) {
   const params: Record<string, string> = { container: containerId, tail }
@@ -76,15 +76,16 @@ function LogFeed({
   )
 }
 
-// onEnd hears that the log has ended, as it does when the container stops.
-export function LogsPanel({ hostId, containerId, onEnd = () => undefined }: { hostId: string; containerId: string; onEnd?: () => void }) {
+// onEnd hears that the log has ended, as it does when the container stops. The lines of
+// one that is gone stay, with nothing that would read them anew.
+export function LogsPanel({ hostId, containerId, gone = false, onEnd = () => undefined }: { hostId: string; containerId: string; gone?: boolean; onEnd?: () => void }) {
   const [follow, setFollow] = useState(true)
   const [tail, setTail] = useState("200")
   const [attempt, setAttempt] = useState(0)
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-4">
+      <div hidden={gone} className="flex items-center gap-4">
         <div className="flex items-center gap-2">
           <Checkbox id="logs-follow" checked={follow} onCheckedChange={(checked) => setFollow(checked === true)} />
           <Label htmlFor="logs-follow">Follow</Label>
@@ -111,7 +112,7 @@ export function LogsPanel({ hostId, containerId, onEnd = () => undefined }: { ho
         containerId={containerId}
         follow={follow}
         tail={tail}
-        onReconnect={() => setAttempt((a) => a + 1)}
+        onReconnect={gone ? undefined : () => setAttempt((a) => a + 1)}
         onEnd={onEnd}
       />
     </div>

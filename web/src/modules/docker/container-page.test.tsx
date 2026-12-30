@@ -38,9 +38,9 @@ vi.mock("@/modules/registry", async () => {
   return { moduleRegistry: [entry("alpha"), entry("beta"), entry("gamma")] }
 })
 vi.mock("./logs-panel", () => ({
-  LogsPanel: ({ hostId, containerId, onEnd }: { hostId: string; containerId: string; onEnd: () => void }) => (
+  LogsPanel: ({ hostId, containerId, gone, onEnd }: { hostId: string; containerId: string; gone: boolean; onEnd: () => void }) => (
     <>
-      <p>{`logs of ${containerId} on ${hostId}`}</p>
+      <p>{`${gone ? "last logs" : "logs"} of ${containerId} on ${hostId}`}</p>
       <button type="button" onClick={onEnd}>
         end the log
       </button>
@@ -206,8 +206,11 @@ test("a container that is stopped, started or removed elsewhere shows it by itse
     expect(await screen.findByRole("dialog", { name: "Stop web" })).toBeTruthy()
     answer = { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "no container c1", code: "not_found" } }
     await vi.advanceTimersByTimeAsync(31_000)
-    expect(await screen.findByText(/^This container is no longer there\./)).toBeTruthy()
+    expect(await screen.findByText("This container was removed. Below is what it was last.")).toBeTruthy()
     expect(screen.getByText("Removed")).toBeTruthy()
+    expect(screen.getByText("last logs of c1 on h1")).toBeTruthy()
+    for (const past of ["stats of c1 on h1", "Statistics", "Exposure", "State"]) expect(screen.queryByText(past)).toBeNull()
+    expect(screen.getByText("alpha done").closest("[hidden]")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Restart", hidden: true })).toBeNull()
     expect(screen.getByRole("dialog", { name: "Stop web" })).toBeTruthy()
   } finally {

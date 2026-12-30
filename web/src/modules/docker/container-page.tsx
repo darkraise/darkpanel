@@ -155,7 +155,7 @@ function StaysDown({ detail }: { detail: ContainerDetail }) {
   )
 }
 
-function Inspect({ detail }: { detail: ContainerDetail }) {
+function Inspect({ detail, gone }: { detail: ContainerDetail; gone: boolean }) {
   const state = detail.running ? (detail.health === undefined ? "running" : `running, ${detail.health.status}`) : `${detail.state} (exit code ${detail.exitCode})`
   return (
     <Card>
@@ -167,7 +167,7 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
           <Definition
             rows={[
               ["Image", detail.image],
-              ["State", state],
+              ["State", gone ? undefined : state],
               ["Restart policy", detail.restartPolicy],
               ["Compose project", detail.project],
               ["Compose service", detail.service],
@@ -175,7 +175,7 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
               ["ID", detail.id],
             ]}
           />
-          <StaysDown detail={detail} />
+          {!gone && <StaysDown detail={detail} />}
           <Environment env={detail.env} />
           <ListSection
             title="Mounts"
@@ -397,13 +397,13 @@ export function ContainerPage({ hostId }: { hostId: string }) {
       />
       {gone ? (
         <Alert variant="warning" role="status">
-          <AlertDescription>This container is no longer there. What stands here is what it was last.</AlertDescription>
+          <AlertDescription>This container was removed. Below is what it was last.</AlertDescription>
         </Alert>
       ) : (
         <ReadState what="the container" read={container} />
       )}
-      {detail.health?.status === "unhealthy" && <Unhealthy health={detail.health} />}
-      {detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && (
+      {!gone && detail.health?.status === "unhealthy" && <Unhealthy health={detail.health} />}
+      {!gone && detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && (
         <Unpublished ports={detail.unpublishedPorts} attached={detail.networks.length > 0} />
       )}
       <Card>
@@ -412,21 +412,23 @@ export function ContainerPage({ hostId }: { hostId: string }) {
         </CardHeader>
         <CardContent>
           {/* A container that starts again has new streams. */}
-          <LogsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} onEnd={() => void container.refetch()} />
+          <LogsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} gone={gone} onEnd={() => void container.refetch()} />
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Statistics</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <StatsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} />
-        </CardContent>
-      </Card>
-      <Inspect detail={detail} />
-      <Exposure hostId={hostId} hostName={hostName} containerRef={ref} modules={modules} modulesPending={hosts.isPending} modulesError={hosts.error} />
-      {hosts.isError ? (
+      {!gone && (
         <Card>
+          <CardHeader>
+            <CardTitle>Statistics</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <StatsPanel key={detail.startedAt} hostId={hostId} containerId={detail.id} />
+          </CardContent>
+        </Card>
+      )}
+      <Inspect detail={detail} gone={gone} />
+      {!gone && <Exposure hostId={hostId} hostName={hostName} containerRef={ref} modules={modules} modulesPending={hosts.isPending} modulesError={hosts.error} />}
+      {hosts.isError ? (
+        <Card hidden={gone}>
           <CardHeader>
             <CardTitle>Actions</CardTitle>
           </CardHeader>
@@ -435,7 +437,8 @@ export function ContainerPage({ hostId }: { hostId: string }) {
           </CardContent>
         </Card>
       ) : actions.length + unavailable.length === 0 ? null : (
-        <Card>
+        // Hidden and not gone: a dialog of one of them may be open.
+        <Card hidden={gone}>
           <CardHeader>
             <CardTitle>Actions</CardTitle>
           </CardHeader>
