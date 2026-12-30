@@ -50,6 +50,14 @@ func (m module) OnEnabled(ctx context.Context, env core.Env, enabled bool) error
 	if err := rows.Close(); err != nil {
 		return err
 	}
+	// systemd keeps when a timer last ran while the unit is loaded, and a timer
+	// started again makes up at once for a time that has passed since. A reload
+	// unloads the stopped and disabled ones, so that they start from now.
+	if len(paused) > 0 {
+		if err := env.Units.Reload(ctx); err != nil {
+			env.Log.Warn("jobs: reload before the paused timers start; one can run at once", "err", err)
+		}
+	}
 	var errs []error
 	for _, timer := range paused {
 		// A job deleted while the module was off has no timer to start.

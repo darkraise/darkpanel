@@ -50,7 +50,7 @@ func TestModuleOffStopsTimers(t *testing.T) {
 	if err := r.m.OnEnabled(ctx, env, true); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"Enable darkpanel-job-backup.timer", "Start darkpanel-job-backup.timer", "Enable darkpanel-job-clean.timer", "Start darkpanel-job-clean.timer"}; !slices.Equal(r.units.calls, want) {
+	if want := []string{"Reload", "Enable darkpanel-job-backup.timer", "Start darkpanel-job-backup.timer", "Enable darkpanel-job-clean.timer", "Start darkpanel-job-clean.timer"}; !slices.Equal(r.units.calls, want) {
 		t.Errorf("module on: calls %q, want %q (not the disabled idle)", r.units.calls, want)
 	}
 	if got := r.paused(); len(got) != 0 {
@@ -136,7 +136,7 @@ func TestOffStopsEveryTimer(t *testing.T) {
 	if err := r.m.OnEnabled(ctx, env, true); err != nil {
 		t.Fatal(err)
 	}
-	want = nil
+	want = []string{"Reload"}
 	for _, timer := range remembered {
 		want = append(want, "Enable "+timer, "Start "+timer)
 	}
