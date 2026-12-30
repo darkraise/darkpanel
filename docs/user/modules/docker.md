@@ -267,7 +267,8 @@ projects are tables with the columns that tell most, and with IDs cut to the 12
 digits that every action takes. `--json` prints everything.
 
 An undo is refused with `core.undo_conflict` once a later change of Docker on the
-host was made, whatever that one was about: the message names it. Undo that one
+host was made, whatever that one was about: the message names it, and the page
+links to it, as it does when a change is refused since another one runs. Undo that one
 first, or make the change you need instead, such as removing the network.
 
 An undo reads the record of what the change did and acts only on effects that
